@@ -499,6 +499,7 @@ const actions = {
   setHelp: (open) => dispatch({ type: 'ui/help', open }),
   setTasks: (open) => dispatch({ type: 'ui/tasks', open }),
   setMcp: (open) => dispatch({ type: 'ui/mcp', open }),
+  setTerminal: (open) => dispatch({ type: 'ui/terminal', open }),
   setActivity(open) {
     dispatch({ type: 'ui/activity', open });
     syncStream();

@@ -58,6 +58,17 @@ describe('copyButton', () => {
     assert.equal(button.childNodes.length, 1);
   });
 
+  it('reads a text function on every click', async () => {
+    let text = 'first';
+    const button = copyButton(() => text, 'Copy');
+    button.dispatchEvent(/** @type {any} */ ({ type: 'click' }));
+    await settle();
+    text = 'second';
+    button.dispatchEvent(/** @type {any} */ ({ type: 'click' }));
+    await settle();
+    assert.deepEqual(copied, ['first', 'second']);
+  });
+
   it('tells the failure handler when the browser refuses', async () => {
     clipboardFails = true;
     const button = copyButton('x', 'Copy');

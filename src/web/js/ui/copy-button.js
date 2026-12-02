@@ -11,7 +11,7 @@ export function setCopyFailureHandler(handler) {
 }
 
 /**
- * @param {string} text
+ * @param {string | (() => string)} text a function is read on every click, for a button whose text changes
  * @param {string} label what the button's name says it copies
  * @returns {HTMLElement}
  */
@@ -23,7 +23,7 @@ export function copyButton(text, label) {
   );
   button.addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(typeof text === 'function' ? text() : text);
     } catch {
       onFailure();
       return;

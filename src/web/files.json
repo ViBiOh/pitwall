@@ -66,6 +66,7 @@
   "js/ui/shortcuts.js",
   "js/ui/sidebar.js",
   "js/ui/task-popover.js",
+  "js/ui/terminal-popover.js",
   "js/ui/toast.js",
   "js/ui/tool-card.js",
   "js/ui/transcript-view.js",

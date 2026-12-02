@@ -10,6 +10,7 @@ import {
   MS_PER_SECOND,
   ONE_LINE_MAX_CHARS,
   PRECISE_COST_DECIMALS,
+  UUID_RE,
   SECOND_DECIMALS,
   SECONDS_PER_MINUTE,
   SUB_CENT_USD,
@@ -257,6 +258,20 @@ const COMPACT_COUNT = new Intl.NumberFormat('en', {
   notation: 'compact',
   maximumFractionDigits: 1,
 });
+
+/**
+ * Single quotes keep every character of the path literal in bash and zsh; a quote inside the path
+ * closes the quoting, adds an escaped quote and opens it again.
+ * @param {string} cwd absolute real path of the session directory
+ * @param {string} sessionId
+ * @returns {string|null} null when the id is not a session id, so nothing else reaches the shell
+ */
+export function resumeCommand(cwd, sessionId) {
+  if (!UUID_RE.test(sessionId) || !cwd.startsWith('/')) {
+    return null;
+  }
+  return `cd '${cwd.replaceAll("'", "'\\''")}' && claude --resume ${sessionId}`;
+}
 
 /**
  * @param {import('../../../protocol.js').ContextUsage} usage

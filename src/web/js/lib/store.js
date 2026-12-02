@@ -52,7 +52,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  * @property {boolean} showArchived     list archived past sessions too
  * @property {string[]} attention
  * @property {'off'|'on'|'denied'|'unsupported'} notify
- * @property {{drawerOpen: boolean, helpOpen: boolean, pickerOpen: boolean, tasksOpen: boolean, mcpOpen: boolean, activityOpen: boolean, dialog: Dialog|null, toast: string|null, undoId: string|null, forceId: string|null}} ui  undoId is the session the toast offers to unarchive, forceId the one it offers to archive anyway
+ * @property {{drawerOpen: boolean, helpOpen: boolean, pickerOpen: boolean, tasksOpen: boolean, mcpOpen: boolean, terminalOpen: boolean, activityOpen: boolean, dialog: Dialog|null, toast: string|null, undoId: string|null, forceId: string|null}} ui  undoId is the session the toast offers to unarchive, forceId the one it offers to archive anyway
  */
 /**
  * @typedef {{type: 'boot/login', error: string|null}
@@ -96,6 +96,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  *   | {type: 'ui/picker', open: boolean}
  *   | {type: 'ui/tasks', open: boolean}
  *   | {type: 'ui/mcp', open: boolean}
+ *   | {type: 'ui/terminal', open: boolean}
  *   | {type: 'ui/activity', open: boolean}
  *   | {type: 'ui/dialog', dialog: Dialog|null}
  *   | {type: 'ui/toast', message: string|null, undoId?: string, forceId?: string}} Action
@@ -137,6 +138,7 @@ export const initialState = {
     pickerOpen: false,
     tasksOpen: false,
     mcpOpen: false,
+    terminalOpen: false,
     activityOpen: false,
     dialog: null,
     toast: null,
@@ -377,7 +379,13 @@ export function reducer(state, action) {
       return {
         ...state,
         route: action.route,
-        ui: { ...state.ui, drawerOpen: false, tasksOpen: false, mcpOpen: false },
+        ui: {
+          ...state.ui,
+          drawerOpen: false,
+          tasksOpen: false,
+          mcpOpen: false,
+          terminalOpen: false,
+        },
       };
     case 'past/loading':
       return { ...state, past: { ...state.past, loading: true } };
@@ -464,6 +472,8 @@ export function reducer(state, action) {
       return { ...state, ui: { ...state.ui, tasksOpen: action.open } };
     case 'ui/mcp':
       return { ...state, ui: { ...state.ui, mcpOpen: action.open } };
+    case 'ui/terminal':
+      return { ...state, ui: { ...state.ui, terminalOpen: action.open } };
     case 'ui/activity':
       return { ...state, ui: { ...state.ui, activityOpen: action.open } };
     case 'ui/dialog':

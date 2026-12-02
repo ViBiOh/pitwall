@@ -8,7 +8,7 @@ import {
   TASK_TICK_MS,
   TITLE_MAX_CHARS,
 } from '../constants.js';
-import { contextLabel, cost, oneLine, revealInvisible } from '../lib/format.js';
+import { contextLabel, cost, oneLine, resumeCommand, revealInvisible } from '../lib/format.js';
 import { mcpSummary } from '../lib/mcp.js';
 import { projectLabels, projectName } from '../lib/projects.js';
 import { backgroundLabel } from '../lib/tasks.js';
@@ -19,6 +19,7 @@ import { createMcpPanel } from './mcp-panel.js';
 import { createModeSelect } from './mode-select.js';
 import { createModelSelect } from './model-select.js';
 import { createTaskPopover } from './task-popover.js';
+import { createTerminalPopover } from './terminal-popover.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
@@ -43,6 +44,7 @@ const STATUS_LABELS = {
  * @param {(open: boolean) => void} deps.onTasks
  * @param {(open: boolean) => void} deps.onMcp
  * @param {(open: boolean) => void} deps.onActivity
+ * @param {(open: boolean) => void} deps.onTerminal
  * @param {Pick<import('./app.js').Actions, 'reconnectMcp'|'setMcpEnabled'|'startMcpAuth'|'finishMcpAuth'>} deps.mcp
  */
 export function createHeader({
@@ -56,6 +58,7 @@ export function createHeader({
   onTasks,
   onMcp,
   onActivity,
+  onTerminal,
   mcp,
 }) {
   const menu = make(
@@ -135,6 +138,20 @@ export function createHeader({
     },
     icon('activity', ICON_LARGE),
   );
+  const terminal = make(
+    'button',
+    {
+      type: 'button',
+      class: 'icon-button',
+      'aria-label': 'Open in Claude Code',
+      'aria-haspopup': 'dialog',
+      'aria-expanded': 'false',
+      title: 'Open in Claude Code',
+      hidden: true,
+    },
+    icon('terminal', ICON_LARGE),
+  );
+  const terminalPopover = createTerminalPopover();
   const bell = /** @type {HTMLButtonElement} */ (
     make('button', { type: 'button', class: 'icon-button', 'aria-label': 'Notifications' })
   );
@@ -143,6 +160,7 @@ export function createHeader({
   let live = false;
   let tasksOpen = false;
   let mcpOpen = false;
+  let terminalOpen = false;
   let activityOpen = false;
   let bellKey = '';
   let projectKey = '';
@@ -165,6 +183,7 @@ export function createHeader({
   menu.addEventListener('click', () => onMenu());
   backgroundPill.addEventListener('click', () => onTasks(!tasksOpen));
   mcpButton.addEventListener('click', () => onMcp(!mcpOpen));
+  terminal.addEventListener('click', () => onTerminal(!terminalOpen));
   activityToggle.addEventListener('click', () => onActivity(!activityOpen));
   bell.addEventListener('click', () => onBell());
   resume.addEventListener('click', () => onResume(sessionId));
@@ -189,11 +208,13 @@ export function createHeader({
     contextMeter,
     costLabel,
     resume,
+    terminal,
     activityToggle,
     close,
     bell,
     popover.el,
     mcpPanel.el,
+    terminalPopover.el,
   );
 
   /** @param {boolean} open */
@@ -218,11 +239,14 @@ export function createHeader({
     if (mcpOpen && !mcpPanel.el.contains(target) && !mcpButton.contains(target)) {
       onMcp(false);
     }
+    if (terminalOpen && !terminalPopover.el.contains(target) && !terminal.contains(target)) {
+      onTerminal(false);
+    }
   }
 
   /** @param {boolean} wasOpen */
   function syncOutsideListener(wasOpen) {
-    const isOpen = tasksOpen || mcpOpen;
+    const isOpen = tasksOpen || mcpOpen || terminalOpen;
     if (isOpen && !wasOpen) {
       document.addEventListener('pointerdown', closeOnOutside, true);
     } else if (!isOpen && wasOpen) {
@@ -264,7 +288,7 @@ export function createHeader({
       backgroundPill.hidden = taskCount === 0;
       setChildren(backgroundLabelNode, backgroundLabel(taskCount));
       shownTasks = route.view === 'session' ? (state.tasks[route.id] ?? []) : [];
-      const wasOutsideListening = tasksOpen || mcpOpen;
+      const wasOutsideListening = tasksOpen || mcpOpen || terminalOpen;
       const open = state.ui.tasksOpen && taskCount > 0;
       if (open !== tasksOpen) {
         tasksOpen = open;
@@ -281,6 +305,15 @@ export function createHeader({
         mcpOpen = mcpShown;
         mcpButton.setAttribute('aria-expanded', String(mcpShown));
       }
+      const transcriptId = summary?.sdkSessionId ?? (route.view === 'session' ? route.id : '');
+      const command = cwd === null ? '' : (resumeCommand(cwd, transcriptId) ?? '');
+      const terminalShown = state.ui.terminalOpen && command !== '';
+      if (terminalShown !== terminalOpen) {
+        terminalOpen = terminalShown;
+        terminal.setAttribute('aria-expanded', String(terminalShown));
+      }
+      terminal.hidden = command === '';
+      terminalPopover.update(command, live, terminalShown);
       syncOutsideListener(wasOutsideListening);
       mcpButton.hidden = !showMcp;
       mcpDot.className = `mcp-dot mcp-${mcpState.tone}`;

@@ -50,6 +50,7 @@ beforeEach(() => {
     onTasks: (open) => calls.push(`tasks ${open}`),
     onMcp: (open) => calls.push(`mcp ${open}`),
     onActivity: () => {},
+    onTerminal: (open) => calls.push(`terminal ${open}`),
     mcp: {
       reconnectMcp: async (sessionId, name) => {
         calls.push(`reconnect ${sessionId} ${name}`);
@@ -392,5 +393,82 @@ describe('branch', () => {
       ),
     );
     assert.equal(warning().title, 'This session last ran on feat/x, the folder is now on main');
+  });
+});
+describe('open in Claude Code', () => {
+  const SESSION_ID = '0b7e1c2a-4d5e-4f60-8a71-92b3c4d5e6f7';
+  const FORK = '11111111-2222-4333-8444-555555555555';
+  const button = () => one(header.el, 'button[aria-label="Open in Claude Code"]');
+  const popover = () => one(header.el, '.terminal-popover');
+  /** @type {string[]} */
+  let copied;
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  beforeEach(() => {
+    copied = [];
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { clipboard: { writeText: async (/** @type {string} */ text) => copied.push(text) } },
+    });
+  });
+
+  /**
+   * @param {Partial<import('../../../src/protocol.js').SessionSummary>} fields
+   * @param {boolean} open
+   */
+  const openSession = (fields, open) =>
+    run(
+      [
+        {
+          type: 'stream/sessions',
+          sessions: [summary({ id: SESSION_ID, cwd: "/work/it's", ...fields })],
+        },
+        { type: 'route/changed', route: { view: 'session', id: SESSION_ID } },
+        { type: 'ui/terminal', open },
+      ],
+      sessionState(),
+    );
+
+  it('opens the popover instead of copying', () => {
+    header.update(openSession({}, false));
+    assert.deepEqual([button().hidden, popover().hidden], [false, true]);
+    button().dispatchEvent(fakeEvent('click'));
+    assert.deepEqual([calls, copied], [['terminal true'], []]);
+  });
+
+  /** @type {Record<string, {fields: Partial<import('../../../src/protocol.js').SessionSummary>, command: string, note: RegExp}>} */
+  const cases = {
+    'a live session': {
+      fields: {},
+      command: `cd '/work/it'\\''s' && claude --resume ${SESSION_ID}`,
+      note: /Close the session here first/,
+    },
+    'a session Claude Code forked': {
+      fields: { sdkSessionId: FORK },
+      command: `cd '/work/it'\\''s' && claude --resume ${FORK}`,
+      note: /Close the session here first/,
+    },
+    'a failed session': {
+      fields: { status: 'failed' },
+      command: `cd '/work/it'\\''s' && claude --resume ${SESSION_ID}`,
+      note: /where the transcript of the session is kept/,
+    },
+  };
+  for (const [name, { fields, command, note }] of Object.entries(cases)) {
+    it(`shows and copies the command for ${name}`, async () => {
+      header.update(openSession(fields, true));
+      assert.equal(popover().hidden, false);
+      assert.equal(button().getAttribute('aria-expanded'), 'true');
+      assert.equal(one(popover(), 'code').textContent, command);
+      assert.match(one(popover(), '.terminal-note').textContent, note);
+      one(popover(), 'button').dispatchEvent(fakeEvent('click'));
+      await settle();
+      assert.deepEqual(copied, [command]);
+    });
+  }
+
+  it('is hidden, popover included, without a session to open', () => {
+    header.update(run([{ type: 'ui/terminal', open: true }], draftState()));
+    assert.deepEqual([button().hidden, popover().hidden], [true, true]);
   });
 });

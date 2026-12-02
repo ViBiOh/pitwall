@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { describe, it } from 'node:test';
 
 import {
@@ -9,6 +10,7 @@ import {
   oneLine,
   relPath,
   relativeTime,
+  resumeCommand,
   revealInvisible,
   safeHref,
 } from '../../src/web/js/lib/format.js';
@@ -197,5 +199,51 @@ describe('formatBytes', () => {
   ]);
   for (const [input, want] of cases) {
     it(`${input}`, () => assert.equal(formatBytes(input), want));
+  }
+});
+
+describe('resumeCommand', () => {
+  const SESSION_ID = '0b7e1c2a-4d5e-4f60-8a71-92b3c4d5e6f7';
+
+  it('changes to the directory and resumes the session', () => {
+    assert.equal(
+      resumeCommand('/work/app', SESSION_ID),
+      `cd '/work/app' && claude --resume ${SESSION_ID}`,
+    );
+  });
+
+  /** @type {Record<string, string>} */
+  const paths = {
+    spaces: '/work/my app',
+    'a single quote': "/work/it's",
+    'quotes in a row': "/work/''\"",
+    'shell expansions': '/work/$HOME/`id`/$(id)/*/~',
+    'shell operators': '/work/a;b&&c|d>e<f',
+    'a backslash': '/work/a\\b',
+    'a newline': '/work/a\nb',
+    'a leading dash after the slash': '/-rf',
+  };
+  for (const [name, path] of Object.entries(paths)) {
+    it(`gives bash the directory unchanged with ${name}`, () => {
+      const command = /** @type {string} */ (resumeCommand(path, SESSION_ID));
+      const echoed = execFileSync(
+        'bash',
+        ['-c', command.replace(/^cd /, 'printf %s ').replace(/ && .*$/s, '')],
+        {
+          encoding: 'utf8',
+        },
+      );
+      assert.equal(echoed, path);
+      assert.ok(command.endsWith(` && claude --resume ${SESSION_ID}`));
+    });
+  }
+
+  /** @type {Record<string, [string, string]>} */
+  const refused = {
+    'an id that is not a UUID': ['/work', 'x; rm -rf ~'],
+    'a relative directory': ['work', SESSION_ID],
+  };
+  for (const [name, [cwd, sessionId]] of Object.entries(refused)) {
+    it(`refuses ${name}`, () => assert.equal(resumeCommand(cwd, sessionId), null));
   }
 });

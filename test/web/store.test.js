@@ -769,6 +769,14 @@ describe('store reducer', () => {
       ]);
       assert.equal(next.ui.mcpOpen, false);
     });
+
+    it('opens and closes the terminal popover, and closes it when the route changes', () => {
+      const opened = run([{ type: 'ui/terminal', open: true }]);
+      assert.equal(opened.ui.terminalOpen, true);
+      assert.equal(run([{ type: 'ui/terminal', open: false }], opened).ui.terminalOpen, false);
+      const moved = run([{ type: 'route/changed', route: { view: 'home' } }], opened);
+      assert.equal(moved.ui.terminalOpen, false);
+    });
   });
 
   describe('models', () => {
