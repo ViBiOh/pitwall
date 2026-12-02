@@ -132,6 +132,8 @@ export function createTranscriptView({ actions }) {
 
   let mode = '';
   let homeKey = '';
+  // null when the element shows something no status wrote, so the next status always rewrites it
+  /** @type {string|null} */
   let workingKey = '';
   // Whether the reader sat at the bottom before the last change, tracked from scroll events so that an update never has to measure first.
   let stick = true;
@@ -198,7 +200,7 @@ export function createTranscriptView({ actions }) {
       divider.hidden = true;
       earlier.hidden = true;
       lastInput = null;
-      workingKey = '';
+      workingKey = null;
       setChildren(working, message ?? '');
     }
   }
@@ -382,7 +384,7 @@ export function createTranscriptView({ actions }) {
       stick = true;
       windowKey = null;
       streamed.clear();
-      workingKey = '';
+      workingKey = null;
       resetReconcile(items);
     }
     const ctx = { cwd, items: transcript.items };

@@ -407,6 +407,70 @@ describe('transcript view live region', () => {
     assert.equal(working().childNodes[0], before);
   });
 
+  it('clears what the previous view showed when the next one is idle', () => {
+    const running = status(notices(1), 'running');
+    /** @type {Record<string, AppState>} */
+    const cases = {
+      'another live session': withEvents(
+        notices(1),
+        run(
+          [
+            {
+              type: 'stream/sessions',
+              sessions: [summary({ status: 'running' }), summary({ id: 's2', status: 'idle' })],
+            },
+            { type: 'route/changed', route: { view: 'session', id: 's2' } },
+          ],
+          running,
+        ),
+        's2',
+      ),
+      'a past session that finished loading': run(
+        [
+          { type: 'route/changed', route: { view: 'session', id: 'p9' } },
+          { type: 'history/loading', sessionId: 'p9' },
+          {
+            type: 'history/loaded',
+            sessionId: 'p9',
+            value: transcriptFromEvents('p9', notices(1), false, '/work'),
+          },
+        ],
+        running,
+      ),
+    };
+    for (const [name, next] of Object.entries(cases)) {
+      view.update(running);
+      assert.match(working().textContent, /Working/, name);
+      view.update(next);
+      assert.equal(working().textContent, '', name);
+    }
+  });
+
+  it('clears the loading message once the transcript arrives', () => {
+    const loading = run(
+      [
+        { type: 'route/changed', route: { view: 'session', id: 'p9' } },
+        { type: 'history/loading', sessionId: 'p9' },
+      ],
+      sessionState(),
+    );
+    view.update(loading);
+    assert.match(working().textContent, /Loading/);
+    view.update(
+      run(
+        [
+          {
+            type: 'history/loaded',
+            sessionId: 'p9',
+            value: transcriptFromEvents('p9', notices(1), false, '/work'),
+          },
+        ],
+        loading,
+      ),
+    );
+    assert.equal(working().textContent, '');
+  });
+
   it('stays quiet while text streams', () => {
     view.update(
       status([event('text_delta', { blockId: 'b', parentToolUseId: null, text: 'x' })], 'running'),
