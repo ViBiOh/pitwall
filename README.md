@@ -125,7 +125,7 @@ Using the page:
 - **Cleanup:** a past session can be archived (hidden, kept on disk) or deleted for good, one by one or in bulk by age and project. Bulk cleanup shows a count first and skips sessions that are open here or modified in the last 2 minutes, since they may be open in a terminal. Deleting one of those asks you to confirm. A delete removes the transcript from the Claude Code projects directory.
 - **Plan:** the strip above the composer shows the session's task list (from `TodoWrite` and the task tools) with its progress, and the sidebar shows `done/total` for each live session. It stays hidden when your Claude Code build does not offer those tools.
 - **Modes:** the mode selector shows the mode in effect, as reported by Claude Code.
-- **Model and context:** the model selector shows the model of the session and switches it among those Claude Code offers. The bar next to the cost fills with the context in use; hover it for the percentage and token counts.
+- **Model and context:** the model selector shows the model of the session and switches it among those Claude Code offers. The bar next to the cost fills with the context in use; hover it for the percentage and token counts. When autocompact is off in Claude Code, a Compact button appears next to it once the bar turns yellow (70%), and asks before it compacts.
 - **Images:** paste, drop or attach up to 4 images per message.
 - **Background work:** a session with background tasks (subagents, shells, monitors) shows as running in the background while idle. The progress lines of subagents come from extra model calls that Claude Code makes (`agentProgressSummaries`), which count against your usage.
 - **Approvals:** requests appear in a card above the composer.
@@ -245,6 +245,7 @@ When the Claude Code on the host cannot start a sign in this way, the panel show
 
 - **No login link:** `make url` prints a new one at any time. "Link expired or already used": run `make url` again. The link must be opened in the browser that has the SSH forward, on the laptop port it names.
 - **"pitwall is already running" or "already running" from the server:** another server holds the socket. Stop it first, or give the second one its own `SESSION`.
+- **`channel 1: open failed: connect failed` floods a terminal:** the page is retrying while the server is down, through the tunnel of that terminal. The lines stop once the server is back; to keep them out of your shell, see [A tunnel of its own](#a-tunnel-of-its-own).
 - **The token was rotated:** open the link printed after `--rotate-token`. Browsers that were signed in need one.
 - **A Claude Code sign in does not open a browser on the laptop:** the server runs in tmux with the environment of the shell that started it, and a browser opener forwarded by your SSH session (a `BROWSER` variable, a remote opener, `SSH_AUTH_SOCK`) is only there if it was started from that session. Run `make restart` from the current SSH session.
 - **Tools fail with sandbox errors:** if your Claude Code settings enable the sandbox and the host cannot run it (for example the dependency or the user namespaces are missing), commands fail in every terminal session too. pitwall does not switch the sandbox on or off, so fix it with Claude Code's own `sandbox` settings.
@@ -256,6 +257,33 @@ When the Claude Code on the host cannot start a sign in this way, the panel show
 - **Started inside Claude Code:** some variables are stripped. Start it from a plain terminal, in tmux, not from Claude's sandbox.
 - **A session stays on "Waiting for your answer":** an approval is pending. Check other tabs and sessions.
 - **No tmux:** run `node bin/pitwall.js` in a terminal with the flags you need, and `node bin/pitwall.js url` for the login link.
+
+## Tips and tricks
+
+### A tunnel of its own
+
+With the `LocalForward` on the entry you use for shells, the tunnel lives and dies with your shell, and while the server restarts ssh prints `channel 1: open failed: connect failed: ...` in it for every request the page retries. A `Host` entry for the tunnel alone keeps those lines out of your way:
+
+```
+Host devbox-pitwall
+  HostName <devbox-host>
+  User <user>
+  SessionType none
+  ExitOnForwardFailure yes
+  ServerAliveInterval 30
+  LocalForward 127.0.0.1:33044 /home/<user>/.local/state/pitwall/tunnel.sock
+```
+
+Remove the `LocalForward` from your shell entry: every shell would try to bind the laptop port again and, with `ExitOnForwardFailure`, fail.
+
+- **In a pane you never look at:** run `ssh devbox-pitwall` in a terminal pane or tmux window you keep open. `SessionType none` opens no shell, like `ssh -N` (OpenSSH 8.7 or newer), so the pane holds only the tunnel and its messages. Ctrl-C closes it.
+- **In the background:** `ssh -f devbox-pitwall` connects, then detaches. To close it, end the process that holds the laptop port:
+
+  ```
+  pkill -f 'ssh.*devbox-pitwall'
+  ```
+
+  or, by port, `kill "$(lsof -t -iTCP:33044 -sTCP:LISTEN)"`. Before a new one, check that none is left over: with `ExitOnForwardFailure yes`, a second one exits at once with `bind ... Address already in use`.
 
 ## Development
 
