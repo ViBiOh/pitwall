@@ -1,0 +1,287 @@
+<p align="center"><img src="docs/assets/hero.svg" alt="pitwall: two agent cars race past the pit wall while the crew calls the strategy" width="100%"></p>
+
+**The server is the track, your agents are the drivers, you call the box.** A web UI for Claude Code on remote hosts.
+
+pitwall runs on a remote host (a dev box, a VM, a server) next to your code, and you use it from your laptop's browser through an SSH tunnel. Sessions run on the host with its files, tools, MCP servers and credentials, keep going when you close the tab, and can be resumed later. It is built on the Claude Agent SDK.
+
+- Several sessions at once, across the projects under one root, with resume, archive and cleanup of past sessions.
+- Approvals in the page: allow once, deny with feedback, or allow for the session. Questions and plans have their own cards.
+- A plan strip with each session's task list, a panel for its MCP servers (status, reconnect, enable, sign in), background tasks and images in messages.
+- No build step, no database, no account: one Node process and files in your state directory.
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph laptop["Your laptop"]
+    browser["Browser"]
+  end
+  subgraph host["Remote host"]
+    socket[("Unix socket<br/>mode 0600")]
+    server["pitwall"]
+    sdk["Claude Agent SDK"]
+    sessions["Claude Code sessions"]
+    repo["Your repositories<br/>tools, hooks, MCP servers"]
+  end
+  browser -->|"ssh -L 127.0.0.1:33044:/path/to/tunnel.sock"| socket
+  socket --> server
+  server --> sdk
+  sdk --> sessions
+  sessions --> repo
+```
+
+- Everything runs on the host: Claude Code, its tools, your repositories, MCP servers and your Claude Code sign in. The browser receives only what the page shows: messages, tool output, diffs and status.
+- The server listens on a Unix socket that only you can open. There is no network port on the host. The SSH forward is the way in.
+- pitwall makes no network requests of its own and has no telemetry. The traffic to the model is Claude Code's, exactly as in a terminal on the host.
+
+## Getting started
+
+Prerequisites:
+
+- On the remote host: Linux or macOS, Node 26 or newer, tmux, make, bash, and Claude Code installed and signed in (`claude -p hi` works in a terminal there).
+- On your laptop: OpenSSH and any modern browser.
+
+1. Clone it on the remote host and install:
+
+   ```
+   git clone https://codeberg.org/ViBiOh/pitwall && cd pitwall
+   make install
+   ```
+
+   `make install` runs `npm ci`, then `make init` (creates `.env` from `.env.example`, every line commented out, and keeps an existing `.env`), then `make doctor`. Do not use `--omit=optional`: the bundled Claude Code binary is an optional dependency.
+
+2. Check the host. `make doctor` lists each prerequisite with a check mark or a cross and the fix, and exits with 1 when one fails:
+
+   ```
+   ✓ node v26.1.0
+   ✓ tmux /usr/bin/tmux
+   ✓ dependencies installed in node_modules
+   ✓ Claude Code binary claude-agent-sdk-linux-x64
+   ✓ Claude Code sign in: .credentials.json in /home/<user>/.claude
+   ✓ SESSION pitwall (tmux server pw-pitwall)
+   ✓ state directory /home/<user>/.local/state/pitwall does not exist yet, the server creates it with mode 0700
+   ✓ socket path is 42 of 107 bytes
+   ✓ tmux server pw-pitwall is not running
+   ✓ .env parses
+   ✓ ROOT /home/<user>
+   ! ROOT is your home directory; narrow ROOT in .env
+   ✓ DIR /home/<user>
+   ✓ PROJECTS 0 directories
+   doctor: all checks passed
+   ```
+
+   A `!` line is advice, not a failure. The sign in check looks at what exists (a credentials file, the macOS keychain item, `ANTHROPIC_API_KEY`, an `apiKeyHelper`) and never calls the model, so it can only say "could not verify" when it finds none of them but a `claude` binary exists.
+
+3. Configure it. Every key is optional, see [Configuration](#configuration): edit `.env`, at least `ROOT`. Run `make init` if `.env` is not there yet.
+
+4. Start it. The server runs detached in tmux. `make start` waits until it listens, then prints how to reach it:
+
+   ```
+   make start
+   ```
+
+   ```
+   laptop ~/.ssh/config:  LocalForward 127.0.0.1:33044 /home/<user>/.local/state/pitwall/tunnel.sock
+   http://127.0.0.1:33044/#login=<one time code>
+   running in tmux server 'pw-pitwall' (it is not in "tmux ls"; use "tmux -L pw-pitwall ls")
+   make attach · make stop · make status
+   ```
+
+5. On your laptop, add that `LocalForward` line to a `Host` entry in `~/.ssh/config`, then connect:
+
+   ```
+   Host devbox
+     HostName <devbox-host>
+     LocalForward 127.0.0.1:33044 /home/<user>/.local/state/pitwall/tunnel.sock
+     ExitOnForwardFailure yes
+     ServerAliveInterval 30
+   ```
+
+   ```
+   ssh devbox            # or: ssh -fN devbox
+   ```
+
+   The remote socket path must be absolute. Never add `GatewayPorts` or `-g`.
+
+6. Open the login link in your laptop browser. It is single use and valid for 10 minutes. The page exchanges it for a long lived token that it keeps in `localStorage`, removes the code from the address bar, and every tab and every restart of the server after that works without a new link. Another browser needs its own link: run `make url` on the host. `make url` and `make start` both mint a new one.
+
+## Daily use
+
+| Command | What it does |
+| --- | --- |
+| `make status` | Whether the server runs, its pid, tmux server, socket and log, and the commands to attach, stop and force kill it |
+| `make url` | A new login link |
+| `make logs` | The server log (`LAST=50` for more lines, `FOLLOW=1` to follow) |
+| `make attach` | The tmux pane of the server. Detach with Ctrl-b d |
+| `make stop` | SIGTERM to the server, up to `WAIT` seconds (30) for it to exit, then SIGKILL, then the tmux server goes away |
+| `make restart` | Stop, then start. Needed after changing `.env` or the environment, which are read when the server starts |
+| `make doctor` | The checks of step 2 |
+| `make help` | Every command and setting |
+
+`make status` looks like this:
+
+```
+pitwall is running
+  pid     48213
+  tmux    server 'pw-pitwall', session 'pitwall' (tmux -L pw-pitwall; a plain "tmux ls" does not list it)
+  tag     ours
+  attach  tmux -L pw-pitwall attach -t pitwall    (or make attach)
+  socket  /home/<user>/.local/state/pitwall/tunnel.sock
+  log     /home/<user>/.local/state/pitwall/pitwall.log
+  stop    make stop
+  kill    kill -9 48213; tmux -L pw-pitwall kill-server
+```
+
+It always exits with 0. `scripts/pitwall.sh status --check` exits with 0 when the server runs and 3 when it does not.
+
+The server lives in a tmux server of its own, named `pw-<SESSION>`, so a plain `tmux ls` does not list it. The tmux session is tagged with the checkout and the `SESSION` that started it, and start, stop, restart and attach refuse to touch a tmux server that does not carry that tag. When tmux has no session any more, `make stop` falls back to the pid file in the state directory. The file records the pid, when the process started, the path of this checkout's `bin/pitwall.js` and the instance, and a process is only signalled when all four match, so a stale file or a reused pid is ignored.
+
+Using the page:
+
+- **Sessions:** start one with New session, or resume a past session of a project from the sidebar. Sessions keep running when the tab is closed, until the server stops.
+- **Cleanup:** a past session can be archived (hidden, kept on disk) or deleted for good, one by one or in bulk by age and project. Bulk cleanup shows a count first and skips sessions that are open here or modified in the last 2 minutes, since they may be open in a terminal. Deleting one of those asks you to confirm. A delete removes the transcript from the Claude Code projects directory.
+- **Plan:** the strip above the composer shows the session's task list (from `TodoWrite` and the task tools) with its progress, and the sidebar shows `done/total` for each live session. It stays hidden when your Claude Code build does not offer those tools.
+- **Modes:** the mode selector shows the mode in effect, as reported by Claude Code.
+- **Model and context:** the model selector shows the model of the session and switches it among those Claude Code offers. The bar next to the cost fills with the context in use; hover it for the percentage and token counts.
+- **Images:** paste, drop or attach up to 4 images per message.
+- **Background work:** a session with background tasks (subagents, shells, monitors) shows as running in the background while idle. The progress lines of subagents come from extra model calls that Claude Code makes (`agentProgressSummaries`), which count against your usage.
+- **Approvals:** requests appear in a card above the composer.
+- **Notifications:** the bell asks for browser notification permission. The tab title and favicon also flag sessions that need you.
+
+| Keys              | Action                                          |
+| ----------------- | ----------------------------------------------- |
+| Enter             | Send (queued while Claude is working)           |
+| Shift+Enter       | New line                                        |
+| Esc               | Interrupt Claude, or close the open panel       |
+| Alt+A             | Allow once, while a request waits               |
+| Alt+S             | Allow for the session, while a request waits    |
+| Alt+D             | Deny, while a request waits                     |
+| Alt+N             | New session in the current or last used project |
+| Alt+Shift+N       | New session in a chosen directory               |
+| Alt+L             | Show or hide the activity panel                 |
+| Alt+Up / Alt+Down | Previous or next session                        |
+| Ctrl+V or Cmd+V   | Paste an image into the message                 |
+| /                 | Focus the message box                           |
+| ?                 | Show the shortcuts                              |
+
+On macOS the Alt key is Option. In the message box the Alt shortcuts that would cost typed text (new session, activity panel) only act while it is empty, and Alt+A and Alt+S do nothing when the request offers no such choice.
+
+## Configuration
+
+Settings come from `make VAR=value` on the command line, then from `.env` in the checkout, then from the defaults. Variables of your shell are never read: names like `NAME` and `ROOT` are too common to trust. `.env` has one `KEY=VALUE` per line, `#` comments on lines of their own, and optional quotes. It is parsed, never run: a `$` or a backtick is plain text, and an unknown key is an error that names its line. `DIR`, `ROOT` and `PROJECTS` take absolute paths or paths that start with `~`. A relative path is refused, because the server does not run in the directory where you ran make.
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `ROOT` | Sessions may only run inside this directory | `$HOME` (start warns) |
+| `DIR` | The directory offered for new sessions | `ROOT` |
+| `PROJECTS` | Favorite directories, separated by spaces | none |
+| `MODE` | Default permission mode: `default`, `acceptEdits`, `plan`, `auto` or `dontAsk` | `permissions.defaultMode` from the Claude Code settings, else `auto` |
+| `NAME` | The server name shown in the UI, to tell tabs apart | the host name |
+| `SESSION` | Another server next to this one, see [Several servers](#several-hosts-and-servers) | `pitwall` |
+| `ARGS` | Any other `pitwall` flags, for example `--url-port 33045`. Visible in `ps`, so never put a secret there | none |
+| `ENV_DENY` | Variables Claude Code never gets, separated by commas, on top of the ones always left out | none |
+
+`NODE` (path to node 26 or newer), `WAIT` (seconds for start and stop, default 30), `LAST` and `FOLLOW=1` (for `make logs`) are not `.env` keys: give them on the command line, for example `make logs LAST=50`. `make` passes a value exactly as typed, so a `$` or a backtick needs no escape. The Makefile only calls `scripts/pitwall.sh`, which holds all the logic and takes the same settings as options (`scripts/pitwall.sh start --name devbox --root ~/code`) or as `PW_NAME`, `PW_ROOT` and so on.
+
+`node bin/pitwall.js --help` lists every flag the server takes, and `ARGS` passes them on. The ones that matter most: `--root`, `--cwd`, `--project`, `--name`, `--instance`, `--socket` or `--port`, `--url-port`, `--permission-mode`, `--allow-bypass`, `--rotate-token`, `--env-deny` and `--debug`. `node bin/pitwall.js status`, `url` and `logfile` print where the server listens, a new login link, and its log path, as `make status`, `make url` and `make logs` do.
+
+**Projects.** One server runs sessions in many directories. `ROOT` is the boundary: every session directory is resolved with `realpath` and must be inside it, so a symlink cannot lead out. It applies to new sessions, to the directories offered, to past sessions in the sidebar and to resuming. It limits where Claude Code starts, not what it can touch once running: tools read and write wherever your permission mode and rules allow. Every directory you open loads its project settings, hooks, MCP servers and `CLAUDE.md`, exactly as `claude` does in a terminal there, and those run with your rights. Only open directories you trust, and keep `ROOT` as small as that allows.
+
+Favorites come first in the new session picker, then the directories of your recent sessions. Besides `PROJECTS` they are read from `${XDG_CONFIG_HOME:-~/.config}/pitwall/projects`, one absolute or `~/` path per line with `#` comments. An entry that is missing, not a directory or outside the root is skipped with a warning in the log. Sessions are denied writes to that file.
+
+**Default permission mode.** New sessions start in `--permission-mode` (`MODE`) when given. Otherwise they start in the `permissions.defaultMode` of your Claude Code settings, and in `auto` when none is set or the settings cannot be read. Escalating modes (`auto`, `acceptEdits`, `bypassPermissions`) that only a project settings file asks for are ignored, as in a terminal. `bypassPermissions` needs `--allow-bypass`: without it, a setting that asks for it logs a warning and falls back to `auto`.
+
+**Environment.** The server is started from your shell inside tmux, so it gets your whole environment (`BROWSER`, `ANTHROPIC_API_KEY`, proxies, `SSH_AUTH_SOCK`) without any of it appearing in a process argument list, where other users could read it with `ps`. The variables a parent Claude Code injects and tmux's own `TMUX` and `TMUX_PANE` are removed, and so is everything in `ENV_DENY`. Values are read when the server starts.
+
+## Several hosts and servers
+
+Each remote host runs its own server. Give each one a name, and its own port on the laptop when the same laptop connects to both:
+
+```
+# .env on devbox
+NAME=devbox
+
+# .env on buildbox
+NAME=buildbox
+ARGS="--url-port 33045"
+```
+
+```
+Host devbox
+  HostName <devbox-host>
+  LocalForward 127.0.0.1:33044 /home/<user>/.local/state/pitwall/tunnel.sock
+Host buildbox
+  HostName <buildbox-host>
+  LocalForward 127.0.0.1:33045 /home/<user>/.local/state/pitwall/tunnel.sock
+```
+
+Open `http://127.0.0.1:33044` and `http://127.0.0.1:33045` in your browser: each origin keeps its own token, so the two never meet.
+
+A second server on the same host is another `SESSION` (for example `make start SESSION=work`, then `make stop SESSION=work`, with the same value on every command). It gets its own tmux server and a state directory of its own (`instances/<SESSION>` under the default one), so its socket, token and log never mix with the first. `make start` prints the exact `LocalForward` line for each. The name `default` is reserved: it is what tmux calls its own server.
+
+## Security model
+
+pitwall gives whoever reaches it a Claude Code session with your rights on the host. The design assumes the host and your user account are yours, and defends against everything around them.
+
+**Why there is a token.** The SSH forward ends at `127.0.0.1:33044` on your laptop (the bind address is explicit so a `GatewayPorts` setting cannot open it to the network), which any process on the laptop and any other user of a shared laptop can open, and in `--port` mode any local user of the host can reach the port. The Unix socket is protected by file mode, but the laptop end is not. So every `/api` call needs a 256 bit bearer token, compared in constant time. The token is never a cookie and never in a URL, so web pages you visit and other `localhost` ports cannot ride on it, and the server checks the Host header (DNS rebinding) and the Origin of every non-GET request.
+
+**One time login links.** The link carries a login code, not the token: single use, 10 minutes, 128 bits, at most 20 pending, stored as hashes. The browser posts it to `POST /api/login` (unauthenticated, with the Host and Origin checks, and a throttle on failures: past 10 in a window, wrong codes get 429, while a valid code is always accepted) and receives the token. A link that is expired or already used shows a page that says to run `make url`. `--rotate-token` makes a new token and revokes every pending code, so open the newly printed link afterwards, and remove the flag from `ARGS` again or each start rotates it. "Sign out" in the sidebar removes the token from that browser only.
+
+**What the token does not protect against.** Anything that runs as your user on the host can read the token file in the state directory, open the socket, and read `~/.claude`, with or without pitwall. Sessions are told not to: they get SDK deny rules for the whole state directory (token and socket, of every instance), for writes to the config directory (your favorites file) and for any shell command that names either, spelled absolute, with `~/` or with `$HOME/`, and for the commands that mint a login link, and the state directory is added to the sandbox's `denyRead` list. The sandbox itself is never switched on or off by pitwall: the addition combines with your own Claude Code settings, and takes effect when your settings enable the sandbox. Both are defense in depth, not a boundary, because a shell can still build a path another way. The agent can also run `make url` or `make status` and mint a login link, and the rules cannot stop it: they deny `Bash(*pitwall.sh*)` and `Bash(*bin/pitwall.js*)`, but a rule on `make` would break every project that has a Makefile. Treat the model, and any repository it works on, as able to get the token.
+
+Also:
+
+- The Unix socket has mode 0600 and is created under a restrictive umask, so it is never open to others, even for an instant. The state directory must be a real directory owned by you, not a symbolic link, and is created and kept at 0700, as is every directory the server creates above it. With a custom `--socket` the parent directory is never changed, and it is refused when group or world writable unless sticky. TCP mode (`--port`) binds 127.0.0.1 only: prefer the socket on shared hosts.
+- Model, tool and file output is untrusted: the UI builds DOM nodes only, with a strict CSP and Trusted Types, and links must be http or https. A link whose text differs from its address shows the host it goes to.
+- Approvals are never given by the server: modes and rules stay Claude Code's business. "Always allow" only ever creates a session scoped rule and never writes your settings files. A request too large to display in full is denied with a notice rather than shown truncated.
+- Limits apply everywhere: 1 MiB bodies (about 28 MiB on the two routes that take images), 8 sessions, 8 streams (a ninth is refused with 429, no open one is dropped), bounded event logs, history and input queues.
+- Images (up to 4 per message, 5 MiB each, PNG, JPEG, GIF or WebP) are checked by type, canonical base64 and file signature before they reach Claude Code. The server keeps them in memory only. Claude Code itself stores the image data in its transcript under `~/.claude/projects`, as in a terminal, and a resumed session reads it from there.
+- When auto mode cannot review a call, Claude Code denies it and, in a headless session, never asks. The server asks you instead, but only for the two exact messages Claude Code uses for that case. If you allow it, exactly that call (same tool, same input, same agent) is let through once, for 2 minutes at most, and not after a mode change. Any other denial, including a safety monitor block, stays denied.
+- The token, login codes, prompts, tool input and output are never logged, except Claude Code stderr and error stacks with `--debug`, and values of environment variables whose names look secret, and common token shapes, are redacted from those. Control and bidirectional characters in a log line are escaped, so a message cannot forge a line or drive your terminal. The log (`pitwall.log`, mode 0600, opened without following symlinks, rotated at 2 MiB with 2 older files) is found with `make logs` or `node bin/pitwall.js logfile`.
+- Each session keeps a bounded trace, sent only to a client that opts in with `trace=1`. It holds message types and counts, tool names and their permission decisions, the outcome and exit code of permission hooks, and server errors. It holds no prompts, outputs, tool input or denial reasons. Claude Code stderr is kept in it, clipped, so it can contain paths and fragments of commands.
+- Known gap: Claude can edit your Claude Code user settings file when your permission mode lets it edit files, exactly as in a terminal. That file holds your hooks and default mode. If you do not want that, add deny rules for Edit and Write on it to your own permission rules.
+- An uncaught exception is logged, the server closes and the socket is removed, and the process exits with 1.
+
+Report a vulnerability as described in [SECURITY.md](SECURITY.md).
+
+## MCP servers and sign in
+
+The MCP button in a session's header opens the panel for that session's MCP servers, from every settings source Claude Code reads (user, project, plugin). It shows each server's status (connected, failed, needs sign in, pending, disabled), where it comes from, its tool count and the error of a failed one, and updates while you watch. Reconnect and Enable or Disable act on the live session. The page never receives a server's command, URL, headers or environment.
+
+For a server that needs sign in, the panel offers Sign in:
+
+1. It opens the authorization page with the host's browser opener (`$BROWSER`, `xdg-open` or `open`). On a remote workspace whose opener reaches your laptop and forwards local callbacks, sign in finishes there with nothing to paste. Start with `--no-host-browser` to skip this; the panel then links the page in a new tab.
+2. After you approve, the browser ends on a `localhost` address that does not load, because Claude Code listens for it on the host. Copy that whole address from the address bar.
+3. Paste it into the panel. The server accepts it only when it belongs to the pending sign in (same address, matching state, within 5 minutes), hands it to Claude Code once, and the server turns connected.
+
+When the Claude Code on the host cannot start a sign in this way, the panel shows the terminal steps instead: run `claude` on the host, type `/mcp`, pick the server, choose Authenticate, then press Reconnect in the panel. Claude Code keeps the credentials, not pitwall, so Reconnect alone picks up a sign in that already exists.
+
+## Troubleshooting
+
+- **No login link:** `make url` prints a new one at any time. "Link expired or already used": run `make url` again. The link must be opened in the browser that has the SSH forward, on the laptop port it names.
+- **"pitwall is already running" or "already running" from the server:** another server holds the socket. Stop it first, or give the second one its own `SESSION`.
+- **The token was rotated:** open the link printed after `--rotate-token`. Browsers that were signed in need one.
+- **A Claude Code sign in does not open a browser on the laptop:** the server runs in tmux with the environment of the shell that started it, and a browser opener forwarded by your SSH session (a `BROWSER` variable, a remote opener, `SSH_AUTH_SOCK`) is only there if it was started from that session. Run `make restart` from the current SSH session.
+- **Tools fail with sandbox errors:** if your Claude Code settings enable the sandbox and the host cannot run it (for example the dependency or the user namespaces are missing), commands fail in every terminal session too. pitwall does not switch the sandbox on or off, so fix it with Claude Code's own `sandbox` settings.
+- **An MCP server shows needs sign in:** use Sign in in the MCP panel, see above, then Reconnect.
+- **`make doctor` fails on the sign in:** run `claude` once on the host and sign in, or set `ANTHROPIC_API_KEY` in the environment you start the server from.
+- **"tmux server ... was not started by pitwall" or "was started for another pitwall":** a tmux server with that name exists without our tag, or belongs to another checkout. It is left alone. Use another `SESSION`, or stop it yourself with `tmux -L <name> kill-server` if it is yours.
+- **"SESSION default is reserved":** use another name. "SESSION must be ...", "LAST must be ...", ".env line 3: unknown key ...": `scripts/pitwall.sh` checks its settings before it runs anything.
+- **"Socket path is longer than N bytes":** a Unix socket path is limited to 103 bytes on macOS and 107 on Linux. Use a shorter `SESSION`, `XDG_STATE_HOME` or `--socket`.
+- **Started inside Claude Code:** some variables are stripped. Start it from a plain terminal, in tmux, not from Claude's sandbox.
+- **A session stays on "Waiting for your answer":** an approval is pending. Check other tabs and sessions.
+- **No tmux:** run `node bin/pitwall.js` in a terminal with the flags you need, and `node bin/pitwall.js url` for the login link.
+
+## Development
+
+`make check` (or `npm run check`) runs format, lint, typecheck and tests. Tests use `node --test` with a fake agent and never call the real SDK. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+- `src/server`: the backend. `sdk.js` is the only file importing the SDK, `normalize.js` turns SDK messages into the event protocol, `session.js` owns one Claude Code query, `app.js` is the HTTP pipeline.
+- `src/protocol.js`: the shared types of the wire protocol. `docs/protocol.md` describes the wire in full.
+- `src/web`: the frontend, plain ES modules with no build step.
+- `scripts/pitwall.sh` and the `Makefile`: start, stop and doctor, in tmux.
+- `test/server`, `test/web`, `test/helpers`: the tests, and the fake agent and stubs they share.
+
+## License and affiliation
+
+pitwall is an independent project. It is not affiliated with, endorsed by or sponsored by Anthropic. The MIT license in [LICENSE](LICENSE) covers the code of this repository only. Claude Code and the Claude Agent SDK, which pitwall installs as a dependency, are Anthropic's, under Anthropic's own terms.

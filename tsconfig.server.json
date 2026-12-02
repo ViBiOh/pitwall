@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2023"], "types": ["node"] },
+  "include": [
+    "bin/**/*.js",
+    "src/protocol.js",
+    "src/server/**/*.js",
+    "src/web/js/lib/**/*.js",
+    "src/web/js/net/**/*.js",
+    "test/**/*.js"
+  ],
+  "exclude": ["test/web/dom/**"]
+}

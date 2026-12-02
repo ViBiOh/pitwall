@@ -1,0 +1,79 @@
+import { DIFF_MAX_RENDERED_ROWS } from '../constants.js';
+import { revealInvisible } from '../lib/format.js';
+import { make } from './dom.js';
+
+/** @typedef {import('../lib/diff.js').HunkSet} HunkSet */
+/** @typedef {import('../lib/diff.js').DiffRow} DiffRow */
+
+const MARKS = { add: '+', del: '−', eq: ' ' };
+
+/**
+ * @param {number} count
+ * @returns {HTMLElement}
+ */
+function separator(count) {
+  return make(
+    'div',
+    { class: 'diff-gap' },
+    `⋯ ${count} unchanged ${count === 1 ? 'line' : 'lines'}`,
+  );
+}
+
+/**
+ * @param {DiffRow} row
+ * @returns {HTMLElement}
+ */
+function rowView(row) {
+  return make(
+    'div',
+    { class: `diff-row diff-${row.op}` },
+    make('span', { class: 'diff-no' }, row.oldNo ?? ''),
+    make('span', { class: 'diff-no' }, row.newNo ?? ''),
+    make('span', { class: 'diff-mark', 'aria-hidden': 'true' }, MARKS[row.op]),
+    make('span', { class: 'diff-text' }, revealInvisible(row.text)),
+  );
+}
+
+/**
+ * @param {HunkSet} set
+ * @returns {boolean} true when rendering would drop rows
+ */
+export function isRowCapped(set) {
+  return set.hunks.reduce((sum, hunk) => sum + hunk.rows.length, 0) > DIFF_MAX_RENDERED_ROWS;
+}
+
+/**
+ * @param {HunkSet} set
+ * @param {{approximate?: boolean}} [options]
+ * @returns {HTMLElement}
+ */
+export function renderDiff(set, { approximate = false } = {}) {
+  const root = make('div', { class: 'diff', role: 'group', 'aria-label': 'Diff' });
+  let rendered = 0;
+  for (const hunk of set.hunks) {
+    if (hunk.skippedBefore > 0) {
+      root.appendChild(separator(hunk.skippedBefore));
+    }
+    for (const row of hunk.rows) {
+      if (rendered >= DIFF_MAX_RENDERED_ROWS) {
+        break;
+      }
+      root.appendChild(rowView(row));
+      rendered++;
+    }
+  }
+  const total = set.hunks.reduce((sum, hunk) => sum + hunk.rows.length, 0);
+  if (total > rendered) {
+    root.appendChild(
+      make('div', { class: 'diff-gap' }, `⋯ ${total - rendered} more lines not shown`),
+    );
+  } else if (set.skippedAfter > 0) {
+    root.appendChild(separator(set.skippedAfter));
+  }
+  if (approximate) {
+    root.appendChild(
+      make('div', { class: 'diff-gap' }, 'Large change: shown as a full replacement'),
+    );
+  }
+  return root;
+}

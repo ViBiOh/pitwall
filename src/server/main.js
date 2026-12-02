@@ -1,0 +1,289 @@
+import { fileURLToPath } from 'node:url';
+import {
+  DEFAULT_URL_PORT,
+  LOGIN_LINK_MARKER,
+  LOOPBACK_HOST,
+  SHUTDOWN_GRACE_MS,
+} from './constants.js';
+import { parseCli, USAGE } from './config.js';
+import { createApp } from './app.js';
+import { resolveDefaultMode } from './default-mode.js';
+import { buildChildEnv } from './env.js';
+import { createHostOpener, hostBrowserCommand } from './host-browser.js';
+import { loadFavorites } from './favorites.js';
+import { ensurePrivateDir, listenOnPort, listenOnSocket } from './listen.js';
+import { createLogger } from './log.js';
+import { logFilePath, openLogFile } from './log-file.js';
+import { pidFilePath, readServerPid, removePidFile, writePidFile } from './pid-file.js';
+import { createProjectRoot } from './project-root.js';
+import { createScrubber, secretValuesOf } from './scrub.js';
+import { loadStatic } from './static.js';
+import { mintLoginCode, pruneSpentLoginCodes, revokeLoginCodes } from './login-codes.js';
+import { loadToken, resolveToken } from './token.js';
+import { loadVersion } from './version.js';
+
+/** @typedef {import('./config.js').Config} Config */
+
+const BIN_PATH = fileURLToPath(new URL('../../bin/pitwall.js', import.meta.url));
+
+// A closed terminal sends SIGHUP: the server leaves cleanly, as it does for SIGTERM
+const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+/** @typedef {import('./config.js').AppConfig} AppConfig */
+/**
+ * @typedef {object} Deps
+ * @property {Record<string, string | undefined>} env
+ * @property {{write: (text: string) => unknown}} stdout
+ * @property {{write: (text: string) => unknown}} stderr
+ * @property {import('node:events').EventEmitter} signals
+ * @property {(code: number) => void} exit
+ * @property {string} webRoot
+ * @property {(pid: number) => Promise<string | null>} [startTime] reads when a process started
+ * @property {import('./sdk.js').Agent} [agent]
+ */
+
+/** @param {{urlPort: number}} config @param {string} code */
+const loginUrl = (config, code) => `http://${LOOPBACK_HOST}:${config.urlPort}/#login=${code}`;
+
+/**
+ * A word of ssh_config, which splits on spaces unless the word is in double quotes.
+ * @param {string} text
+ */
+const sshConfigWord = (text) =>
+  /[\s"\\]/.test(text) ? `"${text.replace(/["\\]/g, '\\$&')}"` : text;
+
+/**
+ * Neither the token nor a login code is printed here: the banner ends up in terminal scrollback,
+ * which other processes of the same user can read.
+ * @param {AppConfig} config
+ * @param {string} version
+ */
+function bannerLines(config, version) {
+  const target = config.socketPath ?? `${LOOPBACK_HOST}:${config.port}`;
+  const urlFlags = [
+    ...(config.instance === null ? [] : [`--instance=${config.instance}`]),
+    ...(config.urlPort === DEFAULT_URL_PORT ? [] : [`--url-port=${config.urlPort}`]),
+  ];
+  return [
+    `pitwall ${version} · ${config.name}`,
+    `root ${config.root} · default directory ${config.cwd} · permission mode ${config.permissionMode}`,
+    `listening on ${target}`,
+    `laptop ~/.ssh/config:  LocalForward ${LOOPBACK_HOST}:${config.urlPort} ${sshConfigWord(target)}`,
+    `${LOGIN_LINK_MARKER} run \`${['node bin/pitwall.js url', ...urlFlags].join(' ')}\` (or \`make url\`)`,
+  ];
+}
+
+/**
+ * One `name value` pair per line, for `make status` to read.
+ * @param {Config} config
+ * @param {import('./pid-file.js').ServerPid} server
+ */
+function statusLines(config, server) {
+  return [
+    `listen ${config.socketPath ?? `${LOOPBACK_HOST}:${config.port}`}`,
+    `logfile ${logFilePath(config.stateDir)}`,
+    `pidfile ${pidFilePath(config.stateDir)}`,
+    ...(server.state === 'running' ? [`pid ${server.pid}`] : []),
+    ...(server.state === 'stale' ? [`stale ${server.pid ?? 'unreadable'}`] : []),
+  ];
+}
+
+/**
+ * @param {string[]} argv
+ * @param {Partial<Deps>} [deps]
+ * @returns {Promise<number>} the process exit code
+ */
+export async function main(argv, deps = {}) {
+  const {
+    env = process.env,
+    stdout = process.stdout,
+    stderr = process.stderr,
+    signals = process,
+    exit = process.exit,
+    webRoot = fileURLToPath(new URL('../web/', import.meta.url)),
+    startTime,
+  } = deps;
+  const parsed = parseCli(argv, env);
+  if (parsed.command === 'error') {
+    stderr.write(`pitwall: ${parsed.message}\n${parsed.usage ? `\n${USAGE}` : ''}`);
+    return parsed.usage ? 2 : 1;
+  }
+  if (parsed.command === 'help') {
+    stdout.write(USAGE);
+    return 0;
+  }
+  const version = await loadVersion();
+  if (parsed.command === 'version') {
+    stdout.write(`${version}\n`);
+    return 0;
+  }
+  const { config } = parsed;
+  try {
+    if (parsed.command === 'url') {
+      await loadToken(config.stateDir);
+      const { code } = await mintLoginCode(config.stateDir);
+      stdout.write(`${loginUrl(config, code)}\n`);
+      return 0;
+    }
+    if (parsed.command === 'logfile') {
+      stdout.write(`${logFilePath(config.stateDir)}\n`);
+      return 0;
+    }
+    if (parsed.command === 'status') {
+      const server = await readServerPid(config.stateDir, {
+        bin: BIN_PATH,
+        instance: config.instance,
+        startTime,
+      });
+      stdout.write(`${statusLines(config, server).join('\n')}\n`);
+      return 0;
+    }
+    return await run(config, version, {
+      env,
+      stdout,
+      stderr,
+      signals,
+      exit,
+      webRoot,
+      agent: deps.agent,
+    });
+  } catch (err) {
+    stderr.write(`pitwall: ${err instanceof Error ? err.message : err}\n`);
+    return 1;
+  }
+}
+
+/**
+ * @param {Config} flags
+ * @param {string} version
+ * @param {Deps} deps
+ */
+async function run(flags, version, { env, stdout, stderr, signals, exit, webRoot, agent }) {
+  const earlyLog = createLogger({ debug: flags.debug, out: stderr });
+  await ensurePrivateDir(flags.stateDir, earlyLog);
+  const logFile = openLogFile(logFilePath(flags.stateDir), {
+    onError: (err) =>
+      earlyLog.warn(
+        `server log file unavailable, will retry: ${err instanceof Error ? err.message : err}`,
+      ),
+  });
+  const log = createLogger({
+    debug: flags.debug,
+    out: {
+      write(line) {
+        stderr.write(line);
+        logFile.write(line);
+      },
+    },
+  });
+  try {
+    return await serve(flags, version, { env, stdout, signals, exit, webRoot, log, agent });
+  } finally {
+    logFile.close();
+  }
+}
+
+/**
+ * @param {Config} flags
+ * @param {string} version
+ * @param {Omit<Deps, 'stderr'> & {log: import('./log.js').Logger}} deps
+ */
+async function serve(flags, version, { env, stdout, signals, exit, webRoot, log, agent }) {
+  const { projects, permissionMode, ...rest } = flags;
+  const sdk = agent ?? (await import('./sdk.js')).createSdkAgent();
+  /** @type {AppConfig} */
+  const config = {
+    ...rest,
+    permissionMode: await resolveDefaultMode({
+      flag: permissionMode,
+      allowBypass: flags.allowBypass,
+      cwd: flags.cwd,
+      agent: sdk,
+      log,
+    }),
+    favorites: await loadFavorites({
+      flags: projects,
+      env,
+      root: createProjectRoot(flags.root),
+      log,
+    }),
+  };
+  const { token, persist } = await resolveToken(config.stateDir, {
+    rotate: config.rotateToken,
+    log,
+  });
+  const child = buildChildEnv(env, version, config.envDeny);
+  if (child.stripped.length > 0) {
+    log.info(`not passing to Claude Code: ${child.stripped.join(', ')}`);
+  }
+  const app = createApp({
+    config,
+    agent: sdk,
+    env: child.env,
+    version,
+    token,
+    files: await loadStatic(webRoot),
+    log,
+    openUrl: config.hostBrowser
+      ? createHostOpener({ command: hostBrowserCommand(env, process.platform), env })
+      : null,
+  });
+
+  await pruneSpentLoginCodes(config.stateDir);
+  if (config.socketPath) {
+    await listenOnSocket(app.server, config.socketPath);
+  } else {
+    await listenOnPort(app.server, /** @type {number} */ (config.port));
+  }
+  app.server.on('error', (err) => log.error(`listener error, still serving: ${err.message}`));
+  try {
+    await persist();
+    if (config.rotateToken) {
+      await revokeLoginCodes(config.stateDir);
+    }
+    await writePidFile(config.stateDir, { bin: BIN_PATH, instance: config.instance });
+  } catch (err) {
+    await app.close();
+    throw err;
+  }
+
+  const stop = async () => {
+    await app.close();
+    await removePidFile(config.stateDir);
+  };
+  const scrub = createScrubber([token, ...secretValuesOf(child.env)]);
+  const onFatal = (/** @type {unknown} */ err) => {
+    log.error(`uncaught exception: ${scrub(err instanceof Error ? err.message : String(err))}`);
+    log.debug(scrub(err instanceof Error ? (err.stack ?? '') : ''));
+    const forced = setTimeout(() => exit(1), SHUTDOWN_GRACE_MS);
+    forced.unref();
+    stop()
+      .catch((stopErr) =>
+        log.error(
+          `shutdown failed: ${scrub(stopErr instanceof Error ? stopErr.message : String(stopErr))}`,
+        ),
+      )
+      .finally(() => {
+        clearTimeout(forced);
+        exit(1);
+      });
+  };
+  signals.on('uncaughtException', onFatal);
+  if (config.root === config.home) {
+    log.warn(
+      'the root is your home directory, so sessions can run anywhere in it; narrow it with --root (ROOT in .env)',
+    );
+  }
+  stdout.write(`${bannerLines(config, version).join('\n')}\n`);
+
+  await new Promise((resolve) => {
+    for (const signal of STOP_SIGNALS) {
+      signals.once(signal, resolve);
+    }
+  });
+  const forced = setTimeout(() => exit(1), SHUTDOWN_GRACE_MS);
+  forced.unref();
+  await stop();
+  clearTimeout(forced);
+  signals.off('uncaughtException', onFatal);
+  return 0;
+}

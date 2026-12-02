@@ -1,0 +1,51 @@
+#!/bin/sh
+{
+  for arg; do
+    printf '%s\037' "$arg"
+  done
+  printf '\n'
+} >> "$STUB_TMUX_LOG"
+if [ "${STUB_TMUX_FAIL:-}" = "$3" ]; then
+  exit 1
+fi
+case "$3" in
+  show-option)
+    if [ ! -e "$STUB_TMUX_UP" ]; then
+      exit 1
+    fi
+    cat "$STUB_TMUX_UP"
+    ;;
+  list-panes)
+    for arg; do
+      format=$arg
+    done
+    case "$format" in
+      '#{pane_dead}') printf '%s\n' "${STUB_PANE_DEAD:-0}" ;;
+      '#{pane_pid}') printf '%s\n' "${STUB_PANE_PID:-}" ;;
+    esac
+    ;;
+  capture-pane)
+    cat "$STUB_PANE_FILE"
+    ;;
+  new-session)
+    env > "$STUB_TMUX_ENV"
+    previous=
+    tag=
+    for arg; do
+      if [ "$previous" = @pitwall ]; then
+        tag=$arg
+      fi
+      previous=$arg
+    done
+    if [ -n "${STUB_TMUX_TAG+set}" ]; then
+      tag=$STUB_TMUX_TAG
+    fi
+    printf '%s' "$tag" > "$STUB_TMUX_UP"
+    ;;
+  attach)
+    env > "$STUB_TMUX_ENV"
+    ;;
+  kill-server)
+    rm -f "$STUB_TMUX_UP"
+    ;;
+esac

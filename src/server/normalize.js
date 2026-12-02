@@ -1,0 +1,460 @@
+import { MILLIS_PER_SECOND } from './constants.js';
+import { imageMeta, isImageMediaType } from './images.js';
+import { createPlanTracker } from './plan.js';
+import { clipTaskText, createTaskTracker } from './tasks.js';
+
+/** @typedef {import('./sdk.js').SDKMessage} SDKMessage */
+/** @typedef {Extract<SDKMessage, {type: 'stream_event'}>} StreamMessage */
+/** @typedef {Extract<SDKMessage, {type: 'result'}>} ResultMessage */
+/** @typedef {Extract<SDKMessage, {type: 'system'}>} SystemMessage */
+/**
+ * The assistant and user messages as the SDK streams them and as the history functions return
+ * them. History only has the raw API message, hence the loose `message`.
+ * @typedef {object} ApiMessage
+ * @property {'assistant' | 'user'} type
+ * @property {string} uuid
+ * @property {unknown} message
+ * @property {string | null} [parent_tool_use_id]
+ * @property {string[]} [supersedes]
+ * @property {string} [error]
+ * @property {boolean} [isSynthetic]
+ * @property {unknown} [tool_use_result]
+ */
+/**
+ * @typedef {object} ContentBlock
+ * @property {string} type
+ * @property {string} [text]
+ * @property {string} [thinking]
+ * @property {string} [id]
+ * @property {string} [name]
+ * @property {Record<string, unknown>} [input]
+ * @property {string} [tool_use_id]
+ * @property {unknown} [content]
+ * @property {boolean} [is_error]
+ * @property {{type?: string, media_type?: string, data?: string}} [source]
+ */
+/** @typedef {import('./event-log.js').EventInput} EventInput */
+/** @typedef {import('../protocol.js').ProgressData} ProgressData */
+/**
+ * @typedef {{kind: 'event', event: EventInput}
+ *   | {kind: 'progress', data: ProgressData}
+ *   | {kind: 'tasks', tasks: import('../protocol.js').BackgroundTask[]}
+ *   | {kind: 'plan', items: import('../protocol.js').PlanItem[]}
+ *   | {kind: 'meta', sdkSessionId?: string, model?: string, permissionMode?: string}
+ *   | {kind: 'turn', ok: boolean, queuedTurnCount: number | null, costUsd: number | null}
+ *   | {kind: 'state', state: string}} Output
+ */
+
+const API_ERRORS = new Map([
+  [
+    'authentication_failed',
+    'Authentication failed. Check that Claude Code is signed in (run `claude -p hi`).',
+  ],
+  ['rate_limit', 'Rate limited.'],
+  ['overloaded', 'API overloaded.'],
+  ['max_output_tokens', 'Response hit the output token limit.'],
+]);
+
+/**
+ * @param {EventInput} partial
+ * @returns {Output}
+ */
+const asEvent = (partial) => ({ kind: 'event', event: partial });
+
+/**
+ * @param {'info' | 'warn' | 'error'} level
+ * @param {string} text
+ * @returns {Output}
+ */
+const notice = (level, text) => asEvent({ type: 'notice', level, text });
+
+/**
+ * @param {unknown} message
+ * @returns {ContentBlock[]}
+ */
+function blocksOf(message) {
+  const content = /** @type {{content?: unknown} | null} */ (message)?.content;
+  return Array.isArray(content) ? content : [];
+}
+
+/**
+ * @param {unknown} content
+ * @param {{omitImages?: boolean}} [options]
+ */
+function joinText(content, { omitImages = false } = {}) {
+  if (typeof content === 'string') {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return '';
+  }
+  return content
+    .map((/** @type {ContentBlock | null} */ block) => {
+      if (block?.type === 'text') {
+        return String(block.text ?? '');
+      }
+      return block?.type === 'image' && !omitImages ? '[image]' : null;
+    })
+    .filter((part) => part !== null)
+    .join('\n');
+}
+
+/**
+ * @param {ContentBlock[]} blocks
+ * @returns {import('../protocol.js').ImageMeta[]} only inline base64 images, whose size is known
+ */
+function imagesOf(blocks) {
+  return blocks.flatMap(({ type, source }) =>
+    type === 'image' &&
+    source?.type === 'base64' &&
+    isImageMediaType(source.media_type) &&
+    typeof source.data === 'string'
+      ? [imageMeta({ mediaType: source.media_type, data: source.data })]
+      : [],
+  );
+}
+
+/** @param {unknown} value */
+function isPatch(value) {
+  const numbers = ['oldStart', 'oldLines', 'newStart', 'newLines'];
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (hunk) =>
+        hunk !== null &&
+        typeof hunk === 'object' &&
+        numbers.every((key) => Number.isFinite(hunk[key])) &&
+        Array.isArray(hunk.lines) &&
+        hunk.lines.every((/** @type {unknown} */ line) => typeof line === 'string'),
+    )
+  );
+}
+
+/** @param {string} priority */
+const noticeLevel = (priority) => (priority === 'low' || priority === 'medium' ? 'info' : 'warn');
+
+/**
+ * @param {{mode: 'live' | 'history', now?: () => number, onIgnored?: (what: string) => void, plan?: import('./plan.js').PlanState}} options
+ */
+export function createNormalizer({ mode, now = Date.now, onIgnored = () => {}, plan: planSeed }) {
+  const tasks = createTaskTracker({ now });
+  const plan = createPlanTracker(planSeed);
+  /** @type {Map<string, string[]>} */
+  const blockQueues = new Map();
+  let currentMessageId = '';
+
+  /**
+   * @param {StreamMessage} msg
+   * @returns {Output[]}
+   */
+  function onStreamEvent(msg) {
+    const stream = msg.event;
+    if (msg.parent_tool_use_id) {
+      return [];
+    }
+    if (stream.type === 'message_start') {
+      currentMessageId = stream.message.id;
+    } else if (stream.type === 'content_block_start' && stream.content_block.type === 'text') {
+      const queue = blockQueues.get(currentMessageId) ?? [];
+      queue.push(`${currentMessageId}:${stream.index}`);
+      blockQueues.set(currentMessageId, queue);
+    } else if (stream.type === 'content_block_delta' && stream.delta.type === 'text_delta') {
+      return [
+        asEvent({
+          type: 'text_delta',
+          blockId: `${currentMessageId}:${stream.index}`,
+          parentToolUseId: null,
+          text: stream.delta.text,
+        }),
+      ];
+    }
+    return [];
+  }
+
+  /**
+   * @param {ApiMessage} msg
+   * @param {number} index
+   */
+  function textBlockId(msg, index) {
+    if (mode === 'history') {
+      return `${msg.uuid}:${index}`;
+    }
+    const messageId = /** @type {{id: string}} */ (msg.message).id;
+    return blockQueues.get(messageId)?.shift() ?? `${messageId}:${msg.uuid}`;
+  }
+
+  /**
+   * @param {ApiMessage} msg
+   * @returns {Output[]}
+   */
+  function onAssistant(msg) {
+    /** @type {Output[]} */
+    const out = [];
+    const parentToolUseId = msg.parent_tool_use_id ?? null;
+    if (msg.supersedes && msg.supersedes.length > 0) {
+      out.push(asEvent({ type: 'retract', uuids: msg.supersedes }));
+    }
+    if (msg.error) {
+      out.push(notice('error', API_ERRORS.get(msg.error) ?? `API error: ${msg.error}`));
+    }
+    for (const [index, block] of blocksOf(msg.message).entries()) {
+      if (block.type === 'text') {
+        const blockId = textBlockId(msg, index);
+        if (block.text) {
+          out.push(
+            asEvent({ type: 'text', blockId, parentToolUseId, uuid: msg.uuid, text: block.text }),
+          );
+        }
+      } else if (block.type === 'thinking' && block.thinking) {
+        const messageId = /** @type {{id?: string}} */ (msg.message).id;
+        out.push(
+          asEvent({
+            type: 'thinking',
+            blockId: mode === 'history' ? `${msg.uuid}:${index}` : `${messageId}:${msg.uuid}`,
+            parentToolUseId,
+            uuid: msg.uuid,
+            text: block.thinking,
+          }),
+        );
+      } else if (block.type === 'tool_use') {
+        if (!parentToolUseId) {
+          plan.use({ toolUseId: block.id ?? '', name: block.name ?? '', input: block.input });
+        }
+        out.push(
+          asEvent({
+            type: 'tool_use',
+            toolUseId: block.id,
+            parentToolUseId,
+            uuid: msg.uuid,
+            name: block.name,
+            input: block.input ?? {},
+          }),
+        );
+      }
+    }
+    return out;
+  }
+
+  /**
+   * @param {ApiMessage} msg
+   * @returns {Output[]}
+   */
+  function onUser(msg) {
+    const { content } = /** @type {{content?: unknown}} */ (msg.message ?? {});
+    const results = blocksOf(msg.message).filter((block) => block.type === 'tool_result');
+    if (results.length > 0) {
+      const structured = results.length === 1 ? msg.tool_use_result : undefined;
+      const patch = /** @type {{structuredPatch?: unknown} | undefined} */ (structured)
+        ?.structuredPatch;
+      /** @type {Output[]} */
+      const out = results.map((block) =>
+        asEvent({
+          type: 'tool_result',
+          toolUseId: block.tool_use_id,
+          uuid: msg.uuid,
+          isError: !!block.is_error,
+          text: joinText(block.content),
+          patch: isPatch(patch) ? patch : null,
+        }),
+      );
+      for (const block of results) {
+        const items = plan.finish({
+          toolUseId: block.tool_use_id ?? '',
+          isError: !!block.is_error,
+          text: joinText(block.content),
+          structured,
+        });
+        if (items) {
+          out.push({ kind: 'plan', items });
+        }
+      }
+      return out;
+    }
+    const text = joinText(content, { omitImages: true });
+    const images = imagesOf(blocksOf(msg.message));
+    if (mode === 'live' || msg.isSynthetic || (text === '' && images.length === 0)) {
+      return [];
+    }
+    return [
+      asEvent({
+        type: 'user',
+        uuid: msg.uuid,
+        text,
+        ...(images.length > 0 && { images }),
+      }),
+    ];
+  }
+
+  /**
+   * @param {ResultMessage} msg
+   * @returns {Output[]}
+   */
+  function onResult(msg) {
+    blockQueues.clear();
+    currentMessageId = '';
+    const costUsd = typeof msg.total_cost_usd === 'number' ? msg.total_cost_usd : null;
+    const passed = msg.subtype === 'success' && !msg.is_error;
+    return [
+      { kind: 'turn', ok: passed, queuedTurnCount: msg.queued_turn_count ?? null, costUsd },
+      asEvent({
+        type: 'turn_end',
+        ok: passed,
+        subtype: msg.subtype,
+        durationMs: msg.duration_ms ?? 0,
+        costUsd,
+        numTurns: msg.num_turns ?? 0,
+        errors: msg.subtype === 'success' ? [] : msg.errors,
+      }),
+    ];
+  }
+
+  /**
+   * @param {SystemMessage} msg
+   * @returns {Output[]}
+   */
+  function onSystem(msg) {
+    switch (msg.subtype) {
+      case 'init':
+        return [
+          {
+            kind: 'meta',
+            sdkSessionId: msg.session_id,
+            model: msg.model,
+            permissionMode: msg.permissionMode,
+          },
+        ];
+      case 'status': {
+        /** @type {Output[]} */
+        const out = [];
+        if (msg.permissionMode) {
+          out.push({ kind: 'meta', permissionMode: msg.permissionMode });
+        }
+        if (msg.status === 'compacting') {
+          out.push(notice('info', 'Compacting conversation…'));
+        }
+        return out;
+      }
+      case 'compact_boundary':
+        return [notice('info', 'Conversation compacted')];
+      case 'background_tasks_changed':
+      case 'task_progress':
+      case 'task_updated': {
+        const list = tasks.apply(msg);
+        return list ? [{ kind: 'tasks', tasks: list }] : [];
+      }
+      case 'task_notification':
+        return msg.ambient || msg.skip_transcript
+          ? []
+          : [
+              notice(
+                msg.status === 'completed' ? 'info' : 'warn',
+                `Background task ${msg.status}: ${clipTaskText(msg.summary)}`,
+              ),
+            ];
+      // background_tasks_changed lists every task, so the start edge adds nothing; hook events
+      // are only traced.
+      case 'task_started':
+      case 'hook_started':
+      case 'hook_progress':
+      case 'hook_response':
+        return [];
+      case 'api_retry': {
+        const seconds = Math.round(msg.retry_delay_ms / MILLIS_PER_SECOND);
+        return [
+          notice(
+            'warn',
+            `API error ${msg.error_status ?? 'unknown'}; retrying in ${seconds}s (${msg.attempt}/${msg.max_retries})`,
+          ),
+        ];
+      }
+      case 'local_command_output':
+        return [
+          asEvent({
+            type: 'text',
+            blockId: msg.uuid,
+            uuid: msg.uuid,
+            parentToolUseId: null,
+            text: msg.content,
+          }),
+        ];
+      case 'notification':
+        return [notice(noticeLevel(msg.priority), msg.text)];
+      case 'session_state_changed':
+        return [{ kind: 'state', state: msg.state }];
+      case 'informational':
+        if (msg.level === 'info') {
+          return [];
+        }
+        return [notice(msg.level === 'warning' ? 'warn' : 'info', msg.content)];
+      case 'model_refusal_fallback':
+        return [
+          notice(
+            'warn',
+            `${msg.original_model} refused the request; retrying on ${msg.fallback_model}`,
+          ),
+        ];
+      case 'model_refusal_no_fallback':
+        return [notice('error', msg.content)];
+      case 'permission_denied':
+        return [notice('warn', `Permission denied for ${msg.tool_name}: ${msg.message}`)];
+      case 'session_writes_lost':
+        return [
+          notice(
+            'error',
+            `Claude Code could not save ${msg.lost.join(' and ')} (${msg.error_code})`,
+          ),
+        ];
+      case 'mirror_error':
+        return [notice('warn', `Transcript mirror error: ${msg.error}`)];
+      default:
+        onIgnored(`system/${/** @type {{subtype: string}} */ (msg).subtype}`);
+        return [];
+    }
+  }
+
+  /**
+   * @param {Extract<SDKMessage, {type: 'auth_status'}>} msg
+   * @returns {Output[]}
+   */
+  function onAuthStatus(msg) {
+    if (msg.error) {
+      return [notice('error', msg.error)];
+    }
+    const lines = msg.output.join('\n');
+    return lines === '' ? [] : [notice('info', lines)];
+  }
+
+  return {
+    plan: plan.state,
+
+    /**
+     * @param {SDKMessage | ApiMessage} msg
+     * @returns {Output[]}
+     */
+    push(msg) {
+      switch (msg.type) {
+        case 'stream_event':
+          return onStreamEvent(msg);
+        case 'assistant':
+          return onAssistant(/** @type {ApiMessage} */ (msg));
+        case 'user':
+          return onUser(/** @type {ApiMessage} */ (msg));
+        case 'result':
+          return onResult(msg);
+        case 'system':
+          return onSystem(msg);
+        case 'auth_status':
+          return onAuthStatus(msg);
+        case 'tool_progress':
+          return [
+            {
+              kind: 'progress',
+              data: { toolUseId: msg.tool_use_id, elapsedSeconds: msg.elapsed_time_seconds },
+            },
+          ];
+        default:
+          return [];
+      }
+    },
+  };
+}

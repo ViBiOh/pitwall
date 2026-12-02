@@ -1,0 +1,242 @@
+import { randomUUID } from 'node:crypto';
+import { MAX_SESSIONS, SHORT_ID_CHARS, SUMMARY_COALESCE_MS } from './constants.js';
+import { DomainError } from './errors.js';
+import { readGitBranch } from './git-branch.js';
+import { LiveSession } from './session.js';
+
+/** @typedef {import('./sdk.js').Agent} Agent */
+/** @typedef {import('./log.js').Logger} Logger */
+/** @typedef {import('../protocol.js').SessionSummary} SessionSummary */
+/** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
+/** @typedef {import('../protocol.js').ImageAttachment} ImageAttachment */
+
+/**
+ * @param {object} deps
+ * @param {Agent} deps.agent
+ * @param {{cwd: string, home: string, stateRoot: string, configDir: string, socketPath: string | null, allowBypass: boolean, claudePath: string | null, permissionMode: PermissionMode}} deps.config
+ * @param {Record<string, string | undefined>} deps.env
+ * @param {ReturnType<typeof import('./history.js').createHistory>} deps.history
+ * @param {ReturnType<typeof import('./project-root.js').createProjectRoot>} deps.root
+ * @param {string[]} deps.secrets values the session trace must never show
+ * @param {Logger} deps.log
+ * @param {() => number} [deps.now]
+ * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens MCP sign in pages on the host
+ * @param {(cwd: string) => Promise<string | null>} [deps.readBranch]
+ */
+export function createSessionManager({
+  agent,
+  config,
+  env,
+  history,
+  root,
+  secrets,
+  log,
+  now = Date.now,
+  openUrl = null,
+  readBranch = readGitBranch,
+}) {
+  /** @type {Map<string, LiveSession>} */
+  const sessions = new Map();
+  /** @type {Set<(data: import('../protocol.js').SessionsData) => void>} */
+  const subscribers = new Set();
+  /** @type {Set<string>} past sessions that a resume or a delete is working on */
+  const locked = new Set();
+  let closed = false;
+  let historyRevision = 0;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let timer = null;
+
+  function list() {
+    return [...sessions.values()]
+      .map((session) => session.summary())
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  function snapshot() {
+    return { sessions: list(), historyRevision };
+  }
+
+  function notify() {
+    if (timer || subscribers.size === 0) {
+      return;
+    }
+    timer = setTimeout(() => {
+      timer = null;
+      const data = snapshot();
+      for (const callback of subscribers) {
+        callback(data);
+      }
+    }, SUMMARY_COALESCE_MS);
+  }
+
+  /**
+   * @param {string | undefined} resume
+   * @returns {LiveSession | undefined} the failed session that the new one replaces
+   */
+  function assertStartable(resume) {
+    const existing = resume ? sessions.get(resume) : undefined;
+    if (existing && !existing.failed) {
+      throw new DomainError('already_live', 'Session is already live');
+    }
+    if (sessions.size - (existing ? 1 : 0) >= MAX_SESSIONS) {
+      throw new DomainError('too_many_sessions', `At most ${MAX_SESSIONS} live sessions`);
+    }
+    return existing;
+  }
+
+  function assertOpen() {
+    if (closed) {
+      throw new DomainError('shutting_down', 'The server is shutting down');
+    }
+  }
+
+  /**
+   * @param {string} sessionId
+   * @returns {() => void} releases the claim
+   */
+  function claim(sessionId) {
+    if (locked.has(sessionId)) {
+      throw new DomainError('session_busy', 'The session is being resumed or deleted');
+    }
+    locked.add(sessionId);
+    return () => locked.delete(sessionId);
+  }
+
+  /**
+   * Keeps a resume away from a past session while its transcript is archived or deleted, and the
+   * other way round. Both checks and the claim happen in one tick.
+   * @param {string} sessionId
+   * @returns {() => void} releases the claim
+   */
+  function lock(sessionId) {
+    if (sessions.has(sessionId)) {
+      throw new DomainError('session_live', 'The session is open: close it first');
+    }
+    return claim(sessionId);
+  }
+
+  /** @param {string} sessionId */
+  function remove(sessionId) {
+    sessions.get(sessionId)?.close();
+    sessions.delete(sessionId);
+    history.invalidateProjects();
+    notify();
+  }
+
+  return {
+    list,
+
+    /** @param {string} sessionId */
+    get: (sessionId) => sessions.get(sessionId),
+
+    ids: () => new Set(sessions.keys()),
+
+    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], cwd?: string}} request */
+    async create({ permissionMode, resume, prompt, images, cwd }) {
+      assertOpen();
+      assertStartable(resume);
+      const release = resume ? claim(resume) : () => {};
+      try {
+        let title = null;
+        let prefill = null;
+        let sessionCwd = null;
+        let resumedFromBranch = null;
+        if (resume) {
+          const past = await history.getPast(resume);
+          if (!past) {
+            throw new DomainError('not_found', 'No such session inside the root');
+          }
+          title = past.title;
+          sessionCwd = past.cwd;
+          resumedFromBranch = past.gitBranch;
+          prefill = await history.loadHistoryEvents(resume, past.cwd);
+        } else {
+          sessionCwd = await root.resolve(cwd ?? config.cwd);
+          if (sessionCwd === null) {
+            throw new DomainError(
+              'bad_request',
+              `"cwd" must be an existing directory inside ${root.path}`,
+            );
+          }
+        }
+        assertOpen();
+        // Checked again right before the spawn: the path may have been swapped while history loaded.
+        if ((await root.resolve(sessionCwd)) !== sessionCwd) {
+          throw new DomainError('bad_request', `The directory changed or left ${root.path}`);
+        }
+        // Another request may have taken the slot or the id, or the server may be closing, meanwhile.
+        assertOpen();
+        const replaced = assertStartable(resume);
+        if (replaced && resume) {
+          remove(resume);
+        }
+        const sessionId = resume ?? randomUUID();
+        const session = new LiveSession({
+          sessionId,
+          agent,
+          cwd: sessionCwd,
+          config,
+          env,
+          secrets,
+          log,
+          now,
+          onChange: notify,
+          openUrl,
+          permissionMode: permissionMode ?? config.permissionMode,
+          resume: resume !== undefined,
+          resumedFromBranch,
+          readBranch,
+          title,
+          prefill,
+          prompt: prompt ?? null,
+          images: images ?? [],
+        });
+        sessions.set(sessionId, session);
+        history.invalidateProjects();
+        log.info(
+          `session ${sessionId.slice(0, SHORT_ID_CHARS)} created (mode=${session.summary().permissionMode})`,
+        );
+        notify();
+        return session;
+      } finally {
+        release();
+      }
+    },
+
+    lock,
+
+    /** @param {string} sessionId */
+    close(sessionId) {
+      if (!sessions.has(sessionId)) {
+        return false;
+      }
+      remove(sessionId);
+      return true;
+    },
+
+    closeAll() {
+      closed = true;
+      for (const sessionId of [...sessions.keys()]) {
+        remove(sessionId);
+      }
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    },
+
+    snapshot,
+
+    bumpHistoryRevision() {
+      historyRevision += 1;
+      history.invalidateProjects();
+      notify();
+    },
+
+    /** @param {(data: import('../protocol.js').SessionsData) => void} callback */
+    onSummaries(callback) {
+      subscribers.add(callback);
+      return () => subscribers.delete(callback);
+    },
+  };
+}

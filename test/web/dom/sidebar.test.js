@@ -1,0 +1,455 @@
+import assert from 'node:assert/strict';
+import { beforeEach, describe, it } from 'node:test';
+
+import { pastSession, summary } from '../helpers/events.js';
+import { all, fakeEvent, focused, installDom, one } from './dom.js';
+import { INFO, run } from './state.js';
+
+installDom();
+const { createSidebar } = await import('../../../src/web/js/ui/sidebar.js');
+
+/** @typedef {import('../../../src/protocol.js').PastSession} PastSession */
+/** @typedef {import('../../../src/web/js/lib/store.js').Action} Action */
+
+const PAST = pastSession({ id: 'p1', title: 'Fix the flaky test', cwd: '/work/app' });
+const ARCHIVED = pastSession({ id: 'p2', title: 'Old idea', cwd: '/work/app', archived: true });
+const OTHER = pastSession({ id: 'p3', title: 'Other project', cwd: '/work/other' });
+
+/** @type {ReturnType<typeof createSidebar>} */
+let sidebar;
+/** @type {string[]} */
+let calls;
+
+/**
+ * @param {PastSession[]} items
+ * @param {Action[]} [extra]
+ */
+function stateOf(items, extra = []) {
+  return run([
+    { type: 'info/loaded', info: INFO, preferredMode: null },
+    {
+      type: 'stream/sessions',
+      sessions: [summary({ id: 's1', cwd: '/work/app', title: 'Live one' })],
+    },
+    ...extra,
+    {
+      type: 'past/loaded',
+      cwd: null,
+      archived: extra.some((action) => action.type === 'archived/changed'),
+      items,
+      hasMore: false,
+      nextOffset: items.length,
+      append: false,
+    },
+  ]);
+}
+
+/** @param {PastSession[]} items @param {Action[]} [extra] */
+function show(items, extra = []) {
+  sidebar.update(stateOf(items, extra), 0);
+}
+
+const triggers = () => all(sidebar.el, '.row-menu-button');
+const trigger = (/** @type {string} */ sessionId) =>
+  triggers().find((button) => button.dataset.session === sessionId);
+const menu = () => one(sidebar.el, '.row-menu');
+const items = () => all(menu(), 'button');
+/** @param {string} sessionId */
+const openMenu = (sessionId) => trigger(sessionId).click();
+
+/** @param {string} key */
+const pressInMenu = (key) => {
+  const event = fakeEvent('keydown', { key, stopPropagation: () => calls.push('stopped') });
+  menu().dispatchEvent(event);
+  return event;
+};
+
+beforeEach(() => {
+  installDom();
+  calls = [];
+  sidebar = createSidebar({
+    onNew: () => {},
+    onOpen: (sessionId) => calls.push(`open ${sessionId}`),
+    onMore: () => {},
+    onFilter: () => {},
+    onShowArchived: (show) => calls.push(`archived ${show}`),
+    onArchive: (item, archived) => calls.push(`${archived ? 'archive' : 'unarchive'} ${item.id}`),
+    onDelete: (item) => calls.push(`delete ${item.id}`),
+    onCleanup: (cwd) => calls.push(`cleanup ${cwd}`),
+    onSignOut: () => calls.push('sign out'),
+  });
+  show([PAST, ARCHIVED, OTHER]);
+});
+
+describe('past row menu', () => {
+  it('gives every past row a menu button a keyboard can reach', () => {
+    assert.deepEqual(
+      triggers().map((button) => button.dataset.session),
+      ['p1', 'p2', 'p3'],
+    );
+    for (const button of triggers()) {
+      assert.equal(button.tagName, 'BUTTON');
+      assert.equal(button.getAttribute('type'), 'button');
+      assert.equal(button.hasAttribute('tabindex'), false);
+      assert.equal(button.getAttribute('aria-haspopup'), 'menu');
+      assert.equal(button.getAttribute('aria-expanded'), 'false');
+    }
+    assert.equal(trigger('p1').getAttribute('aria-label'), 'Actions for Fix the flaky test');
+  });
+
+  it('gives a live session no menu, so it cannot be archived or deleted from the list', () => {
+    const live = all(sidebar.el, 'li').find((row) => row.textContent.includes('Live one'));
+    assert.ok(live);
+    assert.equal(all(live, 'button').length, 1);
+    assert.equal(all(live, '.row-menu-button').length, 0);
+    assert.equal(triggers().length, 3);
+  });
+
+  it('stays closed until asked and does not open the session', () => {
+    assert.equal(menu().hidden, true);
+    openMenu('p1');
+    assert.equal(menu().hidden, false);
+    assert.deepEqual(calls, []);
+    assert.equal(trigger('p1').getAttribute('aria-expanded'), 'true');
+  });
+
+  it('offers Archive and Delete for a session, with focus on the first', () => {
+    openMenu('p1');
+    assert.deepEqual(
+      items().map((item) => item.textContent),
+      ['Archive', 'Delete…'],
+    );
+    assert.equal(focused(), items()[0]);
+    assert.equal(items()[1].className, 'menu-item menu-danger');
+    assert.equal(menu().getAttribute('role'), 'menu');
+    assert.deepEqual(
+      items().map((item) => item.getAttribute('role')),
+      ['menuitem', 'menuitem'],
+    );
+  });
+
+  it('offers Unarchive for an archived session', () => {
+    openMenu('p2');
+    assert.deepEqual(
+      items().map((item) => item.textContent),
+      ['Unarchive', 'Delete…'],
+    );
+  });
+
+  /** @type {Record<string, [string, number, string]>} */
+  const choices = {
+    archives: ['p1', 0, 'archive p1'],
+    unarchives: ['p2', 0, 'unarchive p2'],
+    'asks to delete': ['p1', 1, 'delete p1'],
+    'asks to delete an archived session': ['p2', 1, 'delete p2'],
+  };
+  for (const [name, [sessionId, index, want]] of Object.entries(choices)) {
+    it(`${name}, closes the menu and returns focus to its button`, () => {
+      openMenu(sessionId);
+      items()[index].click();
+      assert.deepEqual(calls, [want]);
+      assert.equal(menu().hidden, true);
+      assert.equal(trigger(sessionId).getAttribute('aria-expanded'), 'false');
+      assert.equal(focused(), trigger(sessionId));
+    });
+  }
+
+  it('closes on Escape without letting the key interrupt the session', () => {
+    openMenu('p1');
+    pressInMenu('Escape');
+    assert.deepEqual(calls, ['stopped']);
+    assert.equal(menu().hidden, true);
+    assert.equal(focused(), trigger('p1'));
+  });
+
+  it('closes on Tab and leaves focus on its button', () => {
+    openMenu('p1');
+    pressInMenu('Tab');
+    assert.equal(menu().hidden, true);
+    assert.equal(focused(), trigger('p1'));
+  });
+
+  /** @type {Record<string, [number, string, number]>} */
+  const moves = {
+    'down moves on': [0, 'ArrowDown', 1],
+    'down wraps to the first': [1, 'ArrowDown', 0],
+    'up wraps to the last': [0, 'ArrowUp', 1],
+    'up moves back': [1, 'ArrowUp', 0],
+    'Home jumps to the first': [1, 'Home', 0],
+    'End jumps to the last': [0, 'End', 1],
+  };
+  for (const [name, [from, key, target]] of Object.entries(moves)) {
+    it(`arrow keys: ${name}`, () => {
+      openMenu('p1');
+      items()[from].focus();
+      const event = pressInMenu(key);
+      assert.equal(focused(), items()[target]);
+      assert.equal(event.defaultPrevented, true);
+    });
+  }
+
+  it('closes on the second press of its own button', () => {
+    openMenu('p1');
+    openMenu('p1');
+    assert.equal(menu().hidden, true);
+    assert.equal(focused(), trigger('p1'));
+  });
+
+  it('moves to another row when that row opens its menu', () => {
+    openMenu('p1');
+    openMenu('p3');
+    assert.equal(trigger('p1').getAttribute('aria-expanded'), 'false');
+    assert.equal(trigger('p3').getAttribute('aria-expanded'), 'true');
+    items()[1].click();
+    assert.deepEqual(calls, ['delete p3']);
+  });
+
+  it('closes when the user presses anywhere else, but not inside the menu or on its button', () => {
+    openMenu('p1');
+    document.dispatchEvent(fakeEvent('pointerdown', { target: items()[0] }));
+    document.dispatchEvent(fakeEvent('pointerdown', { target: trigger('p1') }));
+    assert.equal(menu().hidden, false);
+    document.dispatchEvent(fakeEvent('pointerdown', { target: document.body }));
+    assert.equal(menu().hidden, true);
+  });
+
+  it('closes when its session leaves the list', () => {
+    openMenu('p1');
+    show([ARCHIVED, OTHER]);
+    assert.equal(menu().hidden, true);
+  });
+
+  it('closes when its session changes archived state elsewhere', () => {
+    openMenu('p1');
+    show([{ ...PAST, archived: true }, ARCHIVED, OTHER]);
+    assert.equal(menu().hidden, true);
+  });
+
+  it('stays open across an update that leaves its session alone', () => {
+    openMenu('p1');
+    show([PAST, ARCHIVED, OTHER]);
+    assert.equal(menu().hidden, false);
+    assert.equal(trigger('p1').getAttribute('aria-expanded'), 'true');
+  });
+});
+
+describe('archived sessions', () => {
+  it('shows the toggle off by default and reports a change', () => {
+    const toggle = one(sidebar.el, 'input[name="show-archived"]');
+    assert.equal(toggle.checked, false);
+    assert.equal(toggle.parentNode.textContent, 'Show archived');
+    toggle.checked = true;
+    toggle.dispatchEvent(fakeEvent('change'));
+    assert.deepEqual(calls, ['archived true']);
+  });
+
+  it('reflects the setting in the store', () => {
+    show([PAST], [{ type: 'archived/changed', show: true }]);
+    assert.equal(one(sidebar.el, 'input[name="show-archived"]').checked, true);
+  });
+
+  it('mutes archived rows and marks them', () => {
+    const rows = all(sidebar.el, '.session-row');
+    assert.deepEqual(
+      rows.map((row) => row.className),
+      ['session-row', 'session-row is-archived', 'session-row'],
+    );
+    assert.equal(all(rows[1], '.chip')[0].textContent, 'archived');
+    assert.equal(all(rows[0], '.chip').length, 0);
+  });
+
+  it('updates a row when its archived state changes', () => {
+    show([{ ...PAST, archived: true }, ARCHIVED, OTHER]);
+    assert.equal(all(sidebar.el, '.session-row')[0].className, 'session-row is-archived');
+  });
+});
+
+describe('clean up entries', () => {
+  it('sits at the top of the sidebar and starts with every project', () => {
+    const entry = all(sidebar.el, 'button').find((button) => button.textContent === 'Clean up…');
+    assert.ok(entry);
+    const buttons = all(sidebar.el, 'button');
+    assert.equal(buttons.indexOf(entry) < buttons.indexOf(triggers()[0]), true);
+    entry.click();
+    assert.deepEqual(calls, ['cleanup null']);
+  });
+
+  it('starts with the project the list is filtered to', () => {
+    sidebar.update(
+      run([{ type: 'filter/changed', cwd: '/work/other' }], stateOf([PAST, OTHER])),
+      0,
+    );
+    all(sidebar.el, 'button')
+      .find((button) => button.textContent === 'Clean up…')
+      .click();
+    assert.deepEqual(calls, ['cleanup /work/other']);
+  });
+
+  it('is also reachable from every project group', () => {
+    const buttons = all(sidebar.el, '.group-action');
+    assert.deepEqual(
+      buttons.map((button) => button.getAttribute('aria-label')),
+      ['Clean up app', 'Clean up other'],
+    );
+    buttons[1].click();
+    buttons[0].click();
+    assert.deepEqual(calls, ['cleanup /work/other', 'cleanup /work/app']);
+  });
+});
+
+/**
+ * @param {import('../../../src/protocol.js').SessionSummary[]} sessions
+ * @param {PastSession[]} [past]
+ */
+const stateWithSessions = (sessions, past = []) =>
+  run([
+    { type: 'info/loaded', info: INFO, preferredMode: null },
+    { type: 'stream/sessions', sessions },
+    {
+      type: 'past/loaded',
+      cwd: null,
+      archived: false,
+      items: past,
+      hasMore: false,
+      nextOffset: past.length,
+      append: false,
+    },
+  ]);
+
+const rowOf = (/** @type {string} */ sessionId) =>
+  all(sidebar.el, '.row-button').find((button) => button.dataset.session === sessionId);
+const headings = () => all(sidebar.el, '.project-heading').map((node) => node.textContent);
+
+describe('live session rows', () => {
+  it('shows the plan progress as text a screen reader hears in full', () => {
+    sidebar.update(
+      stateWithSessions([summary({ id: 's1', plan: { done: 3, total: 7, current: 'Testing' } })]),
+      0,
+    );
+    const badge = one(rowOf('s1'), '.plan-badge');
+    assert.equal(badge.textContent, '3/73 of 7 plan steps done');
+    assert.equal(badge.getAttribute('title'), '3 of 7 plan steps done');
+    assert.equal(one(badge, '[aria-hidden="true"]').textContent, '3/7');
+  });
+
+  it('shows no badge without a plan, and follows the plan as it moves', () => {
+    sidebar.update(stateWithSessions([summary({ id: 's1' })]), 0);
+    assert.equal(rowOf('s1').querySelector('.plan-badge'), null);
+    sidebar.update(
+      stateWithSessions([summary({ id: 's1', plan: { done: 1, total: 2, current: null } })]),
+      0,
+    );
+    assert.match(one(rowOf('s1'), '.plan-badge').textContent, /^1\/2/);
+    sidebar.update(
+      stateWithSessions([summary({ id: 's1', plan: { done: 2, total: 2, current: null } })]),
+      0,
+    );
+    assert.match(one(rowOf('s1'), '.plan-badge').textContent, /^2\/2/);
+    sidebar.update(stateWithSessions([summary({ id: 's1' })]), 0);
+    assert.equal(rowOf('s1').querySelector('.plan-badge'), null);
+  });
+
+  it('names the status dot in text', () => {
+    sidebar.update(stateWithSessions([summary({ id: 's1', status: 'awaiting' })]), 0);
+    assert.equal(one(one(rowOf('s1'), '.status-dot'), '.sr-only').textContent, 'awaiting');
+  });
+
+  it('names the attention dot in text', () => {
+    sidebar.update(
+      run([{ type: 'attention/add', ids: ['s1'] }], stateWithSessions([summary({ id: 's1' })])),
+      0,
+    );
+    assert.equal(
+      one(one(rowOf('s1'), '.attention-dot'), '.sr-only').textContent,
+      'Needs attention',
+    );
+  });
+});
+
+describe('sidebar structure', () => {
+  it('tells the sidebar landmark apart from the sessions navigation', () => {
+    assert.equal(sidebar.el.tagName, 'ASIDE');
+    assert.equal(sidebar.el.getAttribute('aria-label'), 'Sidebar');
+    assert.equal(one(sidebar.el, 'nav').getAttribute('aria-label'), 'Sessions');
+  });
+
+  it('signs out from its footer', () => {
+    one(sidebar.el, '.sign-out').click();
+    assert.deepEqual(calls, ['sign out']);
+  });
+
+  it('shows the connection in text', () => {
+    sidebar.update(
+      run([{ type: 'stream/state', state: 'reconnecting' }], stateWithSessions([])),
+      0,
+    );
+    assert.match(one(sidebar.el, '.sidebar-conn').textContent, /Reconnecting/);
+  });
+});
+
+describe('keyed rows', () => {
+  const first = summary({ id: 's1', cwd: '/work/app', title: 'One', lastActivityAt: 1 });
+  const second = summary({ id: 's2', cwd: '/work/app', title: 'Two', lastActivityAt: 1 });
+
+  it('keeps the rows of sessions that did not change', () => {
+    sidebar.update(stateWithSessions([first, second]), 0);
+    const before = [rowOf('s1'), rowOf('s2')];
+    sidebar.update(stateWithSessions([first, { ...second, title: 'Two renamed' }]), 0);
+    assert.equal(rowOf('s1'), before[0]);
+    assert.notEqual(rowOf('s2'), before[1]);
+    assert.match(rowOf('s2').textContent, /Two renamed/);
+  });
+
+  it('keeps the group when a session joins it', () => {
+    sidebar.update(stateWithSessions([first]), 0);
+    const group = one(sidebar.el, '.project-group');
+    const row = rowOf('s1');
+    sidebar.update(stateWithSessions([first, second]), 0);
+    assert.equal(one(sidebar.el, '.project-group'), group);
+    assert.equal(rowOf('s1'), row);
+  });
+
+  it('gives focus back to the row it was on, when that row is rebuilt', () => {
+    sidebar.update(stateWithSessions([first, second]), 0);
+    rowOf('s2').focus();
+    sidebar.update(stateWithSessions([first, { ...second, title: 'Two renamed' }]), 0);
+    assert.equal(focused(), rowOf('s2'));
+  });
+
+  it('gives focus back to the menu button of a past row that is rebuilt', () => {
+    show([PAST]);
+    trigger('p1').focus();
+    show([{ ...PAST, title: 'Renamed' }]);
+    assert.equal(focused(), trigger('p1'));
+  });
+
+  it('does not reorder projects while focus is inside the list', () => {
+    const app = summary({ id: 's1', cwd: '/work/app', lastActivityAt: 1 });
+    const other = summary({ id: 's2', cwd: '/work/other', lastActivityAt: 5 });
+    sidebar.update(stateWithSessions([app, other]), 0);
+    assert.deepEqual(headings(), ['other', 'app']);
+    rowOf('s1').focus();
+    sidebar.update(stateWithSessions([{ ...app, lastActivityAt: 10 }, other]), 0);
+    assert.deepEqual(headings(), ['other', 'app']);
+    assert.equal(focused(), rowOf('s1'));
+  });
+
+  it('reorders projects once focus leaves the list', () => {
+    const app = summary({ id: 's1', cwd: '/work/app', lastActivityAt: 1 });
+    const other = summary({ id: 's2', cwd: '/work/other', lastActivityAt: 5 });
+    sidebar.update(stateWithSessions([app, other]), 0);
+    sidebar.update(stateWithSessions([{ ...app, lastActivityAt: 10 }, other]), 0);
+    assert.deepEqual(headings(), ['app', 'other']);
+  });
+
+  it('still adds a project that appears while focus is inside the list', () => {
+    const app = summary({ id: 's1', cwd: '/work/app', lastActivityAt: 1 });
+    sidebar.update(stateWithSessions([app]), 0);
+    rowOf('s1').focus();
+    sidebar.update(
+      stateWithSessions([app, summary({ id: 's3', cwd: '/work/new', lastActivityAt: 99 })]),
+      0,
+    );
+    assert.deepEqual(headings(), ['app', 'new']);
+  });
+});

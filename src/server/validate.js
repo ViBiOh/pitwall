@@ -1,0 +1,439 @@
+import { isAbsolute } from 'node:path';
+import {
+  ARCHIVED_FILTERS,
+  BYTES_PER_MIB,
+  CLEANUP_MAX_DAYS,
+  HISTORY_DEFAULT_LIMIT,
+  HTTP_STATUS,
+  INTEGER_RE,
+  KEY_PREVIEW_CHARS,
+  HISTORY_MAX_LIMIT,
+  HISTORY_MAX_OFFSET,
+  MAX_ANSWER_CHARS,
+  MAX_ANSWERS,
+  MAX_CWD_CHARS,
+  MAX_DENY_MESSAGE,
+  MAX_IMAGE_BASE64_CHARS,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGES,
+  MAX_PROMPT_CHARS,
+  MODEL_TEXT_MAX_CHARS,
+  LOGIN_CODE_RE,
+  MCP_AUTH_URL_MAX_CHARS,
+  PERMISSION_MODES,
+  UUID_RE,
+} from './constants.js';
+import { HttpError } from './http.js';
+import { decodeCanonicalBase64, isImageMediaType, matchesSignature } from './images.js';
+
+/** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
+/** @typedef {import('../protocol.js').DecisionBody} DecisionBody */
+/** @typedef {import('../protocol.js').ImageAttachment} ImageAttachment */
+
+/** @param {string} message */
+function badRequest(message) {
+  return new HttpError(HTTP_STATUS.BAD_REQUEST, 'bad_request', message);
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @param {unknown} body
+ * @param {string[]} allowed
+ * @param {string} [what]
+ * @returns {Record<string, unknown>}
+ */
+function readObject(body, allowed, what = 'Body') {
+  if (!isRecord(body)) {
+    throw badRequest(`${what} must be a JSON object`);
+  }
+  for (const key of Object.keys(body)) {
+    if (!allowed.includes(key)) {
+      throw badRequest(`Unknown field "${key.slice(0, KEY_PREVIEW_CHARS)}"`);
+    }
+  }
+  return body;
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} field
+ * @param {number} max
+ * @param {{allowBlank?: boolean}} [options]
+ */
+function readText(value, field, max, { allowBlank = false } = {}) {
+  if (typeof value !== 'string' || (value.trim() === '' && !allowBlank)) {
+    throw badRequest(`"${field}" must be a ${allowBlank ? 'string' : 'non-blank string'}`);
+  }
+  if (value.length > max) {
+    throw badRequest(`"${field}" must be at most ${max} characters`);
+  }
+  return value;
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} field
+ */
+function readUuid(value, field) {
+  if (typeof value !== 'string' || !UUID_RE.test(value)) {
+    throw badRequest(`"${field}" must be a UUID`);
+  }
+  return value.toLowerCase();
+}
+
+/**
+ * @param {unknown} value
+ * @param {PermissionMode[]} modes
+ * @returns {PermissionMode}
+ */
+function readMode(value, modes) {
+  const mode = PERMISSION_MODES.find((candidate) => candidate === value);
+  if (!mode) {
+    throw badRequest('"permissionMode" is not a known mode');
+  }
+  if (!modes.includes(mode)) {
+    throw new HttpError(
+      HTTP_STATUS.FORBIDDEN,
+      'bypass_disabled',
+      'bypassPermissions requires starting the server with --allow-bypass',
+    );
+  }
+  return mode;
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} field
+ */
+function readCwd(value, field) {
+  if (typeof value !== 'string' || !isAbsolute(value) || value.length > MAX_CWD_CHARS) {
+    throw badRequest(`"${field}" must be an absolute path of at most ${MAX_CWD_CHARS} characters`);
+  }
+  return value;
+}
+
+/** @param {string} label */
+const imageTooLarge = (label) =>
+  new HttpError(
+    HTTP_STATUS.PAYLOAD_TOO_LARGE,
+    'payload_too_large',
+    `${label} is larger than ${MAX_IMAGE_BYTES / BYTES_PER_MIB} MiB`,
+  );
+
+/**
+ * @param {unknown} value
+ * @param {number} position
+ * @returns {ImageAttachment}
+ */
+function readImage(value, position) {
+  const label = `Image ${position}`;
+  const raw = readObject(value, ['mediaType', 'data'], label);
+  const { mediaType, data } = raw;
+  if (!isImageMediaType(mediaType)) {
+    throw badRequest(
+      `${label}: "mediaType" must be image/png, image/jpeg, image/gif or image/webp`,
+    );
+  }
+  if (typeof data !== 'string') {
+    throw badRequest(`${label}: "data" must be a base64 string`);
+  }
+  if (data.length > MAX_IMAGE_BASE64_CHARS) {
+    throw imageTooLarge(label);
+  }
+  const bytes = decodeCanonicalBase64(data);
+  if (!bytes) {
+    throw badRequest(`${label}: "data" must be canonical base64 without a data: prefix`);
+  }
+  if (bytes.length > MAX_IMAGE_BYTES) {
+    throw imageTooLarge(label);
+  }
+  if (!matchesSignature(mediaType, bytes)) {
+    throw badRequest(`${label}: the content is not ${mediaType}`);
+  }
+  return { mediaType, data };
+}
+
+/**
+ * @param {unknown} value
+ * @returns {ImageAttachment[]}
+ */
+function readImages(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_IMAGES) {
+    throw badRequest(`"images" must be an array of 1 to ${MAX_IMAGES} images`);
+  }
+  return value.map((item, index) => readImage(item, index + 1));
+}
+
+/**
+ * @param {unknown} body
+ * @param {PermissionMode[]} modes
+ * @returns {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], cwd?: string}}
+ */
+export function parseCreateSession(body, modes) {
+  const raw = readObject(body ?? {}, ['permissionMode', 'resume', 'prompt', 'images', 'cwd']);
+  if (raw.resume !== undefined && raw.cwd !== undefined) {
+    throw badRequest('"cwd" cannot be combined with "resume": a resumed session keeps its own');
+  }
+  const images = raw.images === undefined ? [] : readImages(raw.images);
+  return {
+    ...(raw.permissionMode !== undefined && {
+      permissionMode: readMode(raw.permissionMode, modes),
+    }),
+    ...(raw.resume !== undefined && { resume: readUuid(raw.resume, 'resume') }),
+    ...(raw.cwd !== undefined && { cwd: readCwd(raw.cwd, 'cwd') }),
+    ...(raw.prompt !== undefined && {
+      prompt: readText(raw.prompt, 'prompt', MAX_PROMPT_CHARS, { allowBlank: images.length > 0 }),
+    }),
+    ...(images.length > 0 && { images }),
+  };
+}
+
+/** @param {unknown} body */
+export function parseSendMessage(body) {
+  const raw = readObject(body, ['text', 'images']);
+  const images = raw.images === undefined ? [] : readImages(raw.images);
+  return {
+    text: readText(raw.text, 'text', MAX_PROMPT_CHARS, { allowBlank: images.length > 0 }),
+    images,
+  };
+}
+
+/**
+ * @param {unknown} body
+ * @param {PermissionMode[]} modes
+ */
+export function parseSetMode(body, modes) {
+  const raw = readObject(body, ['permissionMode']);
+  return { permissionMode: readMode(raw.permissionMode, modes) };
+}
+
+/**
+ * Whether the session offers the model is the session's call.
+ * @param {unknown} body
+ * @returns {{model: string}}
+ */
+export function parseSetModel(body) {
+  const raw = readObject(body, ['model']);
+  return { model: readText(raw.model, 'model', MODEL_TEXT_MAX_CHARS) };
+}
+
+/** @param {unknown} body */
+export function parseEmpty(body) {
+  readObject(body ?? {}, []);
+}
+
+/**
+ * @param {unknown} body
+ * @returns {DecisionBody & {scope: 'once' | 'session'}}
+ */
+export function parseDecision(body) {
+  const raw = readObject(body, ['decision', 'scope', 'message', 'answers']);
+  const { decision } = raw;
+  if (decision !== 'allow' && decision !== 'deny') {
+    throw badRequest('"decision" must be "allow" or "deny"');
+  }
+  const scope = raw.scope ?? 'once';
+  if (scope !== 'once' && scope !== 'session') {
+    throw badRequest('"scope" must be "once" or "session"');
+  }
+  if (raw.scope !== undefined && decision !== 'allow') {
+    throw badRequest('"scope" is only allowed with "allow"');
+  }
+  if (raw.message !== undefined && decision !== 'deny') {
+    throw badRequest('"message" is only allowed with "deny"');
+  }
+  return {
+    decision,
+    scope,
+    ...(raw.message !== undefined && { message: readMessage(raw.message) }),
+    ...(raw.answers !== undefined && { answers: readAnswers(raw.answers) }),
+  };
+}
+
+/** @param {unknown} value */
+function readMessage(value) {
+  if (typeof value !== 'string' || value.length > MAX_DENY_MESSAGE) {
+    throw badRequest(`"message" must be a string of at most ${MAX_DENY_MESSAGE} characters`);
+  }
+  return value;
+}
+
+/** @param {unknown} value */
+function readAnswers(value) {
+  if (!isRecord(value)) {
+    throw badRequest('"answers" must be an object');
+  }
+  const entries = Object.entries(value);
+  if (entries.length < 1 || entries.length > MAX_ANSWERS) {
+    throw badRequest(`"answers" must have 1 to ${MAX_ANSWERS} entries`);
+  }
+  return Object.fromEntries(
+    entries.map(([question, answer]) => [question, readText(answer, 'answers', MAX_ANSWER_CHARS)]),
+  );
+}
+
+/**
+ * @param {URLSearchParams} params
+ * @param {string[]} allowed
+ */
+function assertKnownParams(params, allowed) {
+  for (const key of params.keys()) {
+    if (!allowed.includes(key)) {
+      throw badRequest(`Unknown parameter "${key.slice(0, KEY_PREVIEW_CHARS)}"`);
+    }
+  }
+}
+
+/**
+ * @param {URLSearchParams} params
+ * @param {string} name
+ * @param {{min: number, max: number, fallback: number}} range
+ */
+function readInteger(params, name, { min, max, fallback }) {
+  const raw = params.get(name);
+  if (raw === null) {
+    return fallback;
+  }
+  const value = Number(raw);
+  if (!INTEGER_RE.test(raw) || value < min || value > max) {
+    throw badRequest(`"${name}" must be an integer from ${min} to ${max}`);
+  }
+  return value;
+}
+
+/** @param {URLSearchParams} params */
+export function parseHistoryQuery(params) {
+  assertKnownParams(params, ['offset', 'limit', 'cwd', 'archived']);
+  const cwd = params.get('cwd');
+  const archived = params.get('archived') ?? 'exclude';
+  const filter = ARCHIVED_FILTERS.find((candidate) => candidate === archived);
+  if (!filter) {
+    throw badRequest(`"archived" must be ${ARCHIVED_FILTERS.join(', ')}`);
+  }
+  return {
+    archived: filter,
+    offset: readInteger(params, 'offset', { min: 0, max: HISTORY_MAX_OFFSET, fallback: 0 }),
+    limit: readInteger(params, 'limit', {
+      min: 1,
+      max: HISTORY_MAX_LIMIT,
+      fallback: HISTORY_DEFAULT_LIMIT,
+    }),
+    ...(cwd !== null && { cwd: readCwd(cwd, 'cwd') }),
+  };
+}
+
+/**
+ * @param {unknown} body
+ * @returns {import('../protocol.js').ArchiveBody}
+ */
+export function parseArchive(body) {
+  const raw = readObject(body, ['archived', 'force']);
+  if (typeof raw.archived !== 'boolean') {
+    throw badRequest('"archived" must be true or false');
+  }
+  if (raw.force !== undefined && typeof raw.force !== 'boolean') {
+    throw badRequest('"force" must be true or false');
+  }
+  return { archived: raw.archived, ...(raw.force !== undefined && { force: raw.force }) };
+}
+
+/**
+ * @param {URLSearchParams} params
+ * @returns {boolean}
+ */
+export function parseForceQuery(params) {
+  assertKnownParams(params, ['force']);
+  const force = params.get('force');
+  if (force !== null && force !== 'true') {
+    throw badRequest('"force" must be true');
+  }
+  return force !== null;
+}
+
+/**
+ * @param {unknown} body
+ * @returns {import('../protocol.js').LoginBody}
+ */
+export function parseLogin(body) {
+  const raw = readObject(body, ['code']);
+  if (typeof raw.code !== 'string' || !LOGIN_CODE_RE.test(raw.code)) {
+    throw badRequest('"code" must be a login code');
+  }
+  return { code: raw.code };
+}
+
+/**
+ * @param {unknown} body
+ * @returns {{enabled: boolean}}
+ */
+export function parseEnabled(body) {
+  const raw = readObject(body, ['enabled']);
+  if (typeof raw.enabled !== 'boolean') {
+    throw badRequest('"enabled" must be true or false');
+  }
+  return { enabled: raw.enabled };
+}
+
+/**
+ * @param {unknown} body
+ * @returns {import('../protocol.js').McpCallbackBody}
+ */
+export function parseCallback(body) {
+  const raw = readObject(body, ['url']);
+  return { url: readText(raw.url, 'url', MCP_AUTH_URL_MAX_CHARS) };
+}
+
+/**
+ * @param {unknown} body
+ * @returns {import('../protocol.js').CleanupBody}
+ */
+export function parseCleanup(body) {
+  const raw = readObject(body, ['action', 'cwd', 'olderThanDays', 'includeArchived', 'dryRun']);
+  const { action } = raw;
+  const days = raw.olderThanDays;
+  if (action !== 'archive' && action !== 'delete') {
+    throw badRequest('"action" must be "archive" or "delete"');
+  }
+  if (typeof days !== 'number' || !Number.isInteger(days) || days < 0 || days > CLEANUP_MAX_DAYS) {
+    throw badRequest(`"olderThanDays" must be an integer from 0 to ${CLEANUP_MAX_DAYS}`);
+  }
+  for (const field of ['includeArchived', 'dryRun']) {
+    if (raw[field] !== undefined && typeof raw[field] !== 'boolean') {
+      throw badRequest(`"${field}" must be true or false`);
+    }
+  }
+  return {
+    action,
+    olderThanDays: days,
+    ...(raw.cwd !== undefined && { cwd: readCwd(raw.cwd, 'cwd') }),
+    ...(raw.includeArchived !== undefined && { includeArchived: raw.includeArchived === true }),
+    ...(raw.dryRun !== undefined && { dryRun: raw.dryRun === true }),
+  };
+}
+
+/**
+ * @param {URLSearchParams} params
+ * @returns {{sessionId: string | null, trace: boolean}}
+ */
+export function parseStreamQuery(params) {
+  assertKnownParams(params, ['session', 'trace']);
+  const session = params.get('session');
+  const trace = params.get('trace');
+  if (trace !== null && trace !== '1') {
+    throw badRequest('"trace" must be 1');
+  }
+  if (trace !== null && session === null) {
+    throw badRequest('"trace" needs a "session"');
+  }
+  return {
+    sessionId: session === null ? null : readUuid(session, 'session'),
+    trace: trace !== null,
+  };
+}

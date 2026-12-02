@@ -1,0 +1,488 @@
+import { ICON_SMALL, TASK_TICK_MS } from '../constants.js';
+import { hostOf, revealInvisible, safeHref } from '../lib/format.js';
+import { statusLabel, statusTone } from '../lib/mcp.js';
+import { IDLE, flowKey, nextFlow } from '../lib/mcp-flow.js';
+import { copyButton } from './copy-button.js';
+import { make, reconcile, resetReconcile, setChildren } from './dom.js';
+import { icon } from './icons.js';
+
+/** @typedef {import('../../../protocol.js').McpServerView} McpServerView */
+/** @typedef {import('../lib/mcp-flow.js').Flow} Flow */
+/** @typedef {import('../lib/mcp-flow.js').FlowEvent} FlowEvent */
+/** @typedef {{ok: true, result: any}|{ok: false, code: string, message: string}} Outcome */
+
+const TERMINAL_STEPS = [
+  ['Run ', 'claude', ' in a terminal on the host.'],
+  ['Type ', '/mcp', ' and pick the server.'],
+  ['Choose Authenticate and finish signing in.'],
+  ['Come back here and press Reconnect.'],
+];
+
+/**
+ * @param {object} deps
+ * @param {(name: string) => Promise<Outcome>} deps.onReconnect
+ * @param {(name: string, enabled: boolean) => Promise<Outcome>} deps.onEnable
+ * @param {(name: string) => Promise<Outcome>} deps.onSignIn starts the sign in
+ * @param {(name: string, address: string) => Promise<Outcome>} deps.onFinish hands the pasted address over
+ */
+export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish }) {
+  const summary = make('p', { class: 'muted mcp-summary' });
+  const list = make('ul', { class: 'mcp-list' });
+  const root = make(
+    'div',
+    {
+      class: 'popover mcp-panel',
+      role: 'dialog',
+      'aria-label': 'MCP servers',
+      tabindex: -1,
+      hidden: true,
+    },
+    make('h2', { class: 'popover-title' }, 'MCP servers'),
+    summary,
+    list,
+  );
+
+  /** @type {McpServerView[]} */
+  let servers = [];
+  let shownOpen = false;
+  /** @type {Map<string, Flow>} */
+  let flows = new Map();
+  /** @type {Map<string, string>} */
+  let busy = new Map();
+  /** @type {Map<string, string>} */
+  let problems = new Map();
+  /** @type {Map<string, ReturnType<typeof setTimeout>>} */
+  const expiries = new Map();
+  /** @type {Map<string, HTMLInputElement>} */
+  const addresses = new Map();
+  let shownFor = '';
+
+  /** @param {string} name */
+  const flowOf = (name) => flows.get(name) ?? IDLE;
+
+  /**
+   * @param {string} name
+   * @param {FlowEvent} event
+   */
+  function advance(name, event) {
+    const before = flowOf(name);
+    const after = nextFlow(before, event);
+    if (after === before) {
+      return;
+    }
+    flows.set(name, after);
+    const timer = expiries.get(name);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      expiries.delete(name);
+    }
+    if (after.phase === 'waiting') {
+      const wait = Math.max(0, after.expiresAt - Date.now());
+      expiries.set(
+        name,
+        setTimeout(() => {
+          advance(name, { type: 'expire', now: Date.now() });
+          draw();
+        }, wait),
+      );
+    }
+    const input = addresses.get(name);
+    if (after.phase !== 'waiting' && input) {
+      input.value = '';
+    }
+  }
+
+  /**
+   * @param {string} name
+   * @param {string} kind
+   * @param {Promise<Outcome>} call
+   * @returns {Promise<Outcome>}
+   */
+  async function work(name, kind, call) {
+    busy.set(name, kind);
+    problems.delete(name);
+    draw();
+    const outcome = await call;
+    busy.delete(name);
+    if (!outcome.ok) {
+      problems.set(name, outcome.message);
+    }
+    return outcome;
+  }
+
+  /** @param {string} name */
+  async function reconnect(name) {
+    await work(name, 'reconnect', onReconnect(name));
+    draw();
+  }
+
+  /**
+   * @param {string} name
+   * @param {boolean} enabled
+   */
+  async function enable(name, enabled) {
+    await work(name, 'enable', onEnable(name, enabled));
+    draw();
+  }
+
+  /** @param {string} name */
+  async function signIn(name) {
+    advance(name, { type: 'start' });
+    const outcome = await work(name, 'signin', onSignIn(name));
+    if (outcome.ok) {
+      advance(name, { type: 'started', result: outcome.result });
+    } else {
+      problems.delete(name);
+      advance(name, { type: 'startFailed', message: outcome.message });
+    }
+    draw();
+  }
+
+  /** @param {string} name */
+  async function finish(name) {
+    const input = addresses.get(name);
+    const address = input?.value.trim() ?? '';
+    if (address === '') {
+      return;
+    }
+    advance(name, { type: 'submit' });
+    const outcome = await work(name, 'finish', onFinish(name, address));
+    if (input) {
+      input.value = '';
+    }
+    if (outcome.ok) {
+      advance(name, { type: 'submitted' });
+    } else {
+      problems.delete(name);
+      advance(name, { type: 'submitFailed', code: outcome.code, message: outcome.message });
+    }
+    draw();
+  }
+
+  /** @param {string} name */
+  function addressInput(name) {
+    let input = addresses.get(name);
+    if (!input) {
+      input = /** @type {HTMLInputElement} */ (
+        make('input', {
+          type: 'text',
+          class: 'mcp-address',
+          placeholder: 'http://localhost:…',
+          'aria-label': `Address your browser ended on after signing in to ${revealInvisible(name)}`,
+          autocomplete: 'off',
+          spellcheck: false,
+        })
+      );
+      const field = input;
+      field.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.isComposing) {
+          event.preventDefault();
+          finish(name);
+        }
+      });
+      addresses.set(name, field);
+    }
+    return input;
+  }
+
+  /** @returns {HTMLElement} */
+  function terminalSteps() {
+    return make(
+      'div',
+      { class: 'mcp-steps' },
+      make('p', { class: 'muted' }, 'Sign in from a terminal on the host:'),
+      make(
+        'ol',
+        null,
+        TERMINAL_STEPS.map((parts) =>
+          make(
+            'li',
+            null,
+            parts.map((part, index) => (index === 1 ? make('code', null, part) : part)),
+            parts.length === 3 ? copyButton(parts[1], `Copy ${parts[1]}`) : null,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /**
+   * @param {string} name
+   * @param {Extract<Flow, {phase: 'waiting'}>} flow
+   * @returns {HTMLElement}
+   */
+  function waitingView(name, flow) {
+    const href = safeHref(flow.authUrl);
+    const host = href === null ? null : hostOf(href);
+    const input = addressInput(name);
+    return make(
+      'div',
+      { class: 'mcp-flow' },
+      flow.openedOnHost
+        ? make(
+            'p',
+            { class: 'muted', role: 'status' },
+            'The sign in page opened in your browser from the host. Finish there: this updates by itself.',
+          )
+        : null,
+      href === null
+        ? make(
+            'p',
+            { class: 'mcp-error', role: 'alert' },
+            'The server sent a sign in address that cannot be opened.',
+          )
+        : make(
+            'a',
+            { class: 'button primary small', href, target: '_blank', rel: 'noopener noreferrer' },
+            flow.openedOnHost ? 'Open it again' : 'Open sign in page',
+            host === null
+              ? null
+              : make('span', { class: 'mcp-host' }, ` (${revealInvisible(host)})`),
+          ),
+      flow.paste
+        ? [
+            make(
+              'label',
+              { class: 'field-label' },
+              flow.openedOnHost
+                ? 'Still waiting after signing in? Paste the address your browser ended on'
+                : 'After signing in, your browser shows a page that cannot connect: that is expected. Paste its address here',
+              input,
+            ),
+            make(
+              'button',
+              {
+                type: 'button',
+                class: 'secondary small',
+                disabled: flow.submitting,
+                'data-action': 'finish',
+                on: { click: () => finish(name) },
+              },
+              flow.submitting ? 'Finishing…' : 'Finish sign in',
+            ),
+          ]
+        : make(
+            'p',
+            { class: 'muted' },
+            'Finish signing in on that page. This updates by itself, or press Reconnect.',
+          ),
+      flow.error === null ? null : make('p', { class: 'mcp-error', role: 'alert' }, flow.error),
+      make(
+        'button',
+        {
+          type: 'button',
+          class: 'link-button',
+          'data-action': 'cancel',
+          on: {
+            click: () => {
+              advance(name, { type: 'cancel' });
+              draw();
+            },
+          },
+        },
+        'Cancel',
+      ),
+    );
+  }
+
+  /**
+   * @param {McpServerView} server
+   * @returns {HTMLElement|null}
+   */
+  function signInView(server) {
+    if (server.status !== 'needs-auth') {
+      return null;
+    }
+    if (server.signIn !== 'browser') {
+      return terminalSteps();
+    }
+    const flow = flowOf(server.name);
+    if (flow.phase === 'waiting') {
+      return waitingView(server.name, flow);
+    }
+    if (flow.phase === 'done') {
+      return make(
+        'p',
+        { class: 'muted', role: 'status' },
+        'Signed in. Waiting for the server to connect…',
+      );
+    }
+    if (flow.phase === 'failed') {
+      return make('p', { class: 'mcp-error', role: 'alert' }, flow.message);
+    }
+    return null;
+  }
+
+  /** @param {McpServerView} server */
+  function renderServer(server) {
+    const name = server.name;
+    const working = busy.get(name);
+    const flow = flowOf(name);
+    const reconnecting = working === 'reconnect';
+    const meta = [
+      server.source === undefined ? null : revealInvisible(server.source),
+      `${server.toolCount} ${server.toolCount === 1 ? 'tool' : 'tools'}`,
+    ].filter((part) => part !== null);
+    const problem = problems.get(name);
+    const canSignIn = server.status === 'needs-auth' && server.signIn === 'browser';
+    return make(
+      'li',
+      { class: 'mcp-server', 'data-server': name },
+      make(
+        'div',
+        { class: 'mcp-head' },
+        make('span', { class: `mcp-dot mcp-${statusTone(server.status)}`, 'aria-hidden': 'true' }),
+        make('span', { class: 'mcp-name' }, revealInvisible(name)),
+        make(
+          'span',
+          { class: `chip mcp-badge mcp-badge-${statusTone(server.status)}` },
+          statusLabel(server.status),
+        ),
+      ),
+      make('p', { class: 'mcp-meta muted' }, meta.join(' · ')),
+      server.status === 'failed' && server.error !== undefined
+        ? make('p', { class: 'mcp-error' }, revealInvisible(server.error))
+        : null,
+      problem === undefined ? null : make('p', { class: 'mcp-error', role: 'alert' }, problem),
+      make(
+        'div',
+        { class: 'mcp-actions' },
+        server.status === 'disabled'
+          ? null
+          : make(
+              'button',
+              {
+                type: 'button',
+                class: 'secondary small',
+                disabled: working !== undefined,
+                'aria-busy': reconnecting ? 'true' : false,
+                'data-action': 'reconnect',
+                on: { click: () => reconnect(name) },
+              },
+              reconnecting ? icon('spinner', ICON_SMALL) : null,
+              reconnecting ? 'Reconnecting…' : 'Reconnect',
+            ),
+        make(
+          'button',
+          {
+            type: 'button',
+            class: 'secondary small',
+            disabled: working !== undefined,
+            'data-action': 'enable',
+            on: { click: () => enable(name, server.status === 'disabled') },
+          },
+          server.status === 'disabled' ? 'Enable' : 'Disable',
+        ),
+        canSignIn && (flow.phase === 'idle' || flow.phase === 'failed')
+          ? make(
+              'button',
+              {
+                type: 'button',
+                class: 'primary small',
+                disabled: working !== undefined,
+                'data-action': 'signin',
+                on: { click: () => signIn(name) },
+              },
+              flow.phase === 'failed' ? 'Try again' : 'Sign in',
+            )
+          : null,
+        canSignIn && flow.phase === 'starting'
+          ? make(
+              'span',
+              { class: 'muted', role: 'status' },
+              icon('spinner', ICON_SMALL),
+              ' Starting sign in…',
+            )
+          : null,
+      ),
+      signInView(server),
+    );
+  }
+
+  function draw() {
+    if (!shownOpen) {
+      return;
+    }
+    const focused = [...addresses].find(([, input]) => input === document.activeElement)?.[0];
+    const byName = new Map(servers.map((server) => [server.name, server]));
+    /** @param {string} name */
+    const serverOf = (name) => /** @type {McpServerView} */ (byName.get(name));
+    reconcile(
+      list,
+      servers.map((server) => server.name),
+      (name) => {
+        const server = serverOf(name);
+        return [
+          server.status,
+          server.source,
+          server.toolCount,
+          server.error,
+          server.signIn,
+          busy.get(name),
+          problems.get(name),
+          flowKey(flowOf(name)),
+        ].join('|');
+      },
+      (name) => renderServer(serverOf(name)),
+    );
+    if (focused !== undefined) {
+      addresses.get(focused)?.focus();
+    }
+  }
+
+  /** @type {ReturnType<typeof setInterval>|null} */
+  let ticker = null;
+
+  return {
+    el: root,
+    /**
+     * @param {string} sessionId
+     * @param {McpServerView[]} current
+     * @param {boolean} open
+     * @param {string} label summary line for the header
+     */
+    update(sessionId, current, open, label) {
+      if (sessionId !== shownFor) {
+        shownFor = sessionId;
+        for (const timer of expiries.values()) {
+          clearTimeout(timer);
+        }
+        expiries.clear();
+        flows = new Map();
+        busy = new Map();
+        problems = new Map();
+        addresses.clear();
+        servers = [];
+        resetReconcile(list);
+      }
+      const wasHidden = root.hidden;
+      root.hidden = !open;
+      shownOpen = open;
+      servers = current;
+      for (const server of current) {
+        if (server.status !== 'needs-auth') {
+          advance(server.name, { type: 'cleared' });
+        }
+      }
+      if (open && ticker === null) {
+        ticker = setInterval(() => {
+          for (const server of servers) {
+            advance(server.name, { type: 'expire', now: Date.now() });
+          }
+          draw();
+        }, TASK_TICK_MS);
+      } else if (!open && ticker !== null) {
+        clearInterval(ticker);
+        ticker = null;
+      }
+      if (!open) {
+        return;
+      }
+      setChildren(summary, label);
+      draw();
+      if (wasHidden) {
+        root.focus();
+      }
+    },
+  };
+}

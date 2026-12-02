@@ -1,0 +1,416 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+
+import { event, resetCounter, summary } from '../helpers/events.js';
+import { all, installDom, one } from './dom.js';
+import { run, sessionState } from './state.js';
+import { transcriptFromEvents } from '../../../src/web/js/lib/transcript.js';
+
+installDom();
+const { createTranscriptView } = await import('../../../src/web/js/ui/transcript-view.js');
+const { STREAMING_RENDER_MS, TRANSCRIPT_RENDER_WINDOW, TRANSCRIPT_SHOW_EARLIER } =
+  await import('../../../src/web/js/constants.js');
+
+/** @typedef {import('../../../src/web/js/lib/store.js').AppState} AppState */
+/** @typedef {import('../../../src/web/js/lib/store.js').Action} Action */
+/** @typedef {import('../../../src/protocol.js').SessionEvent} SessionEvent */
+
+/** @type {string[]} */
+let calls;
+/** @type {ReturnType<typeof createTranscriptView>} */
+let view;
+
+/**
+ * @param {SessionEvent[]} events
+ * @param {AppState} [start]
+ * @param {string} [sessionId]
+ * @returns {AppState}
+ */
+const withEvents = (events, start = sessionState(), sessionId = 's1') =>
+  run(
+    [
+      {
+        type: 'stream/events',
+        sessionId,
+        entries: events.map((entry) => ({ event: entry, frameId: `f${entry.seq}` })),
+      },
+    ],
+    start,
+  );
+
+/** @param {number} count */
+const notices = (count) =>
+  Array.from({ length: count }, (_slot, index) =>
+    event('notice', { level: 'info', text: `note ${index}` }),
+  );
+
+const items = () => one(view.el, '.items');
+const rows = () => all(items(), 'div');
+const earlier = () => one(view.el, '.show-earlier');
+const working = () => one(view.el, '.working');
+const pill = () => one(view.el, '.new-pill');
+const scroller = () => one(view.el, '.transcript');
+
+beforeEach(() => {
+  installDom();
+  resetCounter();
+  calls = [];
+  view = createTranscriptView({
+    actions: {
+      newSession: () => calls.push('new'),
+      openSession: (sessionId) => calls.push(`open ${sessionId}`),
+      retryHistory: (sessionId) => calls.push(`retry ${sessionId}`),
+    },
+  });
+});
+
+afterEach(() => mock.timers.reset());
+
+describe('transcript view screens', () => {
+  it('offers a new session and the recent ones on the home view', () => {
+    const state = run(
+      [
+        { type: 'route/changed', route: { view: 'home' } },
+        {
+          type: 'past/loaded',
+          cwd: null,
+          archived: false,
+          items: [
+            {
+              id: 'p1',
+              cwd: '/work',
+              title: 'Old chat',
+              lastModified: 1,
+              createdAt: null,
+              gitBranch: null,
+              recentlyActive: false,
+              archived: false,
+            },
+          ],
+          hasMore: false,
+          nextOffset: 1,
+          append: false,
+        },
+      ],
+      sessionState(),
+    );
+    view.update(state);
+    one(view.el, 'button.primary').click();
+    one(one(view.el, '.home-recent'), '.row-button').click();
+    assert.deepEqual(calls, ['new', 'open p1']);
+  });
+
+  it('shows a prompt for the new session draft', () => {
+    view.update(run([{ type: 'route/changed', route: { view: 'draft' } }], sessionState()));
+    assert.match(working().textContent, /Start a new session below/);
+  });
+
+  it('shows loading for a past session that is not loaded yet', () => {
+    view.update(
+      run([{ type: 'route/changed', route: { view: 'session', id: 'p9' } }], sessionState()),
+    );
+    assert.match(working().textContent, /Loading/);
+  });
+
+  it('shows why a past session failed to load and retries on request', () => {
+    view.update(
+      run(
+        [
+          { type: 'route/changed', route: { view: 'session', id: 'p9' } },
+          { type: 'history/loading', sessionId: 'p9' },
+          { type: 'history/loaded', sessionId: 'p9', value: { error: 'Could not read it' } },
+        ],
+        sessionState(),
+      ),
+    );
+    assert.match(working().textContent, /Could not read it/);
+    one(working(), 'button').click();
+    assert.deepEqual(calls, ['retry p9']);
+  });
+});
+
+describe('transcript view items', () => {
+  it('renders the user message, the answer, a notice and the end of the turn', () => {
+    view.update(
+      withEvents([
+        event('user', { uuid: 'u1', text: 'hello there' }),
+        event('text', { blockId: 'b1', parentToolUseId: null, uuid: 'a1', text: 'general reply' }),
+        event('notice', { level: 'warn', text: 'careful now' }),
+        event('turn_end', {
+          ok: true,
+          subtype: 'success',
+          durationMs: 1500,
+          costUsd: 0.1,
+          numTurns: 1,
+          errors: [],
+        }),
+      ]),
+    );
+    const text = items().textContent;
+    assert.match(text, /hello there/);
+    assert.match(text, /general reply/);
+    assert.match(text, /careful now/);
+    assert.match(text, /Done in 1\.5 s/);
+  });
+
+  /** @type {Map<string, {fields: Record<string, unknown>, want: string}>} */
+  const turns = new Map([
+    [
+      'an interrupted turn',
+      { fields: { ok: false, subtype: 'interrupted', errors: [] }, want: 'Interrupted' },
+    ],
+    [
+      'a failed turn',
+      {
+        fields: { ok: false, subtype: 'error_during_execution', errors: ['boom'] },
+        want: 'Error: boom',
+      },
+    ],
+    [
+      'a failed turn without a message',
+      {
+        fields: { ok: false, subtype: 'error_max_turns', errors: [] },
+        want: 'Error: error_max_turns',
+      },
+    ],
+  ]);
+  for (const [name, { fields, want }] of turns) {
+    it(`labels ${name}`, () => {
+      view.update(
+        withEvents([event('turn_end', { durationMs: 1, costUsd: 0, numTurns: 1, ...fields })]),
+      );
+      assert.equal(one(items(), '.turn-meta').textContent, want);
+    });
+  }
+
+  it('shows the tasks still running after the latest turn only', () => {
+    const turn = (/** @type {string} */ tag) =>
+      event('turn_end', {
+        ok: true,
+        subtype: 'success',
+        durationMs: 1,
+        costUsd: 0,
+        numTurns: 1,
+        errors: [],
+        tag,
+      });
+    const state = run(
+      [
+        {
+          type: 'stream/sessions',
+          sessions: [summary({ status: 'background', backgroundTasks: 2 })],
+        },
+      ],
+      withEvents([turn('one'), turn('two')]),
+    );
+    view.update(state);
+    assert.equal(all(items(), '.turn-background').length, 1);
+  });
+
+  it('shows hidden characters in a user message exactly as typed, as plain text', () => {
+    view.update(withEvents([event('user', { uuid: 'u1', text: '<b>bold</b> & more' })]));
+    assert.equal(one(items(), '.bubble-text').textContent, '<b>bold</b> & more');
+    assert.equal(items().querySelector('b'), null);
+  });
+});
+
+describe('transcript view window', () => {
+  const total = TRANSCRIPT_RENDER_WINDOW + 50;
+
+  it('draws everything of a short transcript with no control', () => {
+    view.update(withEvents(notices(10)));
+    assert.equal(rows().length, 10);
+    assert.equal(earlier().hidden, true);
+  });
+
+  it('draws only the latest window of a long one and says how much is hidden', () => {
+    view.update(withEvents(notices(total)));
+    assert.equal(rows().length, TRANSCRIPT_RENDER_WINDOW);
+    assert.equal(earlier().hidden, false);
+    assert.match(earlier().textContent, /\(50 hidden\)/);
+    assert.match(rows()[0].textContent, /note 50$/);
+    assert.match(rows().at(-1).textContent, new RegExp(`note ${total - 1}$`));
+  });
+
+  it('shows earlier messages in steps, down to the start', () => {
+    view.update(withEvents(notices(total)));
+    earlier().click();
+    assert.equal(rows().length, total);
+    assert.equal(earlier().hidden, true);
+    assert.match(rows()[0].textContent, /note 0$/);
+  });
+
+  it('widens by one step at a time when much is hidden', () => {
+    const long = TRANSCRIPT_RENDER_WINDOW + TRANSCRIPT_SHOW_EARLIER * 3;
+    view.update(withEvents(notices(long)));
+    earlier().click();
+    assert.equal(rows().length, TRANSCRIPT_RENDER_WINDOW + TRANSCRIPT_SHOW_EARLIER);
+    assert.match(earlier().textContent, new RegExp(`\\(${TRANSCRIPT_SHOW_EARLIER * 2} hidden\\)`));
+  });
+
+  it('keeps the same first row while new messages arrive', () => {
+    const state = withEvents(notices(total));
+    view.update(state);
+    const first = rows()[0].textContent;
+    view.update(withEvents(notices(5), state));
+    assert.equal(rows()[0].textContent, first);
+    assert.equal(rows().length, TRANSCRIPT_RENDER_WINDOW + 5);
+  });
+
+  it('starts at the latest window again for another session', () => {
+    const state = withEvents(notices(total));
+    view.update(state);
+    earlier().click();
+    const other = run(
+      [{ type: 'stream/sessions', sessions: [summary(), summary({ id: 's2' })] }],
+      withEvents(notices(total), state, 's2'),
+    );
+    view.update(run([{ type: 'route/changed', route: { view: 'session', id: 's2' } }], other));
+    assert.equal(rows().length, TRANSCRIPT_RENDER_WINDOW);
+  });
+});
+
+describe('transcript view updates', () => {
+  it('does not touch the rows when the state it draws from did not change', () => {
+    const state = withEvents(notices(5));
+    view.update(state);
+    const before = rows();
+    view.update({ ...state });
+    assert.deepEqual(rows(), before);
+  });
+
+  it('adds new items without rebuilding the old ones', () => {
+    const state = withEvents(notices(5));
+    view.update(state);
+    const before = rows();
+    view.update(withEvents(notices(1), state));
+    assert.equal(rows().length, 6);
+    assert.deepEqual(rows().slice(0, 5), before);
+  });
+
+  it('shows a new messages pill when the reader is scrolled up, and clears it on click', () => {
+    Object.defineProperty(scroller(), 'scrollHeight', { value: 1000, configurable: true });
+    const state = withEvents(notices(3));
+    view.update(state);
+    scroller().scrollTop = 0;
+    scroller().dispatchEvent(/** @type {any} */ ({ type: 'scroll' }));
+    view.update(withEvents(notices(1), state));
+    assert.equal(pill().hidden, false);
+    pill().click();
+    assert.equal(pill().hidden, true);
+    assert.equal(scroller().scrollTop, 1000);
+  });
+
+  it('keeps a reader who is at the bottom there, with no pill', () => {
+    const state = withEvents(notices(3));
+    view.update(state);
+    view.update(withEvents(notices(1), state));
+    assert.equal(pill().hidden, true);
+  });
+
+  it('draws the history transcript of a session that is no longer live', () => {
+    const ended = run(
+      [
+        { type: 'stream/sessions', sessions: [] },
+        { type: 'history/loading', sessionId: 's1' },
+        {
+          type: 'history/loaded',
+          sessionId: 's1',
+          value: transcriptFromEvents('s1', notices(2), false, '/work'),
+        },
+      ],
+      withEvents(notices(2)),
+    );
+    view.update(ended);
+    assert.equal(rows().length, 2);
+  });
+});
+
+describe('transcript view streaming', () => {
+  const delta = (/** @type {string} */ piece) =>
+    event('text_delta', { blockId: 'b1', parentToolUseId: null, text: piece });
+  const answer = () => one(items(), '.msg-assistant').textContent;
+
+  beforeEach(() => {
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  });
+
+  it('draws a burst of deltas at a limited rate and catches up when the timer fires', () => {
+    const first = withEvents([delta('a')]);
+    view.update(first);
+    assert.equal(answer(), 'a');
+    const second = withEvents([delta('b')], first);
+    view.update(second);
+    assert.equal(answer(), 'a');
+    const third = withEvents([delta('c')], second);
+    view.update(third);
+    assert.equal(answer(), 'a');
+    mock.timers.tick(STREAMING_RENDER_MS);
+    assert.equal(answer(), 'abc');
+  });
+
+  it('draws a delta at once when enough time has passed', () => {
+    const first = withEvents([delta('a')]);
+    view.update(first);
+    mock.timers.tick(STREAMING_RENDER_MS + 1);
+    view.update(withEvents([delta('b')], first));
+    assert.equal(answer(), 'ab');
+  });
+
+  it('draws the settled text at once, whatever the rate', () => {
+    const first = withEvents([delta('a')]);
+    view.update(first);
+    const second = withEvents([delta('b')], first);
+    view.update(second);
+    assert.equal(answer(), 'a');
+    view.update(
+      withEvents(
+        [event('text', { blockId: 'b1', parentToolUseId: null, uuid: 'a1', text: 'final answer' })],
+        second,
+      ),
+    );
+    assert.equal(answer(), 'final answer');
+  });
+
+  it('schedules no catch up when nothing is behind', () => {
+    const first = withEvents([delta('a')]);
+    view.update(first);
+    mock.timers.tick(STREAMING_RENDER_MS * 3);
+    assert.equal(answer(), 'a');
+  });
+});
+
+describe('transcript view live region', () => {
+  const status = (/** @type {SessionEvent[]} */ events, /** @type {string} */ state) =>
+    run(
+      [{ type: 'stream/sessions', sessions: [summary({ status: /** @type {any} */ (state) })] }],
+      withEvents(events),
+    );
+
+  it('is a status region', () => {
+    assert.equal(working().getAttribute('role'), 'status');
+  });
+
+  it('says what the session is doing', () => {
+    view.update(status(notices(1), 'running'));
+    assert.match(working().textContent, /Working/);
+    view.update(status(notices(1), 'awaiting'));
+    assert.match(working().textContent, /Waiting for your answer/);
+    view.update(status(notices(1), 'idle'));
+    assert.equal(working().textContent, '');
+  });
+
+  it('is rewritten only when the status changes', () => {
+    view.update(status(notices(1), 'running'));
+    const before = working().childNodes[0];
+    view.update(status(notices(2), 'running'));
+    assert.equal(working().childNodes[0], before);
+  });
+
+  it('stays quiet while text streams', () => {
+    view.update(
+      status([event('text_delta', { blockId: 'b', parentToolUseId: null, text: 'x' })], 'running'),
+    );
+    assert.equal(working().textContent, '');
+  });
+});

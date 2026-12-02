@@ -1,0 +1,52 @@
+{
+  "name": "pitwall",
+  "version": "0.1.0",
+  "description": "The server is the track, your agents are the drivers, you call the box. A web UI for Claude Code on remote hosts.",
+  "keywords": [
+    "claude",
+    "claude-code",
+    "claude-agent-sdk",
+    "web-ui",
+    "ssh-tunnel",
+    "remote-development",
+    "self-hosted"
+  ],
+  "homepage": "https://codeberg.org/ViBiOh/pitwall#readme",
+  "bugs": {
+    "url": "https://codeberg.org/ViBiOh/pitwall/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://codeberg.org/ViBiOh/pitwall.git"
+  },
+  "license": "MIT",
+  "author": "Vincent Boutour",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "pitwall": "./bin/pitwall.js"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "start": "node bin/pitwall.js",
+    "test": "node --test --test-timeout=30000 \"test/**/*.test.js\"",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.server.json && tsc -p tsconfig.web.json",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.334"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.11",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.1",
+    "typescript": "7.0.2"
+  }
+}

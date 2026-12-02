@@ -1,0 +1,285 @@
+import {
+  CLEANUP_BATCH_SIZE,
+  CLEANUP_MAX_SCAN,
+  HISTORY_MAX_MESSAGES,
+  HISTORY_MAX_SCAN,
+  LOG_MAX_BYTES,
+  LOG_MAX_EVENTS,
+  MAX_CONCURRENT_HISTORY_LOADS,
+  MAX_RECENT_PROJECTS,
+  MS_PER_DAY,
+  PROJECT_SCAN_SESSIONS,
+  RECENT_MS,
+  RECENT_PROJECTS_CACHE_MS,
+} from './constants.js';
+import { DomainError } from './errors.js';
+import { EventLog } from './event-log.js';
+import { createNormalizer } from './normalize.js';
+
+/** @typedef {import('./sdk.js').Agent} Agent */
+/** @typedef {typeof import('./project-root.js').createProjectRoot} CreateProjectRoot */
+/** @typedef {import('../protocol.js').PastSession} PastSession */
+/** @typedef {import('../protocol.js').ArchivedFilter} ArchivedFilter */
+/** @typedef {Awaited<ReturnType<Agent['listSessions']>>[number]} SessionInfo */
+/** @typedef {{events: import('../protocol.js').SessionEvent[], trimmed: boolean, plan: import('./plan.js').PlanState}} HistoryEvents */
+
+/**
+ * @param {SessionInfo} info
+ * @param {string} cwd
+ * @param {number} now
+ * @returns {PastSession}
+ */
+function toPast(info, cwd, now) {
+  return {
+    id: info.sessionId,
+    cwd,
+    title: info.customTitle || info.summary || info.firstPrompt || 'Untitled',
+    lastModified: info.lastModified,
+    createdAt: info.createdAt ?? null,
+    gitBranch: info.gitBranch ?? null,
+    recentlyActive: now - info.lastModified < RECENT_MS,
+    archived: info.archived === true,
+  };
+}
+
+/**
+ * @param {ArchivedFilter} filter
+ * @param {SessionInfo} info
+ */
+const matchesArchived = (filter, info) =>
+  filter === 'include' || (filter === 'only') === (info.archived === true);
+
+/**
+ * @param {{agent: Agent, root: ReturnType<CreateProjectRoot>, now?: () => number}} deps
+ */
+export function createHistory({ agent, root, now = Date.now }) {
+  /** @type {{at: number, dirs: string[]} | null} */
+  let projectsCache = null;
+  /** @type {Map<string, Promise<HistoryEvents>>} */
+  const loading = new Map();
+  /** @type {(() => void)[]} */
+  const loadQueue = [];
+  let loadsRunning = 0;
+
+  /**
+   * Rows come in batches so that rows filtered out never shorten a page. Every call lists again
+   * from `offset` and the batch doubles each time, because Claude Code reads every row before
+   * the offset: asking for the next slice instead would cost more with each call.
+   * @param {Parameters<Agent['listSessions']>[0]} options
+   * @param {number} offset
+   * @param {number} firstBatch
+   * @returns {AsyncGenerator<SessionInfo>}
+   */
+  async function* rows(options, offset, firstBatch) {
+    let seen = 0;
+    for (let size = firstBatch; ; size *= 2) {
+      const batch = await agent.listSessions({ ...options, limit: size, offset });
+      yield* batch.slice(seen);
+      if (batch.length < size) {
+        return;
+      }
+      seen = batch.length;
+    }
+  }
+
+  /** @returns {Promise<() => void>} */
+  async function acquireLoad() {
+    if (loadsRunning >= MAX_CONCURRENT_HISTORY_LOADS) {
+      await new Promise((resolve) => loadQueue.push(() => resolve(undefined)));
+    } else {
+      loadsRunning += 1;
+    }
+    return () => {
+      const next = loadQueue.shift();
+      if (next) {
+        next();
+      } else {
+        loadsRunning -= 1;
+      }
+    };
+  }
+
+  /**
+   * @param {string} sessionId
+   * @param {string} dir
+   * @returns {Promise<HistoryEvents>}
+   */
+  async function readHistoryEvents(sessionId, dir) {
+    const release = await acquireLoad();
+    try {
+      const messages = await agent.getSessionMessages(sessionId, { dir });
+      const normalizer = createNormalizer({ mode: 'history' });
+      const log = new EventLog({
+        maxEvents: LOG_MAX_EVENTS,
+        maxBytes: LOG_MAX_BYTES,
+        now: () => 0,
+      });
+      for (const message of messages.slice(-HISTORY_MAX_MESSAGES)) {
+        if (message.type === 'system') {
+          continue;
+        }
+        const outputs = normalizer.push({
+          type: message.type,
+          uuid: message.uuid,
+          message: message.message,
+          parent_tool_use_id: message.parent_tool_use_id ?? null,
+        });
+        for (const output of outputs) {
+          if (output.kind === 'event') {
+            log.append(output.event);
+          }
+        }
+      }
+      return {
+        events: log.all(),
+        trimmed: messages.length > HISTORY_MAX_MESSAGES || log.evictedThrough > 0,
+        plan: normalizer.plan(),
+      };
+    } finally {
+      release();
+    }
+  }
+
+  /** @param {string | undefined} cwd */
+  async function resolveProject(cwd) {
+    const dir = cwd === undefined ? undefined : await root.resolve(cwd);
+    if (dir === null) {
+      throw new DomainError(
+        'bad_request',
+        `"cwd" must be an existing directory inside ${root.path}`,
+      );
+    }
+    return dir;
+  }
+
+  return {
+    /**
+     * `nextOffset` counts the raw rows consumed, so rows that are filtered out (live sessions,
+     * sessions outside the root) never shift the next page. A scan that hits HISTORY_MAX_SCAN
+     * ends the page early with `hasMore`, possibly empty.
+     * @param {{offset: number, limit: number, cwd?: string, exclude: Set<string>, archived?: ArchivedFilter}} page
+     * @returns {Promise<import('../protocol.js').HistoryPage>}
+     */
+    async listPast({ offset, limit, cwd, exclude, archived = 'exclude' }) {
+      const dir = await resolveProject(cwd);
+      const resolveDir = root.resolver();
+      const options = dir === undefined ? {} : { dir, includeWorktrees: false };
+      /** @type {PastSession[]} */
+      const sessions = [];
+      let examined = 0;
+      let hasMore = false;
+      for await (const info of rows(options, offset, limit + 1 + exclude.size)) {
+        if (examined === HISTORY_MAX_SCAN) {
+          hasMore = true;
+          break;
+        }
+        const skipped =
+          exclude.has(info.sessionId) || !info.cwd || !matchesArchived(archived, info);
+        const real = skipped ? null : await resolveDir(/** @type {string} */ (info.cwd));
+        if (real !== null && sessions.length === limit) {
+          hasMore = true;
+          break;
+        }
+        examined += 1;
+        if (real !== null) {
+          sessions.push(toPast(info, real, now()));
+        }
+      }
+      return { sessions, hasMore, nextOffset: offset + examined };
+    },
+
+    /**
+     * The sessions a cleanup would act on, newest first. Sessions that may be open in a terminal
+     * (recently active) are left alone, and so is every row past CLEANUP_MAX_SCAN. An age of 0
+     * days means every session.
+     * @param {{cwd?: string, olderThanDays: number, archived: ArchivedFilter, exclude: Set<string>, limit: number}} query
+     * @returns {Promise<PastSession[]>}
+     */
+    async listOlderThan({ cwd, olderThanDays, archived, exclude, limit }) {
+      const dir = await resolveProject(cwd);
+      const resolveDir = root.resolver();
+      const options = dir === undefined ? {} : { dir, includeWorktrees: false };
+      const cutoff = now() - olderThanDays * MS_PER_DAY;
+      /** @type {PastSession[]} */
+      const found = [];
+      let examined = 0;
+      for await (const info of rows(options, 0, CLEANUP_BATCH_SIZE)) {
+        if (examined === CLEANUP_MAX_SCAN || found.length === limit) {
+          break;
+        }
+        examined += 1;
+        const skipped =
+          exclude.has(info.sessionId) ||
+          !info.cwd ||
+          !matchesArchived(archived, info) ||
+          now() - info.lastModified < RECENT_MS ||
+          (olderThanDays > 0 && info.lastModified >= cutoff);
+        const real = skipped ? null : await resolveDir(/** @type {string} */ (info.cwd));
+        if (real !== null) {
+          found.push(toPast(info, real, now()));
+        }
+      }
+      return found;
+    },
+
+    /**
+     * The second lookup is limited to the checked directory, so a copy of the same session id
+     * kept under another project cannot be read instead.
+     * @param {string} sessionId
+     * @returns {Promise<PastSession | undefined>} undefined for an unknown session or one whose
+     * directory is gone or outside the root
+     */
+    async getPast(sessionId) {
+      const found = await agent.getSessionInfo(sessionId);
+      const real = found?.cwd ? await root.resolve(found.cwd) : null;
+      if (real === null) {
+        return undefined;
+      }
+      const info = await agent.getSessionInfo(sessionId, { dir: real });
+      return info ? toPast(info, real, now()) : undefined;
+    },
+
+    /**
+     * Concurrent callers for one session share a single read, and at most
+     * MAX_CONCURRENT_HISTORY_LOADS reads run at once. The result is shared: callers copy, never edit.
+     * @param {string} sessionId
+     * @param {string} dir the real path that getPast returned for this session
+     * @returns {Promise<HistoryEvents>}
+     */
+    loadHistoryEvents(sessionId, dir) {
+      const key = `${sessionId}\0${dir}`;
+      const running = loading.get(key);
+      if (running) {
+        return running;
+      }
+      const started = readHistoryEvents(sessionId, dir).finally(() => loading.delete(key));
+      loading.set(key, started);
+      return started;
+    },
+
+    /** Forget the cached project list: a session was opened, closed or deleted. */
+    invalidateProjects() {
+      projectsCache = null;
+    },
+
+    /**
+     * The scan reads every session file it lists, so the result is kept for a few seconds.
+     * @param {Set<string>} exclude directories to leave out, typically the favorites
+     * @returns {Promise<string[]>} distinct existing directories inside the root, most recent first
+     */
+    async recentProjects(exclude) {
+      if (!projectsCache || now() - projectsCache.at >= RECENT_PROJECTS_CACHE_MS) {
+        const found = await agent.listSessions({ limit: PROJECT_SCAN_SESSIONS });
+        const resolveDir = root.resolver();
+        const dirs = await Promise.all(
+          [...new Set(found.flatMap((info) => (info.cwd ? [info.cwd] : [])))].map(resolveDir),
+        );
+        projectsCache = {
+          at: now(),
+          dirs: [...new Set(dirs.filter((dir) => dir !== null))],
+        };
+      }
+      return projectsCache.dirs.filter((dir) => !exclude.has(dir)).slice(0, MAX_RECENT_PROJECTS);
+    },
+  };
+}

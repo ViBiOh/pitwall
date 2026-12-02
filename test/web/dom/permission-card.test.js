@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+
+import { APPROVAL_GUARD_MS } from '../../../src/web/js/constants.js';
+import { all, installDom, one } from './dom.js';
+import { pendingState } from './state.js';
+
+const { windowOpens } = installDom();
+const { createPinned } = await import('../../../src/web/js/ui/permission-card.js');
+
+/**
+ * @param {Parameters<typeof pendingState>[0]} requests
+ * @returns {{pinned: ReturnType<typeof createPinned>, decisions: string[]}}
+ */
+function setup(requests) {
+  /** @type {string[]} */
+  const decisions = [];
+  const pinned = createPinned({
+    decide: async (sessionId, requestId, body) => {
+      decisions.push(`${sessionId}/${requestId}/${JSON.stringify(body)}`);
+      return true;
+    },
+  });
+  pinned.update(pendingState(requests));
+  return { pinned, decisions };
+}
+
+/** @param {ReturnType<typeof createPinned>} pinned */
+const textOf = (pinned) => pinned.el.textContent;
+
+beforeEach(() => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  windowOpens.length = 0;
+});
+
+afterEach(() => {
+  mock.timers.reset();
+});
+
+describe('permission card input completeness', () => {
+  /** @type {Record<string, {tool: string, input: Record<string, unknown>, shown: string[], danger?: string[]}>} */
+  const cases = {
+    'a remote agent shows its isolation as a danger flag and every option': {
+      tool: 'Agent',
+      input: {
+        description: 'Explore the repo',
+        prompt: 'Look around',
+        subagent_type: 'Explore',
+        model: 'opus',
+        isolation: 'remote',
+        run_in_background: true,
+      },
+      shown: [
+        'Isolation: remote',
+        'Runs in the background',
+        'subagent_type',
+        'Explore',
+        'model',
+        'opus',
+        'description',
+        'Explore the repo',
+      ],
+      danger: ['Isolation: remote'],
+    },
+    'a replace all edit is flagged': {
+      tool: 'Edit',
+      input: { file_path: '/work/a.js', old_string: 'a', new_string: 'b', replace_all: true },
+      shown: ['Replaces every match'],
+    },
+    'a notebook edit shows its cell options': {
+      tool: 'NotebookEdit',
+      input: {
+        notebook_path: '/work/n.ipynb',
+        new_source: 'x',
+        cell_id: 'abc123',
+        cell_type: 'markdown',
+        edit_mode: 'insert',
+      },
+      shown: ['cell_id', 'abc123', 'cell_type', 'markdown', 'Edit mode: insert'],
+      danger: ['Edit mode: insert'],
+    },
+    'a shell command shows the options around it': {
+      tool: 'Bash',
+      input: { command: 'make', timeout: 600000, dangerouslyDisableSandbox: true },
+      shown: ['timeout', '600000', 'Runs outside the sandbox'],
+      danger: ['Runs outside the sandbox'],
+    },
+    'a web search shows its domain lists': {
+      tool: 'WebSearch',
+      input: { query: 'node', allowed_domains: ['nodejs.org'], blocked_domains: ['evil.test'] },
+      shown: ['allowed_domains', '["nodejs.org"]', 'blocked_domains', '["evil.test"]'],
+    },
+    'an unknown tool shows all of its input': {
+      tool: 'Frobnicate',
+      input: { one: 'first', two: 'second' },
+      shown: ['one', 'first', 'two', 'second'],
+    },
+  };
+
+  for (const [name, { tool, input, shown, danger = [] }] of Object.entries(cases)) {
+    it(name, () => {
+      const { pinned } = setup([{ toolName: tool, input }]);
+      const text = textOf(pinned);
+      for (const fragment of shown) {
+        assert.ok(text.includes(fragment), `"${fragment}" is on the card`);
+      }
+      const dangerous = all(pinned.el, '.badge-danger').map((badge) => badge.textContent);
+      assert.deepEqual(dangerous, danger);
+    });
+  }
+
+  it('keeps a key the views do show out of the extra rows', () => {
+    const { pinned } = setup([{ toolName: 'Bash', input: { command: 'ls', description: 'List' } }]);
+    assert.equal(all(pinned.el, '.kv-extras').length, 0);
+  });
+});
+
+describe('approval guard', () => {
+  /** @type {Parameters<typeof pendingState>[0]} */
+  const link = [
+    {
+      kind: 'link',
+      toolName: 'mcp__x__auth',
+      input: {},
+      url: 'https://auth.example/login',
+      message: 'Sign in',
+      canAlwaysAllow: false,
+    },
+  ];
+
+  it('ignores a click on the sign in button while the card list has just changed', () => {
+    const { pinned, decisions } = setup(link);
+    one(pinned.el, '[data-action="allow"]').click();
+    assert.deepEqual(decisions, []);
+    assert.deepEqual(windowOpens, []);
+  });
+
+  it('starts the decision before it opens the sign in window', async () => {
+    const { pinned, decisions } = setup(link);
+    mock.timers.tick(APPROVAL_GUARD_MS);
+    const order = /** @type {string[]} */ ([]);
+    const open = globalThis.window.open;
+    globalThis.window.open = (...args) => {
+      order.push(`open after ${decisions.length} decision`);
+      return open(...args);
+    };
+    one(pinned.el, '[data-action="allow"]').click();
+    assert.deepEqual(order, ['open after 1 decision']);
+    assert.deepEqual(windowOpens, ['https://auth.example/login']);
+    assert.deepEqual(decisions, ['s1/req-1/{"decision":"allow"}']);
+    globalThis.window.open = open;
+  });
+
+  it('opens nothing for a link that is not http or https', () => {
+    const { pinned, decisions } = setup([{ ...link[0], url: 'javascript:alert(1)' }]);
+    mock.timers.tick(APPROVAL_GUARD_MS);
+    one(pinned.el, '[data-action="allow"]').click();
+    assert.deepEqual(decisions, []);
+    assert.deepEqual(windowOpens, []);
+  });
+
+  it('ignores the keyboard trigger inside the window and honors it after', () => {
+    const { pinned, decisions } = setup([{ toolName: 'Bash', input: { command: 'ls' } }]);
+    pinned.trigger('allow');
+    assert.deepEqual(decisions, []);
+    mock.timers.tick(APPROVAL_GUARD_MS);
+    pinned.trigger('allow');
+    assert.deepEqual(decisions, ['s1/req-1/{"decision":"allow"}']);
+  });
+
+  it('ignores a deny click inside the window', () => {
+    const { pinned, decisions } = setup([{ toolName: 'Bash', input: { command: 'ls' } }]);
+    one(pinned.el, '[data-action="deny"]').click();
+    assert.deepEqual(decisions, []);
+    mock.timers.tick(APPROVAL_GUARD_MS);
+    one(pinned.el, '[data-action="deny"]').click();
+    assert.deepEqual(decisions, ['s1/req-1/{"decision":"deny"}']);
+  });
+
+  it('starts the window again when the set of pending requests changes', () => {
+    const { pinned, decisions } = setup([{ toolName: 'Bash', input: { command: 'ls' } }]);
+    mock.timers.tick(APPROVAL_GUARD_MS);
+    pinned.update(
+      pendingState([
+        { toolName: 'Bash', input: { command: 'ls' } },
+        { requestId: 'req-2', toolName: 'Bash', input: { command: 'pwd' } },
+      ]),
+    );
+    pinned.trigger('allow');
+    assert.deepEqual(decisions, []);
+  });
+});

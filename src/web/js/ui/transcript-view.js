@@ -1,0 +1,449 @@
+import {
+  HOME_RECENT,
+  PIN_THRESHOLD_PX,
+  STREAMING_RENDER_MS,
+  TRANSCRIPT_RENDER_WINDOW,
+  TRANSCRIPT_SHOW_EARLIER,
+} from '../constants.js';
+import { duration, relativeTime, revealInvisible } from '../lib/format.js';
+import { imageChipLabel } from '../lib/images.js';
+import { openCwd } from '../lib/selectors.js';
+import { stillRunningLabel } from '../lib/tasks.js';
+import { make, reconcile, resetReconcile, setChildren } from './dom.js';
+import { icon } from './icons.js';
+import { renderMd } from './md.js';
+import { renderToolCard } from './tool-card.js';
+
+/** @typedef {import('../lib/store.js').AppState} AppState */
+/** @typedef {import('../lib/transcript.js').Item} Item */
+/** @typedef {import('../lib/transcript.js').Transcript} Transcript */
+
+/**
+ * @param {Item} item
+ * @param {Record<string, Item>} items
+ * @param {number} background tasks still running after this turn, for the latest turn line only
+ * @returns {string}
+ */
+function signature(item, items, background) {
+  if (item.kind === 'turn') {
+    return `${item.rev}:${background}`;
+  }
+  if (item.kind !== 'tool') {
+    return String(item.rev);
+  }
+  return `${item.rev}:${item.children.map((key) => items[key]?.rev ?? 0).join(',')}`;
+}
+
+/**
+ * @param {Item} item
+ * @param {{cwd: string, items: Record<string, Item>}} ctx
+ * @param {number} background
+ * @param {Node|null} previous
+ * @returns {Node}
+ */
+function renderItem(item, ctx, background, previous) {
+  switch (item.kind) {
+    case 'user':
+      return make(
+        'div',
+        { class: 'msg msg-user' },
+        make(
+          'div',
+          { class: 'bubble' },
+          item.images.length > 0
+            ? make(
+                'ul',
+                { class: 'bubble-images', 'aria-label': 'Attached images' },
+                item.images.map((image) =>
+                  make('li', { class: 'image-chip' }, imageChipLabel(image)),
+                ),
+              )
+            : null,
+          item.text === '' ? null : make('div', { class: 'bubble-text' }, item.text),
+        ),
+      );
+    case 'text':
+      return make(
+        'div',
+        { class: `msg msg-assistant${item.streaming ? ' streaming' : ''}` },
+        renderMd(item.text),
+      );
+    case 'thinking':
+      return make(
+        'details',
+        { class: 'thinking' },
+        make('summary', null, 'Thinking'),
+        make('pre', null, item.text),
+      );
+    case 'tool':
+      return renderToolCard(item, ctx, previous);
+    case 'notice':
+      return make('div', { class: `notice notice-${item.level}` }, item.text);
+    case 'turn': {
+      let label = `Done in ${duration(item.durationMs)}`;
+      if (item.subtype === 'interrupted') {
+        label = 'Interrupted';
+      } else if (!item.ok) {
+        label = `Error: ${item.errors.length > 0 ? item.errors.join('; ') : item.subtype}`;
+      }
+      return make(
+        'div',
+        { class: `turn-meta${item.ok ? '' : ' turn-error'}` },
+        label,
+        background > 0
+          ? make('span', { class: 'turn-background' }, stillRunningLabel(background))
+          : null,
+      );
+    }
+  }
+}
+
+/**
+ * @param {object} deps
+ * @param {{newSession: () => void, openSession: (sessionId: string) => void, retryHistory: (sessionId: string) => void}} deps.actions
+ */
+export function createTranscriptView({ actions }) {
+  const items = make('div', { class: 'items' });
+  const divider = make(
+    'div',
+    { class: 'divider', hidden: true },
+    'Earlier messages are not kept in memory.',
+  );
+  const earlier = make('button', {
+    type: 'button',
+    class: 'link-button show-earlier',
+    hidden: true,
+  });
+  const working = make('div', { class: 'working', role: 'status' });
+  const inner = make('div', { class: 'transcript-inner' }, divider, earlier, items, working);
+  const home = make('div', { class: 'home' });
+  const pill = make(
+    'button',
+    { type: 'button', class: 'new-pill', hidden: true },
+    'New messages ↓',
+  );
+  const scroller = make(
+    'section',
+    { class: 'transcript', 'aria-label': 'Conversation' },
+    inner,
+    home,
+  );
+  const root = make('div', { class: 'transcript-wrap' }, scroller, pill);
+
+  let mode = '';
+  let homeKey = '';
+  let workingKey = '';
+  // Whether the reader sat at the bottom before the last change, tracked from scroll events so that an update never has to measure first.
+  let stick = true;
+  let windowStart = 0;
+  /** @type {string|null} */
+  let windowKey = null;
+  let renderedLength = 0;
+  let renderedRev = 0;
+  /** @type {Map<string, {rev: number, at: number}>} */
+  const streamed = new Map();
+  /** @type {ReturnType<typeof setTimeout>|null} */
+  let streamTimer = null;
+  /** @type {AppState|null} */
+  let lastState = null;
+  /** @type {{transcript: Transcript, summary: unknown, cwd: string}|null} */
+  let lastInput = null;
+
+  const nearBottom = () =>
+    scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= PIN_THRESHOLD_PX;
+  const toBottom = () => {
+    scroller.scrollTop = scroller.scrollHeight;
+    stick = true;
+    pill.hidden = true;
+  };
+  scroller.addEventListener('scroll', () => {
+    stick = nearBottom();
+    if (stick) {
+      pill.hidden = true;
+    }
+  });
+  pill.addEventListener('click', toBottom);
+  earlier.addEventListener('click', () => {
+    stick = false;
+    windowStart = Math.max(0, windowStart - TRANSCRIPT_SHOW_EARLIER);
+    windowKey = lastInput?.transcript.order[windowStart] ?? null;
+    if (lastState !== null) {
+      renderFrom(lastState, true);
+    }
+  });
+
+  /**
+   * Rewritten only when the status changes: a live region repeats whatever is replaced inside it.
+   * @param {string} status
+   * @param {...import('./dom.js').Child} children
+   */
+  function setWorking(status, ...children) {
+    if (status === workingKey) {
+      return;
+    }
+    workingKey = status;
+    setChildren(working, ...children);
+  }
+
+  /**
+   * @param {'home'|'message'} view
+   * @param {string} [message]
+   */
+  function showPlain(view, message) {
+    inner.hidden = view === 'home';
+    home.hidden = view !== 'home';
+    pill.hidden = true;
+    if (view === 'message') {
+      resetReconcile(items);
+      divider.hidden = true;
+      earlier.hidden = true;
+      lastInput = null;
+      workingKey = '';
+      setChildren(working, message ?? '');
+    }
+  }
+
+  /** @param {AppState} state */
+  function renderHome(state) {
+    showPlain('home');
+    const recent = state.past.items.slice(0, HOME_RECENT);
+    const now = Date.now();
+    const key = [
+      state.info?.defaultCwd ?? '',
+      ...recent.map((past) => `${past.id}|${past.title}|${relativeTime(past.lastModified, now)}`),
+    ].join('\n');
+    if (key === homeKey) {
+      return;
+    }
+    homeKey = key;
+    setChildren(
+      home,
+      make('h1', { class: 'wordmark' }, 'pitwall'),
+      make('p', { class: 'cwd muted' }, state.info?.defaultCwd ?? ''),
+      make(
+        'button',
+        { type: 'button', class: 'primary', on: { click: () => actions.newSession() } },
+        icon('plus'),
+        'New session',
+      ),
+      recent.length > 0
+        ? make(
+            'div',
+            { class: 'home-recent' },
+            make('h2', null, 'Recent'),
+            make(
+              'ul',
+              null,
+              recent.map((past) =>
+                make(
+                  'li',
+                  null,
+                  make(
+                    'button',
+                    {
+                      type: 'button',
+                      class: 'row-button',
+                      on: { click: () => actions.openSession(past.id) },
+                    },
+                    make('span', { class: 'row-title' }, revealInvisible(past.title)),
+                    make('span', { class: 'row-meta' }, relativeTime(past.lastModified, now)),
+                  ),
+                ),
+              ),
+            ),
+          )
+        : null,
+    );
+  }
+
+  /**
+   * @param {string[]} order
+   * @returns {string[]} the keys on screen: the latest window, widened by "Show earlier"
+   */
+  function visibleKeys(order) {
+    if (windowKey === null || order[windowStart] !== windowKey) {
+      const found = windowKey === null ? -1 : order.indexOf(windowKey);
+      windowStart = found === -1 ? Math.max(0, order.length - TRANSCRIPT_RENDER_WINDOW) : found;
+      windowKey = order[windowStart] ?? null;
+    }
+    return windowStart === 0 ? order : order.slice(windowStart);
+  }
+
+  /**
+   * @param {Transcript} transcript
+   * @param {string} itemKey
+   * @param {number} background
+   * @returns {string}
+   */
+  function signatureOf(transcript, itemKey, background) {
+    const item = transcript.items[itemKey];
+    if (item.kind !== 'text' || !item.streaming) {
+      streamed.delete(itemKey);
+      return signature(item, transcript.items, background);
+    }
+    const prior = streamed.get(itemKey);
+    const now = Date.now();
+    if (prior && prior.rev !== item.rev && now - prior.at < STREAMING_RENDER_MS) {
+      return String(prior.rev);
+    }
+    if (!prior || prior.rev !== item.rev) {
+      streamed.set(itemKey, { rev: item.rev, at: now });
+    }
+    return String(item.rev);
+  }
+
+  /**
+   * @param {Transcript} transcript
+   * @returns {boolean} whether a streaming item on screen shows an older revision than the transcript holds
+   */
+  function streamingBehind(transcript) {
+    return transcript.streaming.some((itemKey) => {
+      const shown = streamed.get(itemKey);
+      return shown !== undefined && shown.rev !== transcript.items[itemKey]?.rev;
+    });
+  }
+
+  /**
+   * @param {AppState} state
+   * @param {boolean} force draw even when nothing it depends on has changed
+   */
+  function renderFrom(state, force) {
+    lastState = state;
+    const { route } = state;
+    if (route.view !== 'home') {
+      homeKey = '';
+    }
+    if (route.view === 'home') {
+      mode = 'home';
+      renderHome(state);
+      return;
+    }
+    if (route.view === 'draft') {
+      mode = 'draft';
+      showPlain('message', 'Start a new session below.');
+      return;
+    }
+    const live = state.live[route.id];
+    const summary = state.sessions.find((session) => session.id === route.id);
+    const past = state.history[route.id];
+    // A session that ended keeps its live transcript only until the history load replaces it.
+    if (live && (summary !== undefined || !(past && 'order' in past))) {
+      renderTranscript(state, live, summary, `live:${route.id}`, force);
+      return;
+    }
+    if (past && 'order' in past) {
+      renderTranscript(state, past, summary, `history:${route.id}`, force);
+      return;
+    }
+    mode = `pending:${route.id}`;
+    if (past && 'error' in past) {
+      showPlain('message', past.error);
+      working.append(
+        make(
+          'button',
+          {
+            type: 'button',
+            class: 'link-button',
+            on: { click: () => actions.retryHistory(route.id) },
+          },
+          'Retry',
+        ),
+      );
+      return;
+    }
+    showPlain('message', 'Loading…');
+  }
+
+  /**
+   * @param {AppState} state
+   * @param {Transcript} transcript
+   * @param {import('../../../protocol.js').SessionSummary|undefined} summary
+   * @param {string} key
+   * @param {boolean} force
+   */
+  function renderTranscript(state, transcript, summary, key, force) {
+    const switched = mode !== key;
+    const cwd = openCwd(state) ?? state.info?.defaultCwd ?? '';
+    if (
+      !switched &&
+      !force &&
+      lastInput !== null &&
+      lastInput.transcript === transcript &&
+      lastInput.summary === summary &&
+      lastInput.cwd === cwd
+    ) {
+      return;
+    }
+    mode = key;
+    lastInput = { transcript, summary, cwd };
+    inner.hidden = false;
+    home.hidden = true;
+    if (switched) {
+      stick = true;
+      windowKey = null;
+      streamed.clear();
+      workingKey = '';
+      resetReconcile(items);
+    }
+    const ctx = { cwd, items: transcript.items };
+    divider.hidden = !transcript.trimmed;
+    const visible = visibleKeys(transcript.order);
+    earlier.hidden = windowStart === 0;
+    if (windowStart > 0) {
+      setChildren(earlier, `Show earlier messages (${windowStart} hidden)`);
+    }
+    const lastTurn = transcript.order.findLast(
+      (itemKey) => transcript.items[itemKey].kind === 'turn',
+    );
+    const background = summary?.status === 'background' ? summary.backgroundTasks : 0;
+    /** @param {string} itemKey */
+    const backgroundOf = (itemKey) => (itemKey === lastTurn ? background : 0);
+    reconcile(
+      items,
+      visible,
+      (itemKey) => signatureOf(transcript, itemKey, backgroundOf(itemKey)),
+      (itemKey, previous) =>
+        renderItem(transcript.items[itemKey], ctx, backgroundOf(itemKey), previous),
+    );
+    if (streamTimer !== null) {
+      clearTimeout(streamTimer);
+      streamTimer = null;
+    }
+    if (streamingBehind(transcript)) {
+      streamTimer = setTimeout(() => {
+        streamTimer = null;
+        if (lastState !== null) {
+          renderFrom(lastState, true);
+        }
+      }, STREAMING_RENDER_MS);
+    }
+
+    const lastKey = transcript.order[transcript.order.length - 1];
+    const last = transcript.items[lastKey];
+    const streaming = last?.kind === 'text' && last.streaming;
+    if (summary?.status === 'awaiting') {
+      setWorking('awaiting', 'Waiting for your answer');
+    } else if (summary?.status === 'running' && !streaming) {
+      setWorking('running', make('span', { class: 'pulse-dot' }), 'Working…');
+    } else {
+      setWorking('');
+    }
+
+    const grew = transcript.order.length !== renderedLength || (last?.rev ?? 0) !== renderedRev;
+    renderedLength = transcript.order.length;
+    renderedRev = last?.rev ?? 0;
+    if (switched || stick) {
+      toBottom();
+    } else if (grew) {
+      pill.hidden = false;
+    }
+  }
+
+  return {
+    el: root,
+    /** @param {AppState} state */
+    update(state) {
+      renderFrom(state, false);
+    },
+  };
+}

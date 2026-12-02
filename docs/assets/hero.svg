@@ -1,0 +1,181 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 560" width="1280" height="560" role="img" aria-labelledby="title desc">
+  <title id="title">pitwall</title>
+  <desc id="desc">Two agent cars race past the pit wall at dusk while the crew watches the screens. The server is the track, your agents are the drivers, you call the box.</desc>
+  <defs>
+    <clipPath id="frame"><rect width="1280" height="560" rx="24"/></clipPath>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#10131f"/>
+      <stop offset="0.55" stop-color="#2c2236"/>
+      <stop offset="1" stop-color="#c9704f"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffb38a" stop-opacity="0.9"/>
+      <stop offset="0.4" stop-color="#e0825f" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#e0825f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="roof" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#cfd6e0"/>
+      <stop offset="0.6" stop-color="#9aa6b8"/>
+      <stop offset="1" stop-color="#6d7890"/>
+    </linearGradient>
+    <linearGradient id="asphalt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#34373d"/>
+      <stop offset="1" stop-color="#22252a"/>
+    </linearGradient>
+    <linearGradient id="streak" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.35"/>
+    </linearGradient>
+    <pattern id="kerb" width="48" height="12" patternUnits="userSpaceOnUse">
+      <rect width="24" height="12" fill="#d8453a"/>
+      <rect x="24" width="24" height="12" fill="#f2f2f2"/>
+    </pattern>
+    <pattern id="windows" width="22" height="14" patternUnits="userSpaceOnUse">
+      <rect x="3" y="3" width="15" height="8" fill="#f3c98b" opacity="0.55"/>
+    </pattern>
+
+    <g id="mark">
+      <rect x="26" y="22" width="76" height="58" rx="10" fill="#fbfbfa"/>
+      <polyline points="40,38 53,51 40,64" fill="none" stroke="#0f1012" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="62" y1="64" x2="86" y2="64" stroke="#0f1012" stroke-width="8" stroke-linecap="round"/>
+      <rect x="59" y="80" width="10" height="20" fill="#fbfbfa"/>
+      <rect x="22" y="100" width="84" height="12" rx="2" fill="#fbfbfa"/>
+    </g>
+
+    <g id="wheel">
+      <circle r="23" fill="#111214"/>
+      <circle r="16" fill="none" stroke="#2d3036" stroke-width="3"/>
+      <circle r="9" fill="#3a3e45"/>
+      <circle r="3" fill="#8a9099"/>
+    </g>
+
+    <g id="car">
+      <rect x="40" y="72" width="270" height="8" rx="3" fill="#0b0c0e"/>
+      <path d="M2 8 H40 V22 H2 Z" fill="#15171a"/>
+      <rect x="0" y="6" width="8" height="58" rx="2" fill="#15171a"/>
+      <rect x="22" y="22" width="6" height="34" fill="#15171a"/>
+      <path d="M24 72 L34 54 L118 46 L146 28 L176 28 L190 44 L252 50 L338 62 L352 70 L250 75 L60 77 Z" fill="currentColor"/>
+      <path d="M118 46 L146 28 L176 28 L190 44 Z" fill="#0b0c0e" opacity="0.35"/>
+      <path d="M104 58 L204 55 L214 71 L96 73 Z" fill="#0b0c0e" opacity="0.28"/>
+      <path d="M200 46 Q218 30 246 49" fill="none" stroke="#0b0c0e" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="214" cy="43" r="9" fill="#f2f2f2"/>
+      <rect x="207" y="40" width="13" height="4" rx="2" fill="#0b0c0e"/>
+      <path d="M296 77 H362 V83 H296 Z" fill="#15171a"/>
+      <rect x="354" y="64" width="8" height="22" rx="2" fill="#15171a"/>
+      <rect x="128" y="54" width="18" height="18" rx="4" fill="#0f1012"/>
+      <use href="#mark" transform="translate(128 54) scale(0.14)"/>
+      <use href="#wheel" x="70" y="70"/>
+      <use href="#wheel" x="290" y="71"/>
+    </g>
+
+    <g id="crew">
+      <rect x="-10" y="10" width="20" height="26" rx="8" fill="#0d0f13"/>
+      <circle cy="2" r="9" fill="#0d0f13"/>
+      <path d="M-10 0 A10 10 0 0 1 10 0" fill="none" stroke="#e0825f" stroke-width="2.5"/>
+      <rect x="-12" y="-1" width="4" height="7" rx="2" fill="#e0825f"/>
+    </g>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="560" fill="url(#sky)"/>
+    <circle cx="1010" cy="290" r="190" fill="url(#sun)"/>
+    <circle cx="1010" cy="290" r="44" fill="#ffc9a3" opacity="0.85"/>
+
+    <g fill="#1a1d27" opacity="0.9">
+      <path d="M0 270 L80 252 L80 276 L190 250 L190 278 L300 256 L300 290 L0 290 Z"/>
+      <path d="M1280 262 L1180 248 L1180 280 L1060 258 L1060 290 L1280 290 Z"/>
+    </g>
+
+    <path d="M-20 262 C 280 214, 760 196, 1300 236 L 1300 252 C 760 216, 280 236, -20 280 Z" fill="url(#roof)"/>
+    <path d="M-20 280 C 280 236, 760 216, 1300 252 L1300 258 C 760 224, 280 244, -20 288 Z" fill="#4a5468"/>
+    <rect y="270" width="1280" height="62" fill="#1b2029"/>
+    <rect x="20" y="286" width="1240" height="28" fill="url(#windows)"/>
+    <rect y="332" width="1280" height="18" fill="#3b4049"/>
+
+    <g>
+      <rect x="110" y="292" width="560" height="10" rx="2" fill="#262b35"/>
+      <rect x="110" y="300" width="560" height="3" fill="#e0825f"/>
+      <rect x="124" y="303" width="6" height="56" fill="#262b35"/>
+      <rect x="387" y="303" width="6" height="56" fill="#262b35"/>
+      <rect x="650" y="303" width="6" height="56" fill="#262b35"/>
+
+      <g>
+        <rect x="150" y="310" width="96" height="40" rx="3" fill="#0a0b0d" stroke="#2f343e" stroke-width="2"/>
+        <rect x="158" y="318" width="40" height="4" rx="2" fill="#e0825f"/>
+        <rect x="158" y="327" width="70" height="4" rx="2" fill="#7fd1c4"/>
+        <rect x="158" y="336" width="54" height="4" rx="2" fill="#9a9ea6"/>
+
+        <rect x="262" y="310" width="110" height="40" rx="3" fill="#0a0b0d" stroke="#e0825f" stroke-width="2"/>
+        <text x="317" y="336" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="700" fill="#e0825f" letter-spacing="1.5">BOX, BOX</text>
+
+        <rect x="408" y="310" width="96" height="40" rx="3" fill="#0a0b0d" stroke="#2f343e" stroke-width="2"/>
+        <polyline points="414,342 432,330 448,336 466,320 482,326 498,316" fill="none" stroke="#7fd1c4" stroke-width="3" stroke-linejoin="round"/>
+
+        <rect x="520" y="310" width="110" height="40" rx="3" fill="#0a0b0d" stroke="#2f343e" stroke-width="2"/>
+        <text x="530" y="326" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#9a9ea6">01 &#x25cf; working</text>
+        <text x="530" y="342" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#9a9ea6">02 &#x25cf; 3/7</text>
+      </g>
+
+      <use href="#crew" x="198" y="340"/>
+      <use href="#crew" x="318" y="340"/>
+      <use href="#crew" x="456" y="340"/>
+      <use href="#crew" x="576" y="340"/>
+    </g>
+
+    <rect y="356" width="1280" height="28" fill="#9097a2"/>
+    <rect y="356" width="1280" height="5" fill="#c4c9d1"/>
+    <g fill="#7b828e">
+      <rect x="0" y="361" width="2" height="23"/>
+      <rect x="160" y="361" width="2" height="23"/>
+      <rect x="320" y="361" width="2" height="23"/>
+      <rect x="480" y="361" width="2" height="23"/>
+      <rect x="640" y="361" width="2" height="23"/>
+      <rect x="800" y="361" width="2" height="23"/>
+      <rect x="960" y="361" width="2" height="23"/>
+      <rect x="1120" y="361" width="2" height="23"/>
+    </g>
+    <text x="1180" y="376" text-anchor="end" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#4a5060" letter-spacing="4">PIT WALL</text>
+
+    <rect y="384" width="1280" height="136" fill="url(#asphalt)"/>
+    <rect y="384" width="1280" height="12" fill="url(#kerb)"/>
+    <rect y="504" width="1280" height="4" fill="#e8e9eb" opacity="0.8"/>
+    <g fill="#e8e9eb" opacity="0.18">
+      <rect x="40" y="452" width="80" height="3"/>
+      <rect x="360" y="452" width="80" height="3"/>
+      <rect x="680" y="452" width="80" height="3"/>
+      <rect x="1000" y="452" width="80" height="3"/>
+    </g>
+    <rect y="508" width="1280" height="52" fill="#1d3527"/>
+    <rect y="508" width="1280" height="10" fill="url(#kerb)" opacity="0.9"/>
+
+    <g>
+      <rect x="-40" y="420" width="190" height="3" fill="url(#streak)"/>
+      <rect x="0" y="436" width="150" height="2" fill="url(#streak)"/>
+      <rect x="-20" y="452" width="170" height="2" fill="url(#streak)"/>
+      <ellipse cx="350" cy="481" rx="190" ry="7" fill="#000000" opacity="0.35"/>
+      <g transform="translate(170 398)" color="#e0825f">
+        <use href="#car"/>
+        <text x="74" y="64" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#0f1012">01</text>
+      </g>
+    </g>
+
+    <g>
+      <rect x="520" y="434" width="200" height="3" fill="url(#streak)"/>
+      <rect x="560" y="450" width="160" height="2" fill="url(#streak)"/>
+      <rect x="540" y="466" width="180" height="2" fill="url(#streak)"/>
+      <ellipse cx="925" cy="495" rx="195" ry="7" fill="#000000" opacity="0.35"/>
+      <g transform="translate(740 410) scale(1.04)" color="#3fb6a8">
+        <use href="#car"/>
+        <text x="74" y="64" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#0f1012">02</text>
+      </g>
+    </g>
+
+    <g font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+      <rect x="64" y="56" width="77" height="77" rx="17" fill="#e0825f"/>
+      <use href="#mark" transform="translate(64 56) scale(0.6)"/>
+      <text x="158" y="118" font-size="76" font-weight="800" fill="#f4f1ee" letter-spacing="-2">pitwall</text>
+      <text x="64" y="172" font-size="25" fill="#d9d3cf">The server is the track, your agents are the drivers,</text>
+      <text x="64" y="206" font-size="25" font-weight="700" fill="#ffb38a">you call the box.</text>
+    </g>
+  </g>
+</svg>

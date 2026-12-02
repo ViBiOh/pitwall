@@ -1,0 +1,269 @@
+import {
+  MAX_MCP_SERVERS,
+  MCP_ACTION_TIMEOUT_MS,
+  MCP_ERROR_MAX_CHARS,
+  MCP_NAME_MAX_CHARS,
+  MCP_POLL_MS,
+  MCP_RECONNECT_MIN_INTERVAL_MS,
+  MCP_SOURCE_MAX_CHARS,
+  MILLIS_PER_SECOND,
+} from './constants.js';
+import { DomainError } from './errors.js';
+import { createAuthFlows } from './mcp-auth.js';
+import { createScrubber } from './scrub.js';
+import { cleanText } from './text.js';
+
+/** @typedef {import('../protocol.js').McpServerView} McpServerView */
+/** @typedef {import('../protocol.js').McpStatus} McpStatus */
+/** @typedef {import('@anthropic-ai/claude-agent-sdk').McpServerStatus} McpServerStatus */
+/** @typedef {import('./mcp-auth.js').McpAuthControls} McpAuthControls */
+/**
+ * @typedef {object} McpQuery
+ * @property {() => Promise<McpServerStatus[]>} mcpServerStatus
+ * @property {(name: string) => Promise<unknown>} reconnectMcpServer
+ * @property {(name: string, enabled: boolean) => Promise<unknown>} toggleMcpServer
+ */
+
+/** @type {McpStatus[]} */
+const STATUSES = ['connected', 'failed', 'needs-auth', 'pending', 'disabled'];
+const URL_CREDENTIALS_RE = /([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi;
+
+/** @param {McpServerStatus['config']} config */
+function transportOf(config) {
+  if (!config) {
+    return undefined;
+  }
+  const type = /** @type {{type?: string}} */ (config).type;
+  if (type === undefined || type === 'stdio') {
+    return 'stdio';
+  }
+  return type === 'sse' || type === 'http' ? type : 'other';
+}
+
+/**
+ * Only what the panel shows. The configuration (command, arguments, URL, headers, environment)
+ * and the tool descriptions stay on the host.
+ * @param {McpServerStatus} status
+ * @param {{browserSignIn: boolean, scrub: (text: string) => string}} options
+ * @returns {McpServerView | null}
+ */
+function toView(status, { browserSignIn, scrub }) {
+  const name = cleanText(status.name, MCP_NAME_MAX_CHARS);
+  if (name === '') {
+    return null;
+  }
+  const state = STATUSES.find((candidate) => candidate === status.status) ?? 'pending';
+  const source = cleanText(status.source ?? status.scope, MCP_SOURCE_MAX_CHARS);
+  const transport = transportOf(status.config);
+  const error = state === 'failed' ? cleanText(status.error, 4 * MCP_ERROR_MAX_CHARS) : '';
+  return {
+    name,
+    status: state,
+    ...(source !== '' && { source }),
+    toolCount: status.tools?.length ?? 0,
+    ...(error !== '' && {
+      error: cleanText(
+        scrub(error.replace(URL_CREDENTIALS_RE, '$1[redacted]@')),
+        MCP_ERROR_MAX_CHARS,
+      ),
+    }),
+    ...(transport && { transport }),
+    ...(state === 'needs-auth' && { signIn: browserSignIn ? 'browser' : 'terminal' }),
+  };
+}
+
+/**
+ * @param {Promise<unknown>} work
+ * @param {number} limitMs
+ */
+async function settleWithin(work, limitMs) {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  try {
+    await Promise.race([
+      work,
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, limitMs);
+      }),
+    ]);
+  } catch {
+    // the status that follows shows what became of it
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The MCP servers of one live session: their status, reconnect and enable, the sign in, and a
+ * snapshot that changes are pushed from. Claude Code sends no message when a server changes, so
+ * the status is polled, but only while a client watches the session.
+ * @param {object} deps
+ * @param {McpQuery & McpAuthControls} deps.query
+ * @param {string[]} deps.secrets
+ * @param {() => number} deps.now
+ * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens a sign in page on the host
+ */
+export function createMcpPanel({ query, secrets, now, openUrl = null }) {
+  const scrub = createScrubber(secrets);
+  const auth = createAuthFlows({ query, now, openUrl });
+  /** @type {McpServerView[]} */
+  let views = [];
+  let published = '[]';
+  /** @type {Map<string, string>} the name shown, and the name Claude Code knows */
+  let realNames = new Map();
+  /** @type {Map<string, number>} */
+  const lastReconnect = new Map();
+  /** @type {Set<(servers: McpServerView[]) => void>} */
+  const listeners = new Set();
+  let watchers = 0;
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let timer = null;
+  let polling = false;
+  let closed = false;
+
+  /** @returns {Promise<McpServerView[]>} */
+  async function refresh() {
+    let statuses;
+    try {
+      statuses = await query.mcpServerStatus();
+    } catch {
+      throw new DomainError('not_live', 'Claude Code is not available for this session');
+    }
+    const browserSignIn = auth.supported();
+    /** @type {Map<string, string>} */
+    const names = new Map();
+    /** @type {McpServerView[]} */
+    const next = [];
+    for (const status of Array.isArray(statuses) ? statuses : []) {
+      const view = next.length < MAX_MCP_SERVERS ? toView(status, { browserSignIn, scrub }) : null;
+      if (view && !names.has(view.name)) {
+        names.set(view.name, String(status.name));
+        next.push(view);
+      }
+    }
+    realNames = names;
+    views = next;
+    const json = JSON.stringify(next);
+    if (json !== published && !closed) {
+      published = json;
+      for (const listener of listeners) {
+        listener(next);
+      }
+    }
+    return next;
+  }
+
+  async function poll() {
+    if (polling || closed) {
+      return;
+    }
+    polling = true;
+    try {
+      await refresh();
+    } catch {
+      // the next tick tries again; a dead session is reported by the session itself
+    } finally {
+      polling = false;
+    }
+  }
+
+  /**
+   * @param {string} shown
+   * @returns {Promise<string>} the name Claude Code knows
+   */
+  async function resolve(shown) {
+    await refresh();
+    const real = realNames.get(shown);
+    if (real === undefined) {
+      throw new DomainError('not_found', 'No such MCP server in this session');
+    }
+    return real;
+  }
+
+  return {
+    servers: () => views,
+
+    refresh,
+
+    /** @param {string} shown */
+    async reconnect(shown) {
+      const real = await resolve(shown);
+      const wait = (lastReconnect.get(real) ?? -Infinity) + MCP_RECONNECT_MIN_INTERVAL_MS - now();
+      if (wait > 0) {
+        throw new DomainError('rate_limited', 'That server was reconnected a moment ago', {
+          retryAfterSeconds: Math.ceil(wait / MILLIS_PER_SECOND),
+        });
+      }
+      lastReconnect.set(real, now());
+      await settleWithin(query.reconnectMcpServer(real), MCP_ACTION_TIMEOUT_MS);
+      return refresh();
+    },
+
+    /**
+     * @param {string} shown
+     * @param {boolean} enabled
+     */
+    async setEnabled(shown, enabled) {
+      const real = await resolve(shown);
+      await settleWithin(query.toggleMcpServer(real, enabled), MCP_ACTION_TIMEOUT_MS);
+      return refresh();
+    },
+
+    /** @param {string} shown */
+    async startAuth(shown) {
+      const real = await resolve(shown);
+      const started = await auth.start(real);
+      return { ...started, servers: started.status === 'authorized' ? await refresh() : views };
+    },
+
+    /**
+     * @param {string} shown
+     * @param {string} url
+     */
+    async completeAuth(shown, url) {
+      const real = await resolve(shown);
+      await auth.complete(real, url);
+      return refresh();
+    },
+
+    /** @param {(servers: McpServerView[]) => void} listener */
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
+    /**
+     * @returns {() => void} stops watching; the poll runs while at least one client watches
+     */
+    watch() {
+      watchers += 1;
+      if (timer === null && !closed) {
+        timer = setInterval(poll, MCP_POLL_MS);
+        timer.unref();
+      }
+      void poll();
+      let watching = true;
+      return () => {
+        if (!watching) {
+          return;
+        }
+        watching = false;
+        watchers -= 1;
+        if (watchers === 0 && timer !== null) {
+          clearInterval(timer);
+          timer = null;
+        }
+      };
+    },
+
+    close() {
+      closed = true;
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+      auth.clear();
+      listeners.clear();
+    },
+  };
+}

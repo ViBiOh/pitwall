@@ -1,0 +1,1164 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2153  # the settings are assigned by name in load_config
+set -euo pipefail
+
+CONFIG_KEYS=(DIR ROOT PROJECTS MODE NAME SESSION ARGS ENV_DENY)
+SETTING_NAMES=("${CONFIG_KEYS[@]}" NODE WAIT LAST FOLLOW)
+CHECK=''
+DEFAULT_SESSION=pitwall
+RESERVED_SESSION=default
+SESSION_PATTERN='^[A-Za-z0-9_-]{1,32}$'
+MIN_NODE_MAJOR=26
+LOGIN_MARKER='login link:'
+TMUX_LABEL_PREFIX=pw-
+TAG_OPTION='@pitwall'
+STATE_APP_DIR=pitwall
+STATE_INSTANCES_DIR=instances
+SDK_PACKAGE='node_modules/@anthropic-ai/claude-agent-sdk/package.json'
+CREDENTIALS_FILE='.credentials.json'
+KEYCHAIN_SERVICE='Claude Code-credentials'
+# The pane shell expands $PITWALL_SELF, so the path of the checkout needs no quoting here.
+# shellcheck disable=SC2016
+PANE_COMMAND='exec bash "$PITWALL_SELF" serve'
+NODE_VERSION_SCRIPT='process.stdout.write(process.versions.node)'
+STRIPPED_LISTING="import(require('node:url').pathToFileURL(process.argv[1]).href).then((env) => console.log(env.STRIPPED_ENV.map((name) => '-u ' + name).join(' ')))"
+STRIPPED_PATTERN='^-u [A-Za-z_][A-Za-z0-9_]*( -u [A-Za-z_][A-Za-z0-9_]*)*$'
+# Prints platform-arch, then the SDK package that holds a binary this machine can run, if any.
+SDK_BINARY_LISTING='const fs = require("node:fs");
+const path = require("node:path");
+const scope = path.join(process.argv[1], "node_modules", "@anthropic-ai");
+const libc = process.platform === "linux" ? (process.report.getReport().header.glibcVersionRuntime ? "glibc" : "musl") : null;
+const allows = (list, value) => !Array.isArray(list) || list.length === 0 || list.includes(value);
+console.log(process.platform + "-" + process.arch);
+let names = [];
+try { names = fs.readdirSync(scope).sort(); } catch {}
+for (const name of names) {
+  if (!name.startsWith("claude-agent-sdk-")) continue;
+  let meta;
+  try { meta = JSON.parse(fs.readFileSync(path.join(scope, name, "package.json"), "utf8")); } catch { continue; }
+  const hasBinary = ["claude", "claude.exe"].some((file) => fs.existsSync(path.join(scope, name, file)));
+  if (hasBinary && allows(meta.os, process.platform) && allows(meta.cpu, process.arch) && (libc === null || allows(meta.libc, libc))) {
+    console.log(name);
+    break;
+  }
+}'
+
+CHECKOUT="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+SELF="$CHECKOUT/scripts/pitwall.sh"
+SERVER_JS="$CHECKOUT/bin/pitwall.js"
+ENV_FILE="$CHECKOUT/.env"
+ENV_EXAMPLE="$CHECKOUT/.env.example"
+
+die() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'EOF'
+usage: scripts/pitwall.sh <command>   or   make <command>
+
+commands:
+  start     start the server in tmux and print the login URL
+  stop      stop the server
+  restart   stop, then start
+  status    show whether the server runs, its pid, tmux server, socket and log, and how to stop it
+            (exit status 0 when it runs, 3 when it does not)
+  url       print the login URL
+  logs      print the end of the server log
+  attach    attach to the tmux session (detach with Ctrl-b d)
+  doctor    check node, tmux, the install, the Claude Code sign in, the state directory and the
+            settings; one line per check, exit status 1 when one fails
+  init      create .env from .env.example, every line commented out; an existing .env is kept
+  help      print this text
+
+settings, taken from make VAR=value (or the options and PW_<NAME> variables below), then from .env,
+then the defaults. Variables of your shell are never read:
+  DIR       directory offered for new sessions (default: ROOT, else $HOME)
+  ROOT      sessions may only run inside it (default: $HOME, which start warns about)
+  PROJECTS  favorite directories, separated by spaces
+            (DIR, ROOT and PROJECTS take absolute paths or ~/paths, never relative ones)
+  MODE      default permission mode
+  NAME      server name shown in the UI
+  SESSION   run another server: own tmux server, socket, token and log
+            (1 to 32 letters, digits, dashes or underscores, not "default"; default: pitwall)
+  ARGS      any other pitwall flags, for example --url-port 33045
+  ENV_DENY  variables Claude Code never gets, separated by commas, for example AWS_SECRET_ACCESS_KEY
+
+settings that .env does not take:
+  NODE      node 26 or newer (default: node)
+  WAIT      seconds start and stop wait for the server (default: 30)
+  LAST      lines printed by logs (default: 200)
+  FOLLOW    1 makes logs follow the file
+
+Run directly, give a setting as an option (--dir /srv --projects "a b" --last 50, or --name=x)
+or as a variable named PW_<NAME> (PW_DIR=/srv). make passes its own VAR=value that way, exactly as
+typed. Use the same settings for every command of a server. status --check exits with 3 when the
+server is not running, and status alone always exits with 0.
+
+The server runs in its own tmux server, named pw-<SESSION> (tmux -L pw-<SESSION>), tagged with
+this checkout. A tmux server of that name without the tag, or with another checkout's tag, is
+never stopped, killed or attached to.
+EOF
+}
+
+trim() {
+  local text="$1"
+  text="${text#"${text%%[![:space:]]*}"}"
+  text="${text%"${text##*[![:space:]]}"}"
+  printf '%s' "$text"
+}
+
+is_config_key() {
+  local key
+  for key in "${CONFIG_KEYS[@]}"; do
+    if [[ "$1" == "$key" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+unquote() {
+  local value="$1" quote inner
+  case "$value" in
+    \"* | \'*)
+      quote="${value:0:1}"
+      if [[ "${#value}" -lt 2 || "${value: -1}" != "$quote" ]]; then
+        die ".env line $2: missing closing $quote"
+      fi
+      inner="${value:1:${#value}-2}"
+      if [[ "$inner" == *"$quote"* ]]; then
+        die ".env line $2: unexpected $quote inside a quoted value"
+      fi
+      value="$inner"
+      ;;
+  esac
+  printf '%s' "$value"
+}
+
+load_env_line() {
+  local line number="$2" key value
+  line="$(trim "${1%$'\r'}")"
+  if [[ -z "$line" || "$line" == '#'* ]]; then
+    return 0
+  fi
+  if [[ "$line" != *=* ]]; then
+    die ".env line $number: expected KEY=VALUE"
+  fi
+  key="$(trim "${line%%=*}")"
+  if ! is_config_key "$key"; then
+    die ".env line $number: unknown key $(printf '%q' "$key"); the keys are ${CONFIG_KEYS[*]}"
+  fi
+  # Explicit, because doctor runs this where a failing substitution does not stop the function.
+  if ! value="$(unquote "$(trim "${line#*=}")" "$number")"; then
+    exit 1
+  fi
+  if [[ "$GIVEN" != *" $key "* ]]; then
+    printf -v "$key" '%s' "$value"
+  fi
+}
+
+# The file is parsed, never sourced: nothing in it can run code or expand a variable.
+load_env_file() {
+  local line number=0
+  if [[ ! -e "$ENV_FILE" ]]; then
+    return 0
+  fi
+  if [[ ! -f "$ENV_FILE" || ! -r "$ENV_FILE" ]]; then
+    die ".env is not a readable file: $ENV_FILE"
+  fi
+  while IFS= read -r line; do
+    number=$((number + 1))
+    load_env_line "$line" "$number"
+  done < <(cat -- "$ENV_FILE"; printf '\n')
+}
+
+set_default() {
+  if [[ -z "${!1+set}" ]]; then
+    printf -v "$1" '%s' "$2"
+  fi
+}
+
+# The names are too generic to trust (NAME and PROJECTS are set in many shells), so a variable
+# of the shell is dropped. Only PW_<NAME> counts, even when empty; it beats .env, which beats
+# the default.
+load_config() {
+  local name given
+  for name in "${SETTING_NAMES[@]}"; do
+    unset "$name"
+  done
+  GIVEN=' '
+  for name in "${SETTING_NAMES[@]}"; do
+    given="PW_$name"
+    if [[ -n "${!given+set}" ]]; then
+      printf -v "$name" '%s' "${!given}"
+      GIVEN+="$name "
+    fi
+  done
+  load_env_file
+  for name in "${CONFIG_KEYS[@]}"; do
+    set_default "$name" ''
+  done
+  # An empty SESSION in .env means the default; one given empty on the command line is refused.
+  if [[ "$GIVEN" != *' SESSION '* && -z "$SESSION" ]]; then
+    SESSION="$DEFAULT_SESSION"
+  fi
+  set_default NODE node
+  set_default WAIT 30
+  set_default LAST 200
+  set_default FOLLOW ''
+}
+
+# doctor reports a .env it cannot parse as a finding, then goes on without it.
+load_config_lenient() {
+  if ENV_PROBLEM="$(load_config 2>&1)"; then
+    ENV_PROBLEM=''
+  else
+    ENV_FILE=''
+  fi
+  load_config
+}
+
+check_session() {
+  if [[ ! "$SESSION" =~ $SESSION_PATTERN ]]; then
+    die 'SESSION must be 1 to 32 letters, digits, dashes or underscores'
+  fi
+  if [[ "$SESSION" == "$RESERVED_SESSION" ]]; then
+    die "SESSION $RESERVED_SESSION is reserved, it is the name tmux gives its own server; use another name"
+  fi
+}
+
+check_wait() {
+  local pattern='^[1-9][0-9]*$'
+  if [[ ! "$WAIT" =~ $pattern ]]; then
+    die 'WAIT must be a whole number of seconds, at least 1'
+  fi
+  if [[ "${#WAIT}" -gt 4 ]]; then
+    die 'WAIT must be at most 9999 seconds'
+  fi
+}
+
+check_last() {
+  local pattern='^[0-9]{1,9}$'
+  if [[ ! "$LAST" =~ $pattern ]]; then
+    die 'LAST must be a number of lines'
+  fi
+}
+
+check_follow() {
+  if [[ -n "$FOLLOW" && "$FOLLOW" != 1 ]]; then
+    die 'FOLLOW must be empty or 1'
+  fi
+}
+
+# Prints the version NODE reports, and fails when it reports none.
+node_version() {
+  local version pattern='^[0-9]+(\.[0-9]+)*$'
+  if ! version="$("$NODE" -e "$NODE_VERSION_SCRIPT" 2>/dev/null)"; then
+    return 1
+  fi
+  if [[ ! "$version" =~ $pattern ]]; then
+    return 1
+  fi
+  printf '%s' "$version"
+}
+
+# Prints what is wrong with NODE and fails, or prints nothing.
+node_problem() {
+  local version
+  if ! command -v -- "$NODE" >/dev/null 2>&1; then
+    printf 'NODE %s was not found; set NODE=<path to node %s or newer>' "$NODE" "$MIN_NODE_MAJOR"
+    return 1
+  fi
+  if ! version="$(node_version)"; then
+    printf 'NODE %s did not report a version; set NODE=<path to node %s or newer>' "$NODE" "$MIN_NODE_MAJOR"
+    return 1
+  fi
+  if [[ "$((10#${version%%.*}))" -lt "$MIN_NODE_MAJOR" ]]; then
+    printf 'node %s is too old, pitwall needs node >=%s (package.json engines); set NODE=<path to node %s or newer>' \
+      "$version" "$MIN_NODE_MAJOR" "$MIN_NODE_MAJOR"
+    return 1
+  fi
+}
+
+check_node() {
+  local problem
+  if ! problem="$(node_problem)"; then
+    die "$problem"
+  fi
+}
+
+check_tmux() {
+  if ! command -v tmux >/dev/null 2>&1; then
+    die 'tmux is required; without it run "node bin/pitwall.js" in a terminal'
+  fi
+}
+
+# Prints the path $1 of the setting $2 with a leading ~ replaced by HOME. The server runs in the
+# checkout, not where make was run, so a relative path would mean two things: it is refused.
+expand_home() {
+  local rest
+  # shellcheck disable=SC2088  # the literal ~ is what the value starts with
+  case "$1" in
+    '~' | '~/'*)
+      if [[ -z "${HOME:-}" ]]; then
+        die "HOME is not set; use an absolute path for $2 instead of ~"
+      fi
+      rest="${1:1}"
+      printf '%s%s' "$HOME" "$rest"
+      ;;
+    '' | /*)
+      printf '%s' "$1"
+      ;;
+    *)
+      die "$2 must be an absolute path or start with ~, not '$1'"
+      ;;
+  esac
+}
+
+# True for the home directory, with or without a trailing slash.
+is_home() {
+  if [[ -z "${HOME:-}" ]]; then
+    return 1
+  fi
+  if [[ "${1%/}" == "${HOME%/}" ]]; then
+    return 0
+  fi
+  return 1
+}
+
+# Appends the words of $2 to SERVER_ARGS, each one glued to the prefix $1.
+add_words() {
+  local word
+  set -f
+  # shellcheck disable=SC2086
+  for word in $2; do
+    SERVER_ARGS+=("$1$word")
+  done
+  set +f
+}
+
+# The main server (SESSION left at its default) uses the default state directory; any other
+# SESSION gets one of its own, so two servers never share a socket, token or log.
+build_server_args() {
+  local dir root word
+  dir="$(expand_home "$DIR" DIR)"
+  root="$(expand_home "$ROOT" ROOT)"
+  if [[ -z "$dir" ]]; then
+    dir="$root"
+  fi
+  if [[ -z "$dir" ]]; then
+    dir="${HOME:-}"
+  fi
+  if [[ -z "$dir" ]]; then
+    die 'HOME is not set; set DIR in .env'
+  fi
+  set -f
+  # shellcheck disable=SC2086
+  for word in $PROJECTS; do
+    expand_home "$word" PROJECTS >/dev/null
+  done
+  set +f
+  # --flag=value, so that a value that starts with a dash is never taken for a flag
+  SERVER_ARGS=("--cwd=$dir")
+  if [[ -n "$root" ]]; then
+    SERVER_ARGS+=("--root=$root")
+  fi
+  if [[ -n "$MODE" ]]; then
+    SERVER_ARGS+=("--permission-mode=$MODE")
+  fi
+  if [[ -n "$NAME" ]]; then
+    SERVER_ARGS+=("--name=$NAME")
+  fi
+  if [[ "$SESSION" != "$DEFAULT_SESSION" ]]; then
+    SERVER_ARGS+=("--instance=$SESSION")
+  fi
+  if [[ -n "$ENV_DENY" ]]; then
+    SERVER_ARGS+=("--env-deny=$ENV_DENY")
+  fi
+  add_words --project= "$PROJECTS"
+  add_words '' "$ARGS"
+}
+
+warn_broad_root() {
+  local root
+  root="$(expand_home "$ROOT" ROOT)"
+  if [[ -z "$root" ]]; then
+    root="${HOME:-}"
+  fi
+  if is_home "$root"; then
+    echo 'warning: ROOT is your home directory; narrow ROOT in .env' >&2
+  fi
+}
+
+tmux_label() {
+  printf '%s%s' "$TMUX_LABEL_PREFIX" "$SESSION"
+}
+
+# A tmux server of its own per session: it inherits the whole environment of this shell, so
+# nothing has to be passed on a command line where ps could show it.
+tmux_session() {
+  tmux -L "$(tmux_label)" "$@"
+}
+
+# What the tag of a server this script started holds.
+tag_value() {
+  printf 'checkout=%s session=%s' "$CHECKOUT" "$SESSION"
+}
+
+# Sets TAG_STATE to none (no tmux server answers under the label), ours (it carries this checkout's
+# tag), untagged or foreign (a server this script did not start), and TAG_FOUND to the tag it
+# holds. The script only stops, kills or attaches to a server that is ours.
+read_tag() {
+  TAG_STATE=none
+  TAG_FOUND=''
+  if ! command -v tmux >/dev/null 2>&1; then
+    return 0
+  fi
+  # Only a missing server makes show-option fail; a tag that was never set prints nothing.
+  if ! TAG_FOUND="$(tmux_session show-option -gqv "$TAG_OPTION" 2>/dev/null)"; then
+    TAG_FOUND=''
+    return 0
+  fi
+  if [[ -z "$TAG_FOUND" ]]; then
+    TAG_STATE=untagged
+  elif [[ "$TAG_FOUND" == "$(tag_value)" ]]; then
+    TAG_STATE=ours
+  else
+    TAG_STATE=foreign
+  fi
+}
+
+# A tag is text from another program, so what could move a terminal cursor is replaced.
+printable_tag() {
+  printf '%s' "${TAG_FOUND//[![:print:]]/?}"
+}
+
+refuse_unowned() {
+  local label
+  label="$(tmux_label)"
+  case "$TAG_STATE" in
+    untagged)
+      die "tmux server '$label' exists but pitwall did not start it (it has no $TAG_OPTION tag); refusing to touch it. If it is yours, stop it with: tmux -L $label kill-server"
+      ;;
+    foreign)
+      die "tmux server '$label' was started for another pitwall ($TAG_OPTION is $(printable_tag)); refusing to touch it. Give this checkout another SESSION"
+      ;;
+  esac
+}
+
+pane_field() {
+  local output
+  output="$(tmux_session list-panes -t "$SESSION" -F "#{$1}" 2>/dev/null)"
+  printf '%s\n' "${output%%$'\n'*}"
+}
+
+print_url() {
+  build_server_args
+  "$NODE" "$SERVER_JS" url "${SERVER_ARGS[@]}"
+}
+
+# The settings a command needs again to reach this server, as the commands of make spell them.
+session_suffix() {
+  if [[ "$SESSION" != "$DEFAULT_SESSION" ]]; then
+    printf ' SESSION=%s' "$SESSION"
+  fi
+}
+
+print_where() {
+  local suffix label
+  suffix="$(session_suffix)"
+  label="$(tmux_label)"
+  echo "running in tmux server '$label' (it is not in \"tmux ls\"; use \"tmux -L $label ls\")"
+  echo "make attach$suffix · make stop$suffix · make status$suffix"
+}
+
+# Sets the INFO_ variables from the status lines of the server CLI: where it listens and logs,
+# and the pid its pid file names when that process is this checkout's server.
+read_server_info() {
+  local output line
+  INFO_LISTEN='' INFO_LOGFILE='' INFO_PIDFILE='' INFO_PID='' INFO_STALE=''
+  build_server_args
+  output="$("$NODE" "$SERVER_JS" status "${SERVER_ARGS[@]}")"
+  while IFS= read -r line; do
+    case "${line%% *}" in
+      listen) INFO_LISTEN="${line#* }" ;;
+      logfile) INFO_LOGFILE="${line#* }" ;;
+      pidfile) INFO_PIDFILE="${line#* }" ;;
+      pid) INFO_PID="${line#* }" ;;
+      stale) INFO_STALE="${line#* }" ;;
+    esac
+  done <<<"$output"
+}
+
+stripped_env_flags() {
+  local listing
+  if ! listing="$("$NODE" -e "$STRIPPED_LISTING" "$CHECKOUT/src/server/env.js")"; then
+    die 'could not list the Claude Code variables to leave out of the server environment'
+  fi
+  if [[ ! "$listing" =~ $STRIPPED_PATTERN ]]; then
+    die 'the list of variables to leave out of the server environment is empty or malformed'
+  fi
+  printf '%s' "$listing"
+}
+
+start_pane() {
+  local flags
+  local -a stripped
+  flags="$(stripped_env_flags)"
+  read -r -a stripped <<<"$flags"
+  if ! env -u TMUX -u TMUX_PANE "${stripped[@]}" PITWALL_SELF="$SELF" \
+    tmux -L "$(tmux_label)" new-session -d -s "$SESSION" -c "$CHECKOUT" "$PANE_COMMAND" \; \
+    set-option -g remain-on-exit on \; \
+    set-option -g "$TAG_OPTION" "$(tag_value)"; then
+    die 'could not start tmux'
+  fi
+}
+
+wait_for_login() {
+  local tries=$((WAIT * 5)) pane=
+  while [[ "$tries" -gt 0 ]]; do
+    if ! pane="$(tmux_session capture-pane -p -J -S - -t "$SESSION" 2>/dev/null)"; then
+      pane=
+    fi
+    if grep -q "^$LOGIN_MARKER" <<<"$pane"; then
+      sed -n '/^laptop /p' <<<"$pane"
+      print_url
+      return 0
+    fi
+    if [[ "$(pane_field pane_dead)" == 1 ]]; then
+      break
+    fi
+    sleep 0.2
+    tries=$((tries - 1))
+  done
+  echo 'pitwall did not start; its output was:' >&2
+  printf '%s\n' "$pane" >&2
+  read_tag
+  if [[ "$TAG_STATE" == ours ]]; then
+    tmux_session kill-server
+  fi
+  return 1
+}
+
+# A pid that is gone is what stop wants, so a failed signal only counts when the process is still
+# there.
+signal_process() {
+  if kill "-$1" "$2" 2>/dev/null; then
+    return 0
+  fi
+  if kill -0 "$2" 2>/dev/null; then
+    die "could not send $1 to pid $2"
+  fi
+}
+
+terminate() {
+  local pid="$1" tries=$((WAIT * 5))
+  if [[ ! "$pid" =~ ^[0-9]+$ ]]; then
+    die 'could not read the server pid from tmux'
+  fi
+  signal_process TERM "$pid"
+  while [[ "$tries" -gt 0 ]]; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      return 0
+    fi
+    sleep 0.2
+    tries=$((tries - 1))
+  done
+  echo 'pitwall ignored SIGTERM; killing it' >&2
+  signal_process KILL "$pid"
+}
+
+cmd_start() {
+  check_session
+  check_wait
+  check_node
+  check_tmux
+  # settings the server cannot start with are refused before tmux is touched
+  build_server_args
+  read_tag
+  refuse_unowned
+  if [[ "$TAG_STATE" == ours ]]; then
+    if [[ "$(pane_field pane_dead)" != 1 ]]; then
+      echo 'pitwall is already running'
+      print_url
+      print_where
+      return 0
+    fi
+    tmux_session kill-server
+  fi
+  warn_broad_root
+  start_pane
+  wait_for_login
+  print_where
+}
+
+# For a server that tmux no longer knows about: only the process its pid file names, and only
+# when that process runs this checkout's server, is ever signalled.
+stop_without_tmux() {
+  check_node
+  read_server_info
+  if [[ -z "$INFO_PID" ]]; then
+    if [[ -n "$INFO_STALE" ]]; then
+      echo "ignoring $INFO_PIDFILE: pid $INFO_STALE is not a pitwall server"
+    fi
+    echo 'pitwall is not running'
+    return 0
+  fi
+  echo "no tmux session '$SESSION'; stopping pid $INFO_PID, named by $INFO_PIDFILE"
+  terminate "$INFO_PID"
+  echo "pitwall stopped (pid $INFO_PID)"
+}
+
+cmd_stop() {
+  check_session
+  check_wait
+  read_tag
+  refuse_unowned
+  if [[ "$TAG_STATE" != ours ]]; then
+    stop_without_tmux
+    return 0
+  fi
+  if [[ "$(pane_field pane_dead)" == 1 ]]; then
+    tmux_session kill-server
+    echo 'the pitwall pane had already exited; removed the tmux server'
+    return 0
+  fi
+  terminate "$(pane_field pane_pid)"
+  tmux_session kill-server
+  echo 'pitwall stopped'
+}
+
+cmd_restart() {
+  check_node
+  check_tmux
+  # settings the server cannot start with are refused before the running one is stopped
+  build_server_args
+  cmd_stop
+  cmd_start
+}
+
+status_row() {
+  printf '  %-7s %s\n' "$1" "$2"
+}
+
+status_tag_row() {
+  local label
+  label="$(tmux_label)"
+  case "$TAG_STATE" in
+    ours) status_row tag ours ;;
+    untagged) status_row tag "untagged, tmux server '$label' was not started by pitwall and is left alone" ;;
+    foreign) status_row tag "foreign, tmux server '$label' was started for $(printable_tag) and is left alone" ;;
+  esac
+}
+
+status_tmux_rows() {
+  local label suffix
+  label="$(tmux_label)"
+  suffix="$(session_suffix)"
+  case "$TAG_STATE" in
+    ours)
+      status_row tmux "server '$label', session '$SESSION' (tmux -L $label; a plain \"tmux ls\" does not list it)"
+      status_tag_row
+      status_row attach "tmux -L $label attach -t $SESSION    (or make attach$suffix)"
+      ;;
+    none)
+      status_row tmux 'none, the server was not started in tmux by this script'
+      ;;
+    *)
+      status_row tmux "none that this script owns, the server is not in tmux '$label'"
+      status_tag_row
+      ;;
+  esac
+}
+
+cmd_status() {
+  local pid='' suffix
+  check_session
+  check_node
+  read_server_info
+  read_tag
+  suffix="$(session_suffix)"
+  if [[ "$TAG_STATE" == ours && "$(pane_field pane_dead)" != 1 ]]; then
+    pid="$(pane_field pane_pid)"
+  else
+    pid="$INFO_PID"
+  fi
+  if [[ -z "$pid" ]]; then
+    echo 'pitwall is not running'
+    if [[ -n "$INFO_STALE" ]]; then
+      status_row pidfile "$INFO_PIDFILE names pid $INFO_STALE, which is not a pitwall server (ignored)"
+    fi
+    if [[ "$TAG_STATE" != none ]]; then
+      status_tag_row
+    fi
+    status_row start "make start$suffix"
+    if [[ -n "$CHECK" ]]; then
+      return 3
+    fi
+    return 0
+  fi
+  echo 'pitwall is running'
+  status_row pid "$pid"
+  status_tmux_rows
+  status_row socket "$INFO_LISTEN"
+  status_row log "$INFO_LOGFILE"
+  status_row stop "make stop$suffix"
+  if [[ "$TAG_STATE" == ours ]]; then
+    status_row kill "kill -9 $pid; tmux -L $(tmux_label) kill-server"
+  else
+    status_row kill "kill -9 $pid"
+  fi
+}
+
+cmd_url() {
+  check_session
+  check_node
+  print_url
+}
+
+cmd_logs() {
+  local file
+  check_session
+  check_last
+  check_follow
+  check_node
+  build_server_args
+  file="$("$NODE" "$SERVER_JS" logfile "${SERVER_ARGS[@]}")"
+  if [[ -z "$file" ]]; then
+    exit 1
+  fi
+  if [[ -n "$FOLLOW" ]]; then
+    exec tail -n "$LAST" -F -- "$file"
+  fi
+  exec tail -n "$LAST" -- "$file"
+}
+
+cmd_attach() {
+  check_session
+  check_tmux
+  read_tag
+  refuse_unowned
+  exec env -u TMUX -u TMUX_PANE tmux -L "$(tmux_label)" attach -t "$SESSION"
+}
+
+# Runs in the tmux pane. exec makes the pane pid the server pid, and the settings are removed
+# from the environment so that the programs the server starts never see them.
+cmd_serve() {
+  local node name
+  check_session
+  check_node
+  build_server_args
+  node="$NODE"
+  # make exports its own state, which would leak "make VAR=..." settings into every session and
+  # make nested make calls print "Entering directory".
+  unset PITWALL_SELF GIVEN "${SETTING_NAMES[@]}" MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES \
+    MAKE_TERMOUT MAKE_TERMERR
+  for name in "${SETTING_NAMES[@]}"; do
+    unset "PW_$name"
+  done
+  exec "$node" "$SERVER_JS" "${SERVER_ARGS[@]}"
+}
+
+DOCTOR_FAILURES=0
+NODE_USABLE=''
+SESSION_VALID=''
+
+doctor_ok() {
+  printf '✓ %s\n' "$1"
+}
+
+doctor_bad() {
+  printf '✗ %s\n' "$1"
+  DOCTOR_FAILURES=$((DOCTOR_FAILURES + 1))
+}
+
+doctor_note() {
+  printf '! %s\n' "$1"
+}
+
+doctor_node() {
+  local problem
+  if ! problem="$(node_problem)"; then
+    doctor_bad "node: $problem"
+    return 0
+  fi
+  NODE_USABLE=1
+  doctor_ok "node $(node_version)"
+}
+
+doctor_tmux() {
+  local path
+  if ! path="$(command -v tmux)"; then
+    doctor_bad 'tmux: not found; fix: install tmux (without it run "node bin/pitwall.js" in a terminal)'
+    return 0
+  fi
+  doctor_ok "tmux $path"
+}
+
+doctor_dependencies() {
+  if [[ ! -f "$CHECKOUT/$SDK_PACKAGE" ]]; then
+    doctor_bad 'dependencies: node_modules has no @anthropic-ai/claude-agent-sdk; fix: npm ci'
+    return 0
+  fi
+  doctor_ok 'dependencies installed in node_modules'
+}
+
+doctor_sdk_binary() {
+  local listing platform match=''
+  if [[ -z "$NODE_USABLE" ]]; then
+    doctor_bad 'Claude Code binary: cannot look for it without a working node; fix: the node problem above'
+    return 0
+  fi
+  if ! listing="$("$NODE" -e "$SDK_BINARY_LISTING" "$CHECKOUT" 2>/dev/null)"; then
+    doctor_bad 'Claude Code binary: could not look in node_modules; fix: npm ci'
+    return 0
+  fi
+  platform="${listing%%$'\n'*}"
+  if [[ "$listing" == *$'\n'* ]]; then
+    match="${listing#*$'\n'}"
+  fi
+  if [[ -z "$match" ]]; then
+    doctor_bad "Claude Code binary: no @anthropic-ai/claude-agent-sdk package for $platform with a binary in node_modules; fix: npm ci (not with --omit=optional)"
+    return 0
+  fi
+  doctor_ok "Claude Code binary $match"
+}
+
+# Prints where a Claude Code sign in was found, from what exists, never from its content.
+signin_source() {
+  local dir="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
+  if [[ -f "$dir/$CREDENTIALS_FILE" ]]; then
+    printf '%s in %s' "$CREDENTIALS_FILE" "$dir"
+  elif [[ "$(uname -s)" == Darwin ]] && security find-generic-password -s "$KEYCHAIN_SERVICE" >/dev/null 2>&1; then
+    printf 'the macOS keychain item %s' "$KEYCHAIN_SERVICE"
+  elif [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then
+    printf 'ANTHROPIC_API_KEY is set'
+  elif [[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
+    printf 'CLAUDE_CODE_OAUTH_TOKEN is set'
+  elif [[ -f "$dir/settings.json" ]] && grep -q '"apiKeyHelper"' "$dir/settings.json" 2>/dev/null; then
+    printf 'apiKeyHelper in %s/settings.json' "$dir"
+  else
+    return 1
+  fi
+}
+
+doctor_signin() {
+  local found
+  if found="$(signin_source)"; then
+    doctor_ok "Claude Code sign in: $found"
+    return 0
+  fi
+  if command -v claude >/dev/null 2>&1; then
+    doctor_note "Claude Code sign in: could not verify, run \`claude -p hi\` to see whether it works"
+    return 0
+  fi
+  doctor_bad 'Claude Code sign in: none found; fix: run claude once and sign in, or set ANTHROPIC_API_KEY'
+}
+
+# The directory the server keeps its socket, token and log in, by the rule of the server.
+state_dir() {
+  local base="${XDG_STATE_HOME:-}"
+  if [[ "$base" != /* ]]; then
+    if [[ -z "${HOME:-}" ]]; then
+      return 1
+    fi
+    base="$HOME/.local/state"
+  fi
+  base="${base%/}/$STATE_APP_DIR"
+  if [[ "$SESSION" != "$DEFAULT_SESSION" ]]; then
+    base+="/$STATE_INSTANCES_DIR/$SESSION"
+  fi
+  printf '%s' "$base"
+}
+
+# A Unix socket path has to fit in sockaddr_un, 104 bytes on macOS and 108 on Linux, both with
+# the terminating NUL.
+socket_path_limit() {
+  if [[ "$(uname -s)" == Darwin ]]; then
+    echo 103
+  else
+    echo 107
+  fi
+}
+
+byte_length() {
+  local LC_ALL=C
+  printf '%s' "${#1}"
+}
+
+doctor_state_dir() {
+  local dir="$1" parent listing mode owner
+  if [[ -L "$dir" ]]; then
+    doctor_bad "state directory $dir is a symbolic link; fix: remove it, the server makes a directory"
+    return 0
+  fi
+  if [[ -e "$dir" && ! -d "$dir" ]]; then
+    doctor_bad "state directory $dir is not a directory; fix: remove it"
+    return 0
+  fi
+  if [[ ! -e "$dir" ]]; then
+    parent="${dir%/*}"
+    while [[ -n "$parent" && ! -d "$parent" ]]; do
+      parent="${parent%/*}"
+    done
+    if [[ -z "$parent" ]]; then
+      parent=/
+    fi
+    if [[ ! -w "$parent" || ! -x "$parent" ]]; then
+      doctor_bad "state directory $dir cannot be created, $parent is not writable; fix: make $parent writable or point XDG_STATE_HOME elsewhere"
+      return 0
+    fi
+    doctor_ok "state directory $dir does not exist yet, the server creates it with mode 0700"
+    return 0
+  fi
+  listing="$(ls -ldn -- "$dir")"
+  read -r mode _ owner _ <<<"$listing"
+  if [[ "$owner" != "$(id -u)" ]]; then
+    doctor_bad "state directory $dir belongs to uid $owner, not to you; fix: use another XDG_STATE_HOME or remove it"
+    return 0
+  fi
+  if [[ "${mode:4:6}" != '------' ]]; then
+    doctor_bad "state directory $dir has mode ${mode:0:10}, others can get in; fix: chmod 700 $dir"
+    return 0
+  fi
+  doctor_ok "state directory $dir (mode 0700, yours)"
+}
+
+doctor_socket() {
+  local path="$1/tunnel.sock" limit bytes
+  limit="$(socket_path_limit)"
+  bytes="$(byte_length "$path")"
+  if [[ "$bytes" -gt "$limit" ]]; then
+    doctor_bad "socket path $path is $bytes bytes, the limit is $limit; fix: shorten XDG_STATE_HOME or SESSION"
+    return 0
+  fi
+  doctor_ok "socket path is $bytes of $limit bytes"
+}
+
+doctor_state() {
+  local problem dir
+  if ! problem="$(check_session 2>&1)"; then
+    doctor_bad "SESSION: $problem; fix: change SESSION"
+    return 0
+  fi
+  SESSION_VALID=1
+  doctor_ok "SESSION $SESSION (tmux server $(tmux_label))"
+  if ! dir="$(state_dir)"; then
+    doctor_bad 'state directory: HOME is not set; fix: set HOME or XDG_STATE_HOME'
+    return 0
+  fi
+  doctor_state_dir "$dir"
+  doctor_socket "$dir"
+}
+
+doctor_tmux_server() {
+  if [[ -z "$SESSION_VALID" ]] || ! command -v tmux >/dev/null 2>&1; then
+    return 0
+  fi
+  read_tag
+  case "$TAG_STATE" in
+    none) doctor_ok "tmux server $(tmux_label) is not running" ;;
+    ours) doctor_ok "tmux server $(tmux_label) is running and is ours" ;;
+    untagged) doctor_bad "tmux server $(tmux_label) was not started by pitwall (no $TAG_OPTION tag), start and stop refuse to touch it; fix: use another SESSION, or stop it with tmux -L $(tmux_label) kill-server if it is yours" ;;
+    foreign) doctor_bad "tmux server $(tmux_label) was started for another pitwall ($(printable_tag)), start and stop refuse to touch it; fix: use another SESSION" ;;
+  esac
+}
+
+doctor_env_file() {
+  if [[ -n "$ENV_PROBLEM" ]]; then
+    doctor_bad "$ENV_PROBLEM; fix: correct that in $CHECKOUT/.env"
+    return 0
+  fi
+  if [[ -e "$ENV_FILE" ]]; then
+    doctor_ok '.env parses'
+    return 0
+  fi
+  doctor_ok '.env is not there, the defaults apply'
+}
+
+doctor_directory() {
+  if [[ ! -d "$2" ]]; then
+    doctor_bad "$1 $2 is not a directory; fix: create it or change $1 in .env"
+    return 0
+  fi
+  doctor_ok "$1 $2"
+}
+
+doctor_projects() {
+  local word path missing='' count=0
+  set -f
+  # shellcheck disable=SC2086
+  for word in $PROJECTS; do
+    count=$((count + 1))
+    if ! path="$(expand_home "$word" PROJECTS 2>&1)"; then
+      set +f
+      doctor_bad "$path"
+      return 0
+    fi
+    if [[ ! -d "$path" ]]; then
+      missing+=" $word"
+    fi
+  done
+  set +f
+  if [[ -n "$missing" ]]; then
+    doctor_bad "PROJECTS has no directory named$missing; fix: create them or change PROJECTS in .env"
+    return 0
+  fi
+  doctor_ok "PROJECTS $count directories"
+}
+
+doctor_directories() {
+  local root dir
+  if ! root="$(expand_home "$ROOT" ROOT 2>&1)"; then
+    doctor_bad "$root"
+    return 0
+  fi
+  if ! dir="$(expand_home "$DIR" DIR 2>&1)"; then
+    doctor_bad "$dir"
+    return 0
+  fi
+  if [[ -z "$root" ]]; then
+    root="${HOME:-}"
+  fi
+  if [[ -z "$dir" ]]; then
+    dir="$root"
+  fi
+  if [[ -z "$root" ]]; then
+    doctor_bad 'ROOT: HOME is not set; fix: set ROOT in .env'
+    return 0
+  fi
+  doctor_directory ROOT "$root"
+  if is_home "$root"; then
+    doctor_note 'ROOT is your home directory; narrow ROOT in .env'
+  fi
+  doctor_directory DIR "$dir"
+  doctor_projects
+}
+
+# Every check runs, whatever the ones before found. Nothing here calls the model or prints a
+# secret: the sign in is judged by what exists, never by what it holds.
+cmd_doctor() {
+  doctor_node
+  doctor_tmux
+  doctor_dependencies
+  doctor_sdk_binary
+  doctor_signin
+  doctor_state
+  doctor_tmux_server
+  doctor_env_file
+  doctor_directories
+  if [[ "$DOCTOR_FAILURES" -gt 0 ]]; then
+    echo "doctor: $DOCTOR_FAILURES failed"
+    return 1
+  fi
+  echo 'doctor: all checks passed'
+}
+
+# noclobber makes the creation fail rather than replace a .env written in the meantime.
+cmd_init() {
+  if [[ -e "$ENV_FILE" || -L "$ENV_FILE" ]]; then
+    echo ".env already exists, left as is: $ENV_FILE"
+    return 0
+  fi
+  if [[ ! -f "$ENV_EXAMPLE" ]]; then
+    die ".env.example is missing from $CHECKOUT"
+  fi
+  if ! (
+    umask 077
+    set -o noclobber
+    cat -- "$ENV_EXAMPLE" >"$ENV_FILE"
+  ); then
+    die "could not create $ENV_FILE"
+  fi
+  echo "created $ENV_FILE; the defaults apply until you uncomment a line, start with ROOT"
+}
+
+# Which setting an option names, so that a typo is an error and nothing is assigned by guess.
+option_setting() {
+  case "$1" in
+    --dir) echo DIR ;;
+    --root) echo ROOT ;;
+    --projects) echo PROJECTS ;;
+    --mode) echo MODE ;;
+    --name) echo NAME ;;
+    --session) echo SESSION ;;
+    --args) echo ARGS ;;
+    --env-deny) echo ENV_DENY ;;
+    --node) echo NODE ;;
+    --wait) echo WAIT ;;
+    --last) echo LAST ;;
+    --follow) echo FOLLOW ;;
+    *) die "unknown option $1, see \"help\"" ;;
+  esac
+}
+
+# Options become PW_ variables, exported so that the tmux server and its pane see them too.
+parse_options() {
+  local option value name
+  while [[ "$#" -gt 0 ]]; do
+    option="$1"
+    case "$option" in
+      --check)
+        CHECK=1
+        shift
+        continue
+        ;;
+      --*=*)
+        value="${option#*=}"
+        option="${option%%=*}"
+        shift
+        ;;
+      --*)
+        if [[ "$#" -lt 2 ]]; then
+          die "$option needs a value"
+        fi
+        value="$2"
+        shift 2
+        ;;
+      *)
+        die "unexpected argument $option; settings are options like --name, see \"help\""
+        ;;
+    esac
+    name="$(option_setting "$option")"
+    printf -v "PW_$name" '%s' "$value"
+    export "PW_$name"
+  done
+}
+
+main() {
+  local command="${1:-help}"
+  if [[ "$#" -gt 0 ]]; then
+    shift
+  fi
+  case "$command" in
+    help | -h | --help)
+      usage
+      ;;
+    init)
+      if [[ "$#" -gt 0 ]]; then
+        die 'init takes no argument'
+      fi
+      cmd_init
+      ;;
+    start | stop | restart | status | url | logs | attach | serve | doctor)
+      parse_options "$@"
+      if [[ -n "$CHECK" && "$command" != status ]]; then
+        die '--check only applies to status'
+      fi
+      if [[ "$command" == doctor ]]; then
+        load_config_lenient
+      else
+        load_config
+      fi
+      "cmd_$command"
+      ;;
+    *)
+      usage >&2
+      exit 1
+      ;;
+  esac
+}
+
+main "$@"

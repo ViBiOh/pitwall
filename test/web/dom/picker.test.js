@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { beforeEach, describe, it } from 'node:test';
+
+import { all, fakeEvent, focused, installDom, one, pause } from './dom.js';
+import { INFO, run } from './state.js';
+
+installDom();
+const { createPicker } = await import('../../../src/web/js/ui/picker.js');
+
+const NOTE = 'Project settings and hooks in this folder will load';
+
+/** @type {ReturnType<typeof createPicker>} */
+let picker;
+/** @type {string[]} */
+let started;
+/** @type {(string|null)[]} */
+let modes;
+/** @type {string|null} */
+let complaint;
+
+const state = () =>
+  run([
+    { type: 'info/loaded', info: INFO, preferredMode: null },
+    { type: 'route/changed', route: { view: 'draft' } },
+    { type: 'ui/picker', open: true },
+  ]);
+const input = () => one(picker.el, '#picker-path');
+const note = () => one(picker.el, '.picker-note');
+const rows = () => all(picker.el, '.picker-row');
+
+/** @param {string} text */
+function typePath(text) {
+  input().value = text;
+  input().dispatchEvent(fakeEvent('input'));
+}
+
+beforeEach(() => {
+  installDom();
+  started = [];
+  modes = [];
+  complaint = null;
+  picker = createPicker({
+    onCancel: () => {},
+    onStart: async (path) => {
+      started.push(path);
+      return complaint;
+    },
+    onMode: (mode) => modes.push(mode),
+  });
+  picker.update(state(), true);
+});
+
+describe('project picker', () => {
+  it('lists favorites first, then the default and recent projects', () => {
+    assert.deepEqual(
+      rows().map((row) => row.dataset.path),
+      ['/work/tunnel', '/work/app', '/work/other'],
+    );
+  });
+
+  it('opens on the first favorite so Enter starts right away', async () => {
+    assert.equal(rows()[0].getAttribute('aria-current'), 'true');
+    one(picker.el, 'form').dispatchEvent(fakeEvent('submit'));
+    await pause();
+    assert.deepEqual(started, ['/work/tunnel']);
+  });
+
+  it('starts a recent project with one click', async () => {
+    rows()[2].click();
+    await pause();
+    assert.deepEqual(started, ['/work/other']);
+  });
+
+  it('warns about a folder the user has not opened before', () => {
+    assert.equal(note().hidden, true);
+    typePath('/work/brand-new');
+    assert.equal(note().hidden, false);
+    assert.equal(note().textContent, NOTE);
+  });
+
+  it('does not warn about a favorite or a recent project, however it is typed', () => {
+    for (const path of ['/work/tunnel', '/work/other/', '  /work/app  ']) {
+      typePath(path);
+      assert.equal(note().hidden, true, path);
+    }
+  });
+
+  it('does not warn about an empty field or after picking a listed row', () => {
+    typePath('/work/brand-new');
+    typePath('');
+    assert.equal(note().hidden, true);
+    typePath('/work/brand-new');
+    rows()[1].focus();
+    assert.equal(note().hidden, true);
+  });
+
+  it('starts a typed path with the spaces trimmed', async () => {
+    typePath('  /work/brand-new ');
+    one(picker.el, 'form').dispatchEvent(fakeEvent('submit'));
+    await pause();
+    assert.deepEqual(started, ['/work/brand-new']);
+  });
+
+  it('shows the server complaint and keeps the dialog for another try', async () => {
+    complaint = 'That directory is outside the root';
+    typePath('/etc');
+    one(picker.el, 'form').dispatchEvent(fakeEvent('submit'));
+    await pause();
+    const error = one(picker.el, '.picker-error');
+    assert.equal(error.hidden, false);
+    assert.equal(error.textContent, complaint);
+    typePath('/work/app');
+    assert.equal(error.hidden, true);
+  });
+
+  it('asks for a directory instead of starting with nothing', async () => {
+    typePath('');
+    one(picker.el, 'form').dispatchEvent(fakeEvent('submit'));
+    await pause();
+    assert.deepEqual(started, []);
+    assert.equal(one(picker.el, '.picker-error').textContent, 'Enter a directory');
+  });
+
+  it('reports the mode picked for the next session', () => {
+    const select = one(picker.el, 'select');
+    select.value = 'plan';
+    select.dispatchEvent(fakeEvent('change'));
+    assert.deepEqual(modes, ['plan']);
+  });
+
+  it('moves between rows with the arrow keys', () => {
+    const form = one(picker.el, 'form');
+    form.dispatchEvent(fakeEvent('keydown', { key: 'ArrowDown', target: rows()[0] }));
+    assert.equal(rows()[1].dataset.path, focused().dataset.path);
+    form.dispatchEvent(fakeEvent('keydown', { key: 'ArrowUp', target: rows()[1] }));
+    assert.equal(rows()[0].dataset.path, focused().dataset.path);
+  });
+});

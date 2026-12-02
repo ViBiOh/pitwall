@@ -1,0 +1,288 @@
+import { realpathSync, statSync } from 'node:fs';
+import { hostname } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import {
+  APP_DIR_NAME,
+  DEFAULT_URL_PORT,
+  ENV_NAME_RE,
+  INSTANCE_NAME_RE,
+  INSTANCES_DIR_NAME,
+  MAX_ENV_DENY,
+  MAX_PORT,
+  NAME_MAX_CHARS,
+  PERMISSION_MODES,
+  PORT_RE,
+  UNPRINTABLE_RE,
+} from './constants.js';
+import { resolveConfigDir } from './favorites.js';
+import { homeDir } from './home.js';
+import { isInside } from './project-root.js';
+
+export const USAGE = `Usage: pitwall [options]
+       pitwall url                print the login URL and exit
+       pitwall logfile            print the server log path and exit
+       pitwall status             print the socket, log file and pid of the server and exit
+  --root <dir>             sessions may only run inside it (default: $HOME)
+  --cwd <dir>              directory offered for new sessions (default: current directory if inside the root)
+  --project <dir>          favorite directory, repeatable (also read from ~/.config/pitwall/projects)
+  --name <label>           server name shown in the UI (default: hostname)
+  --instance <name>        keep the socket, token and log of a second server apart (default: the main instance)
+  --socket <path>          Unix socket (default: tunnel.sock in the state directory)
+  --port <n>               listen on 127.0.0.1:<n> instead of a socket
+  --url-port <n>           laptop port shown in the URL (default: 33044, or --port)
+  --permission-mode <m>    default for new sessions (default: permissions.defaultMode from the Claude Code settings, else auto)
+  --allow-bypass           make bypassPermissions available
+  --rotate-token           generate a new access token
+  --env-deny <names>       comma separated variables that Claude Code never gets (repeatable)
+  --no-host-browser        never open MCP sign in pages with the host's browser opener ($BROWSER, xdg-open, open)
+  --claude-path <path>     Claude Code executable (default: SDK bundled binary)
+  --debug                  log Claude Code stderr
+  -h, --help   -v, --version
+`;
+
+/**
+ * @typedef {object} Config
+ * @property {string} root                real path; every session directory is inside it
+ * @property {string} cwd                 real path inside the root, offered for new sessions
+ * @property {string[]} projects          raw --project values
+ * @property {string} home                HOME
+ * @property {string} host                os.hostname(), printable and bounded
+ * @property {string} name                --name, else the host
+ * @property {string | null} instance     --instance
+ * @property {string} stateRoot           holds the state directories of every instance
+ * @property {string} stateDir            socket, token and log of this instance
+ * @property {string} configDir           the favorites file lives here
+ * @property {string | null} socketPath
+ * @property {number | null} port
+ * @property {number} urlPort
+ * @property {import('../protocol.js').PermissionMode | null} permissionMode   explicit --permission-mode only
+ * @property {import('../protocol.js').PermissionMode[]} permissionModes
+ * @property {boolean} allowBypass
+ * @property {boolean} rotateToken
+ * @property {boolean} hostBrowser       MCP sign in pages open with the host's browser opener
+ * @property {string[]} envDeny           variables left out of the environment of Claude Code, besides the ones that are always stripped
+ * @property {string | null} claudePath
+ * @property {boolean} debug
+ */
+/**
+ * @typedef {Omit<Config, 'permissionMode' | 'projects'> & {permissionMode: import('../protocol.js').PermissionMode, favorites: import('./favorites.js').Favorite[]}} AppConfig
+ */
+/** @typedef {{command: 'run' | 'url' | 'logfile' | 'status', config: Config} | {command: 'help'} | {command: 'version'} | {command: 'error', message: string, usage: boolean}} Parsed */
+
+const CLI_COMMANDS = ['url', 'logfile', 'status'];
+
+const OPTIONS = /** @type {const} */ ({
+  root: { type: 'string' },
+  cwd: { type: 'string' },
+  project: { type: 'string', multiple: true },
+  name: { type: 'string' },
+  instance: { type: 'string' },
+  socket: { type: 'string' },
+  port: { type: 'string' },
+  'url-port': { type: 'string' },
+  'permission-mode': { type: 'string' },
+  'allow-bypass': { type: 'boolean' },
+  'rotate-token': { type: 'boolean' },
+  'no-host-browser': { type: 'boolean' },
+  'env-deny': { type: 'string', multiple: true },
+  'claude-path': { type: 'string' },
+  debug: { type: 'boolean' },
+  help: { type: 'boolean', short: 'h' },
+  version: { type: 'boolean', short: 'v' },
+});
+
+/**
+ * @param {Record<string, string | undefined>} env
+ * @returns {string}
+ */
+function resolveStateRoot(env) {
+  const xdg = env.XDG_STATE_HOME;
+  const base = xdg && isAbsolute(xdg) ? xdg : join(homeDir(env), '.local', 'state');
+  return join(base, APP_DIR_NAME);
+}
+
+/** @param {string | undefined} raw */
+function parseInstance(raw) {
+  if (raw !== undefined && !INSTANCE_NAME_RE.test(raw)) {
+    throw new Error('--instance must be 1 to 32 letters, digits, dashes or underscores');
+  }
+  return raw ?? null;
+}
+
+/**
+ * @param {string | undefined} raw
+ * @param {string} name
+ * @returns {number | null}
+ */
+function parsePort(raw, name) {
+  if (raw === undefined) {
+    return null;
+  }
+  const port = Number(raw);
+  if (!PORT_RE.test(raw) || port < 1 || port > MAX_PORT) {
+    throw new Error(`${name} must be an integer from 1 to ${MAX_PORT}`);
+  }
+  return port;
+}
+
+/** A problem with the machine or the settings, which the usage text would not help with. */
+class ConfigError extends Error {}
+
+/**
+ * @param {string} dir
+ * @param {string} flag
+ * @returns {string}
+ */
+function realDirectory(dir, flag) {
+  let real;
+  try {
+    real = realpathSync(dir);
+  } catch {
+    throw new ConfigError(`${flag} ${dir} is not a directory`);
+  }
+  if (!statSync(real).isDirectory()) {
+    throw new ConfigError(`${flag} ${dir} is not a directory`);
+  }
+  return real;
+}
+
+/**
+ * @param {string | undefined} given
+ * @param {string} root
+ * @returns {string}
+ */
+function resolveCwd(given, root) {
+  if (given === undefined) {
+    const current = realDirectory(process.cwd(), '--cwd');
+    return isInside(root, current) ? current : root;
+  }
+  const real = realDirectory(given, '--cwd');
+  if (!isInside(root, real)) {
+    throw new ConfigError(`--cwd ${given} is outside --root ${root}`);
+  }
+  return real;
+}
+
+/** @param {string[] | undefined} raw */
+function parseEnvDeny(raw) {
+  const names = [
+    ...new Set(
+      (raw ?? [])
+        .flatMap((value) => value.split(','))
+        .map((name) => name.trim())
+        .filter((name) => name !== ''),
+    ),
+  ];
+  const bad = names.find((name) => !ENV_NAME_RE.test(name));
+  if (bad !== undefined) {
+    throw new Error(`--env-deny takes variable names, not "${bad.slice(0, NAME_MAX_CHARS)}"`);
+  }
+  if (names.length > MAX_ENV_DENY) {
+    throw new Error(`--env-deny takes at most ${MAX_ENV_DENY} names`);
+  }
+  return names;
+}
+
+/** @param {string | undefined} raw */
+function parseName(raw) {
+  if (raw === undefined) {
+    return null;
+  }
+  const name = raw.trim();
+  if (name === '' || [...name].length > NAME_MAX_CHARS || UNPRINTABLE_RE.test(name)) {
+    throw new Error(`--name must be 1 to ${NAME_MAX_CHARS} printable characters`);
+  }
+  return name;
+}
+
+/** @param {string} text */
+const printable = (text) =>
+  [...text]
+    .filter((char) => !UNPRINTABLE_RE.test(char))
+    .slice(0, NAME_MAX_CHARS)
+    .join('');
+
+/**
+ * @param {string[]} argv
+ * @param {Record<string, string | undefined>} env
+ * @returns {Parsed}
+ */
+export function parseCli(argv, env) {
+  try {
+    const { values, positionals } = parseArgs({
+      args: argv,
+      options: OPTIONS,
+      allowPositionals: true,
+      strict: true,
+    });
+    if (values.help) {
+      return { command: 'help' };
+    }
+    if (values.version) {
+      return { command: 'version' };
+    }
+    const [given, ...extra] = positionals;
+    if (extra.length > 0 || (given !== undefined && !CLI_COMMANDS.includes(given))) {
+      throw new Error(`Unknown command: ${positionals.join(' ')}`);
+    }
+    return {
+      command: /** @type {'run' | 'url' | 'logfile' | 'status'} */ (given ?? 'run'),
+      config: buildConfig(values, env),
+    };
+  } catch (err) {
+    return {
+      command: 'error',
+      message: err instanceof Error ? err.message : String(err),
+      usage: !(err instanceof ConfigError),
+    };
+  }
+}
+
+/**
+ * @param {Record<string, any>} values
+ * @param {Record<string, string | undefined>} env
+ * @returns {Config}
+ */
+function buildConfig(values, env) {
+  const stateRoot = resolveStateRoot(env);
+  const instance = parseInstance(values.instance);
+  const stateDir = instance === null ? stateRoot : join(stateRoot, INSTANCES_DIR_NAME, instance);
+  const port = parsePort(values.port, '--port');
+  if (port !== null && values.socket !== undefined) {
+    throw new Error('--socket and --port cannot be combined');
+  }
+  const allowBypass = !!values['allow-bypass'];
+  const permissionMode = values['permission-mode'] ?? null;
+  if (permissionMode !== null && !PERMISSION_MODES.includes(permissionMode)) {
+    throw new Error(`--permission-mode must be one of ${PERMISSION_MODES.join(', ')}`);
+  }
+  if (permissionMode === 'bypassPermissions' && !allowBypass) {
+    throw new Error('--permission-mode bypassPermissions requires --allow-bypass');
+  }
+  const root = realDirectory(values.root ?? homeDir(env), '--root');
+  const host = printable(hostname());
+  return {
+    root,
+    cwd: resolveCwd(values.cwd, root),
+    projects: values.project ?? [],
+    home: homeDir(env),
+    host,
+    name: parseName(values.name) ?? host,
+    instance,
+    stateRoot,
+    stateDir,
+    configDir: resolveConfigDir(env),
+    socketPath: port === null ? resolve(values.socket ?? join(stateDir, 'tunnel.sock')) : null,
+    port,
+    urlPort: parsePort(values['url-port'], '--url-port') ?? port ?? DEFAULT_URL_PORT,
+    permissionMode,
+    permissionModes: PERMISSION_MODES.filter((mode) => allowBypass || mode !== 'bypassPermissions'),
+    allowBypass,
+    rotateToken: !!values['rotate-token'],
+    hostBrowser: !values['no-host-browser'],
+    envDeny: parseEnvDeny(values['env-deny']),
+    claudePath: values['claude-path'] ?? null,
+    debug: !!values.debug,
+  };
+}

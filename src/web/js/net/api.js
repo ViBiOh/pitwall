@@ -1,0 +1,264 @@
+import { HTTP_NO_CONTENT, HTTP_UNAUTHORIZED, REQUEST_TIMEOUT_MS } from '../constants.js';
+
+/** @typedef {import('../../../protocol.js').ServerInfo} ServerInfo */
+/** @typedef {import('../../../protocol.js').SessionSummary} SessionSummary */
+/** @typedef {import('../../../protocol.js').PastSession} PastSession */
+/** @typedef {import('../../../protocol.js').HistoryPage} HistoryPage */
+/** @typedef {import('../../../protocol.js').SessionEvent} SessionEvent */
+/** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
+/** @typedef {import('../../../protocol.js').CreateSessionBody} CreateSessionBody */
+/** @typedef {import('../../../protocol.js').DecisionBody} DecisionBody */
+/** @typedef {import('../../../protocol.js').SetModelBody} SetModelBody */
+/** @typedef {import('../../../protocol.js').ImageAttachment} ImageAttachment */
+/** @typedef {import('../../../protocol.js').SendMessageBody} SendMessageBody */
+/** @typedef {import('../../../protocol.js').ArchivedFilter} ArchivedFilter */
+/** @typedef {import('../../../protocol.js').CleanupBody} CleanupBody */
+/** @typedef {import('../../../protocol.js').CleanupResult} CleanupResult */
+/** @typedef {import('../../../protocol.js').McpServersResult} McpServersResult */
+/** @typedef {import('../lib/mcp.js').McpAuthStart} McpAuthStart */
+
+export class ApiError extends Error {
+  /**
+   * @param {number} status 0 for network failures
+   * @param {string} code
+   * @param {string} message
+   */
+  constructor(status, code, message) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/**
+ * @param {unknown} err
+ * @returns {string} text safe to show: the server's own message, or a generic one
+ */
+export function explain(err) {
+  return err instanceof ApiError ? err.message : 'Something went wrong';
+}
+
+/**
+ * @param {object} deps
+ * @param {typeof fetch} deps.fetch
+ * @param {() => string|null} deps.getToken
+ * @param {() => void} [deps.onUnauthorized] called when the server refuses the token
+ * @param {number} [deps.timeoutMs]
+ */
+export function createApi({
+  fetch: doFetch,
+  getToken,
+  onUnauthorized = () => {},
+  timeoutMs = REQUEST_TIMEOUT_MS,
+}) {
+  /**
+   * @param {string} method
+   * @param {string} path
+   * @param {unknown} [body]
+   * @param {boolean} [authenticated] false for the login call, which has no token yet
+   * @returns {Promise<any>}
+   */
+  async function request(method, path, body, authenticated = true) {
+    /** @type {Record<string, string>} */
+    const headers = authenticated ? { Authorization: `Bearer ${getToken() ?? ''}` } : {};
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    try {
+      return await exchange(method, path, headers, body, controller.signal, authenticated);
+    } catch (err) {
+      if (timedOut) {
+        throw new ApiError(0, 'timeout', 'The server took too long to answer');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * @param {string} method
+   * @param {string} path
+   * @param {Record<string, string>} headers
+   * @param {unknown} body
+   * @param {AbortSignal} signal
+   * @param {boolean} authenticated
+   * @returns {Promise<any>}
+   */
+  async function exchange(method, path, headers, body, signal, authenticated) {
+    let response;
+    try {
+      response = await doFetch(path, {
+        method,
+        headers,
+        signal,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch {
+      throw new ApiError(0, 'network', 'Cannot reach the server');
+    }
+    if (response.status === HTTP_NO_CONTENT) {
+      return null;
+    }
+    /** @type {any} */
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      if (signal.aborted) {
+        throw new ApiError(0, 'network', 'Cannot reach the server');
+      }
+      payload = null;
+    }
+    if (response.status === HTTP_UNAUTHORIZED && authenticated) {
+      onUnauthorized();
+    }
+    if (!response.ok) {
+      const detail = payload?.error;
+      throw new ApiError(
+        response.status,
+        typeof detail?.code === 'string' ? detail.code : 'http_error',
+        typeof detail?.message === 'string'
+          ? detail.message
+          : `Request failed (${response.status})`,
+      );
+    }
+    return payload;
+  }
+
+  /** @param {string} sessionId */
+  const session = (sessionId) => `/api/sessions/${encodeURIComponent(sessionId)}`;
+
+  return {
+    /** @returns {Promise<ServerInfo>} */
+    info: () => request('GET', '/api/info'),
+    /**
+     * @param {string} code from a one time login link
+     * @returns {Promise<{token: string}>}
+     */
+    login: (code) => request('POST', '/api/login', { code }, false),
+    /**
+     * @param {CreateSessionBody} body
+     * @returns {Promise<{session: SessionSummary}>}
+     */
+    createSession: (body) => request('POST', '/api/sessions', body),
+    /**
+     * @param {string} sessionId
+     * @param {string} text
+     * @param {ImageAttachment[]} [images]
+     * @returns {Promise<{uuid: string}>}
+     */
+    send(sessionId, text, images = []) {
+      /** @type {SendMessageBody} */
+      const body = images.length > 0 ? { text, images } : { text };
+      return request('POST', `${session(sessionId)}/messages`, body);
+    },
+    /** @param {string} sessionId */
+    interrupt: (sessionId) => request('POST', `${session(sessionId)}/interrupt`, {}),
+    /**
+     * @param {string} sessionId
+     * @param {PermissionMode} permissionMode
+     * @returns {Promise<{permissionMode: PermissionMode}>}
+     */
+    setMode: (sessionId, permissionMode) =>
+      request('POST', `${session(sessionId)}/mode`, { permissionMode }),
+    /**
+     * @param {string} sessionId
+     * @param {string} model a ModelOption value
+     * @returns {Promise<SetModelBody>}
+     */
+    setModel: (sessionId, model) => request('POST', `${session(sessionId)}/model`, { model }),
+    /**
+     * @param {string} sessionId
+     * @param {string} requestId
+     * @param {DecisionBody} body
+     */
+    decide: (sessionId, requestId, body) =>
+      request('POST', `${session(sessionId)}/permissions/${encodeURIComponent(requestId)}`, body),
+    /** @param {string} sessionId */
+    close: (sessionId) => request('DELETE', session(sessionId)),
+    /**
+     * @param {number} offset
+     * @param {number} limit
+     * @param {string|null} [cwd] only the sessions of this directory
+     * @param {ArchivedFilter} [archived] the server leaves archived sessions out unless asked
+     * @returns {Promise<HistoryPage>}
+     */
+    history(offset, limit, cwd = null, archived = 'exclude') {
+      const filter = cwd === null ? '' : `&cwd=${encodeURIComponent(cwd)}`;
+      const scope = archived === 'exclude' ? '' : `&archived=${archived}`;
+      return request('GET', `/api/history?offset=${offset}&limit=${limit}${filter}${scope}`);
+    },
+    /**
+     * @param {string} sessionId
+     * @returns {Promise<{session: PastSession, events: SessionEvent[], trimmed: boolean}>}
+     */
+    historyOf: (sessionId) => request('GET', `/api/history/${encodeURIComponent(sessionId)}`),
+    /**
+     * @param {string} sessionId
+     * @param {boolean} archived false restores the session
+     * @param {boolean} [force] archive a session that was active in the last two minutes
+     * @returns {Promise<{}>}
+     */
+    archiveSession: (sessionId, archived, force = false) =>
+      request('POST', `/api/history/${encodeURIComponent(sessionId)}/archive`, {
+        archived,
+        ...(force ? { force: true } : {}),
+      }),
+    /**
+     * @param {string} sessionId a past session; the transcript is removed for good
+     * @param {boolean} [force] delete a session that was active in the last two minutes
+     */
+    deleteSession: (sessionId, force = false) =>
+      request(
+        'DELETE',
+        `/api/history/${encodeURIComponent(sessionId)}${force ? '?force=true' : ''}`,
+      ),
+    /**
+     * @param {CleanupBody} body
+     * @returns {Promise<CleanupResult>}
+     */
+    cleanup: (body) => request('POST', '/api/history/cleanup', body),
+    /**
+     * @param {string} sessionId
+     * @param {string} name
+     * @returns {Promise<McpServersResult>} the refreshed list of servers
+     */
+    reconnectMcp: (sessionId, name) =>
+      request('POST', `${session(sessionId)}/mcp/${encodeURIComponent(name)}/reconnect`, {}),
+    /**
+     * @param {string} sessionId
+     * @param {string} name
+     * @param {boolean} enabled
+     * @returns {Promise<McpServersResult>} the refreshed list of servers
+     */
+    setMcpEnabled: (sessionId, name, enabled) =>
+      request('POST', `${session(sessionId)}/mcp/${encodeURIComponent(name)}/enabled`, {
+        enabled,
+      }),
+    /**
+     * @param {string} sessionId
+     * @param {string} name
+     * @returns {Promise<McpAuthStart>}
+     */
+    startMcpAuth: (sessionId, name) =>
+      request('POST', `${session(sessionId)}/mcp/${encodeURIComponent(name)}/auth`, {}),
+    /**
+     * @param {string} sessionId
+     * @param {string} name
+     * @param {string} url the address the browser ended on after signing in
+     * @returns {Promise<McpServersResult>}
+     */
+    completeMcpAuth: (sessionId, name, url) =>
+      request('POST', `${session(sessionId)}/mcp/${encodeURIComponent(name)}/auth/callback`, {
+        url,
+      }),
+  };
+}

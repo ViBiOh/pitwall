@@ -1,0 +1,355 @@
+import { TICK_MS } from '../constants.js';
+import { cleanupCap, sidebarOrder } from '../lib/selectors.js';
+import { make, setChildren } from './dom.js';
+import { createComposer } from './composer.js';
+import { createHeader } from './header.js';
+import { createActivityPanel } from './activity-panel.js';
+import { createConnectionBanner } from './connection-banner.js';
+import { createCleanupDialog } from './cleanup-dialog.js';
+import { createDeleteDialog } from './delete-dialog.js';
+import { createLogin } from './login.js';
+import { createPicker } from './picker.js';
+import { createPlanStrip } from './plan-strip.js';
+import { createPinned } from './permission-card.js';
+import { createHelp } from './shortcuts.js';
+import { createSidebar } from './sidebar.js';
+import { setCopyFailureHandler } from './copy-button.js';
+import { createToast } from './toast.js';
+import { createTranscriptView } from './transcript-view.js';
+
+/** @typedef {import('../lib/store.js').AppState} AppState */
+/** @typedef {import('../lib/keymap.js').Command} Command */
+/** @typedef {import('../lib/keymap.js').KeyContext} KeyContext */
+/** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
+/** @typedef {import('../../../protocol.js').DecisionBody} DecisionBody */
+/** @typedef {import('../../../protocol.js').ImageAttachment} ImageAttachment */
+/** @typedef {import('../../../protocol.js').PastSession} PastSession */
+/** @typedef {import('../../../protocol.js').CleanupBody} CleanupBody */
+/** @typedef {import('../lib/mcp.js').McpAuthStart} McpAuthStart */
+/** @typedef {{ok: true, result: any}|{ok: false, code: string, message: string}} McpOutcome */
+/** @typedef {{recent: boolean, message: string}} DeleteFailure recent: the session was active in the last two minutes, so only a forced delete goes through */
+/**
+ * @typedef {object} Actions
+ * @property {() => void} newSession    a draft in the directory of the open or last used project
+ * @property {(path: string) => Promise<string|null>} startIn  a draft in a directory the server accepts, else its complaint
+ * @property {(cwd: string|null) => void} setFilter
+ * @property {(show: boolean) => void} setShowArchived
+ * @property {(item: PastSession, archived: boolean, force?: boolean) => void} archiveSession  archiving offers an undo
+ * @property {(sessionId: string) => void} forceArchive  archives a session that was active in the last two minutes
+ * @property {(sessionId: string) => void} undoArchive
+ * @property {(item: PastSession) => void} askDelete  opens the confirmation, nothing is deleted yet
+ * @property {(sessionId: string, force: boolean) => Promise<DeleteFailure|null>} deleteSession  the server's complaint, else null once deleted
+ * @property {(cwd: string|null) => void} openCleanup  the project it starts with, null for every project
+ * @property {() => void} closeDialog
+ * @property {(body: CleanupBody) => Promise<{count: number}|{error: string}>} previewCleanup  a dry run
+ * @property {(body: CleanupBody) => Promise<string|null>} runCleanup  the server's complaint, else null once done
+ * @property {(sessionId: string) => void} openSession
+ * @property {() => void} loadMore
+ * @property {(sessionId: string) => void} retryHistory
+ * @property {() => void} retryStream    reconnect after the server refused another stream
+ * @property {(text: string, images: ImageAttachment[]) => Promise<boolean>} send
+ * @property {(message: string) => void} notify
+ * @property {() => void} interrupt
+ * @property {(sessionId: string, mode: PermissionMode) => Promise<PermissionMode|null>} setMode  the mode now in effect, null when the change failed
+ * @property {(mode: PermissionMode) => void} setDraftMode
+ * @property {(sessionId: string, model: string) => Promise<string|null>} setModel  the model now in effect, null when the change failed
+ * @property {(sessionId: string, requestId: string, body: DecisionBody) => Promise<boolean>} decide
+ * @property {(sessionId: string) => void} resume
+ * @property {(sessionId: string) => void} closeSession
+ * @property {() => void} toggleNotify
+ * @property {(open: boolean) => void} setDrawer
+ * @property {(open: boolean) => void} setHelp
+ * @property {(open: boolean) => void} setPicker
+ * @property {(open: boolean) => void} setTasks
+ * @property {(open: boolean) => void} setMcp
+ * @property {(open: boolean) => void} setActivity
+ * @property {(key: string, text: string) => void} changeDraft
+ * @property {(value: string) => Promise<void>} login
+ * @property {() => void} signOut
+ * @property {() => void} reload
+ * @property {(sessionId: string, name: string) => Promise<McpOutcome>} reconnectMcp
+ * @property {(sessionId: string, name: string, enabled: boolean) => Promise<McpOutcome>} setMcpEnabled
+ * @property {(sessionId: string, name: string) => Promise<McpOutcome>} startMcpAuth
+ * @property {(sessionId: string, name: string, address: string) => Promise<McpOutcome>} finishMcpAuth
+ */
+
+/**
+ * @param {object} deps
+ * @param {{getState: () => AppState, subscribe: (listener: () => void) => () => void}} deps.store
+ * @param {Actions} deps.actions
+ * @param {HTMLElement} deps.root
+ */
+export function createApp({ store, actions, root }) {
+  const openPicker = () => actions.setPicker(true);
+  const sidebar = createSidebar({
+    onNew: openPicker,
+    onOpen: actions.openSession,
+    onMore: actions.loadMore,
+    onFilter: actions.setFilter,
+    onShowArchived: actions.setShowArchived,
+    onArchive: actions.archiveSession,
+    onDelete: actions.askDelete,
+    onCleanup: actions.openCleanup,
+    onSignOut: actions.signOut,
+  });
+  const header = createHeader({
+    onMenu: () => actions.setDrawer(true),
+    onMode: actions.setMode,
+    onDraftMode: actions.setDraftMode,
+    onModel: actions.setModel,
+    onResume: actions.resume,
+    onClose: actions.closeSession,
+    onBell: actions.toggleNotify,
+    onTasks: actions.setTasks,
+    onMcp: actions.setMcp,
+    onActivity: actions.setActivity,
+    mcp: actions,
+  });
+  const transcript = createTranscriptView({ actions: { ...actions, newSession: openPicker } });
+  const pinned = createPinned({ decide: actions.decide });
+  const composer = createComposer({
+    onDraft: actions.changeDraft,
+    onSend: actions.send,
+    onInterrupt: actions.interrupt,
+    onNotice: actions.notify,
+  });
+  const banner = createConnectionBanner({ onRetry: actions.retryStream, onReload: actions.reload });
+  const plan = createPlanStrip();
+  const activity = createActivityPanel({ onClose: () => actions.setActivity(false) });
+  const help = createHelp({ onClose: () => actions.setHelp(false) });
+  const picker = createPicker({
+    onCancel: () => actions.setPicker(false),
+    onStart: async (path) => {
+      const complaint = await actions.startIn(path);
+      if (complaint === null) {
+        composer.focusWhenReady();
+      }
+      return complaint;
+    },
+    onMode: actions.setDraftMode,
+  });
+  const deleteDialog = createDeleteDialog({
+    onCancel: actions.closeDialog,
+    onConfirm: actions.deleteSession,
+    fallbackFocus: () => sidebar.focusFallback(),
+  });
+  const cleanupDialog = createCleanupDialog({
+    onCancel: actions.closeDialog,
+    onPreview: actions.previewCleanup,
+    onRun: actions.runCleanup,
+  });
+  const login = createLogin({ onSubmit: actions.login });
+  const toast = createToast({ onUndo: actions.undoArchive, onForce: actions.forceArchive });
+  setCopyFailureHandler(() => actions.notify('Could not copy to the clipboard'));
+  const announcer = make('div', { class: 'sr-only', 'aria-live': 'polite' });
+  const scrim = make('div', { class: 'scrim', on: { click: () => actions.setDrawer(false) } });
+  const main = make(
+    'main',
+    { class: 'main' },
+    header.el,
+    banner.el,
+    transcript.el,
+    pinned.el,
+    plan.el,
+    composer.el,
+  );
+  const layout = make(
+    'div',
+    { class: 'app' },
+    sidebar.el,
+    scrim,
+    main,
+    activity.el,
+    help.el,
+    picker.el,
+    deleteDialog.el,
+    cleanupDialog.el,
+    toast.el,
+  );
+  const boot = make('div', { class: 'boot' }, 'Loading…');
+
+  /** @type {Node|null} */
+  let shown = null;
+  let queued = false;
+
+  /** @param {Node} node */
+  function show(node) {
+    if (shown !== node) {
+      shown = node;
+      root.replaceChildren(node, announcer);
+    }
+  }
+
+  /** @param {AppState} state */
+  function render(state) {
+    if (state.boot === 'loading') {
+      show(boot);
+      return;
+    }
+    if (state.boot === 'login') {
+      show(login.el);
+      login.update(state.loginError, state.lastName);
+      return;
+    }
+    show(layout);
+    layout.dataset.drawer = state.ui.drawerOpen ? 'open' : 'closed';
+    sidebar.update(state, Date.now());
+    header.update(state);
+    banner.update(state);
+    transcript.update(state);
+    pinned.update(state);
+    plan.update(state);
+    layout.dataset.activity = activity.update(state) ? 'open' : 'closed';
+    picker.update(state, state.ui.pickerOpen);
+    composer.update(state);
+    help.update(state.ui.helpOpen);
+    deleteDialog.update(state.ui.dialog);
+    cleanupDialog.update(state.ui.dialog, cleanupCap(state));
+    toast.update(state.ui);
+    const modal = state.ui.dialog !== null || state.ui.pickerOpen || state.ui.helpOpen;
+    for (const behind of [sidebar.el, main, activity.el]) {
+      behind.inert = modal;
+    }
+  }
+
+  function schedule() {
+    if (queued) {
+      return;
+    }
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      render(store.getState());
+    });
+  }
+
+  store.subscribe(schedule);
+
+  /**
+   * @param {number} direction
+   */
+  function moveSelection(direction) {
+    const state = store.getState();
+    const ids = sidebarOrder(state);
+    if (ids.length === 0) {
+      return;
+    }
+    const { route } = state;
+    const current = route.view === 'session' ? ids.indexOf(route.id) : -1;
+    const next =
+      current === -1 && direction < 0
+        ? ids.length - 1
+        : (current + direction + ids.length) % ids.length;
+    actions.openSession(ids[next]);
+  }
+
+  return {
+    start() {
+      render(store.getState());
+      setInterval(schedule, TICK_MS);
+    },
+    /** @param {string} text */
+    announce(text) {
+      setChildren(announcer, text);
+    },
+    focusLogin: () => login.focus(),
+    /** @param {string[]} sessionIds sessions whose drafts are gone */
+    forgetDrafts: (sessionIds) => composer.forget(sessionIds),
+    /**
+     * @param {KeyboardEvent} event
+     * @returns {KeyContext}
+     */
+    keyContext(event) {
+      const state = store.getState();
+      const target = event.target;
+      const inEditable =
+        target instanceof HTMLElement &&
+        (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+      const { route } = state;
+      const summary =
+        route.view === 'session'
+          ? state.sessions.find((session) => session.id === route.id)
+          : undefined;
+      const inComposer = composer.isFocused();
+      return {
+        inComposer,
+        composerEmpty: inComposer && composer.isEmpty(),
+        inEditable,
+        overlayOpen:
+          state.ui.helpOpen ||
+          state.ui.drawerOpen ||
+          state.ui.pickerOpen ||
+          state.ui.dialog !== null ||
+          state.ui.tasksOpen ||
+          state.ui.mcpOpen ||
+          activity.hasFocus(),
+        justComposed: composer.justComposed(),
+        busy: summary?.status === 'running' || summary?.status === 'awaiting',
+        interruptible:
+          inComposer ||
+          target === document.body ||
+          (target instanceof Node && transcript.el.contains(target)),
+        pending: event.altKey ? pinned.target() : null,
+      };
+    },
+    /** @param {Command} command */
+    handle(command) {
+      const state = store.getState();
+      switch (command) {
+        case 'send':
+          composer.submit();
+          break;
+        case 'close':
+          if (state.ui.dialog !== null) {
+            actions.closeDialog();
+          } else if (activity.hasFocus()) {
+            actions.setActivity(false);
+          } else if (state.ui.pickerOpen) {
+            actions.setPicker(false);
+          } else if (state.ui.helpOpen) {
+            actions.setHelp(false);
+          } else if (state.ui.tasksOpen) {
+            actions.setTasks(false);
+          } else if (state.ui.mcpOpen) {
+            actions.setMcp(false);
+          } else {
+            actions.setDrawer(false);
+          }
+          break;
+        case 'interrupt':
+          actions.interrupt();
+          break;
+        case 'allow':
+        case 'allowSession':
+        case 'deny':
+          pinned.trigger(command);
+          break;
+        case 'newSession':
+          actions.setPicker(false);
+          actions.newSession();
+          composer.focusWhenReady();
+          break;
+        case 'pickProject':
+          actions.setPicker(true);
+          break;
+        case 'activity':
+          actions.setActivity(!state.ui.activityOpen);
+          break;
+        case 'previousSession':
+          moveSelection(-1);
+          break;
+        case 'nextSession':
+          moveSelection(1);
+          break;
+        case 'focusComposer':
+          composer.focus();
+          break;
+        case 'help':
+          actions.setHelp(true);
+          break;
+        case 'newline':
+          break;
+      }
+    },
+  };
+}

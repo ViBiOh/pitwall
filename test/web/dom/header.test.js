@@ -1,0 +1,396 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+
+import { summary, task } from '../helpers/events.js';
+import { fakeEvent, installDom, one } from './dom.js';
+import { INFO, draftState, run, sessionState } from './state.js';
+
+/** @typedef {import('../../../src/web/js/lib/store.js').AppState} AppState */
+
+installDom();
+const { createHeader } = await import('../../../src/web/js/ui/header.js');
+
+/** @type {string[]} */
+let calls;
+/** @type {ReturnType<typeof createHeader>} */
+let header;
+
+const select = () => one(header.el, 'select[aria-label="Permission mode"]');
+const modelSelect = () => one(header.el, '.model-select');
+const meter = () => one(header.el, '.context-meter');
+
+/**
+ * @param {AppState} state
+ * @param {string} mode
+ */
+function pick(state, mode) {
+  header.update(state);
+  select().value = mode;
+  select().dispatchEvent(fakeEvent('change'));
+}
+
+beforeEach(() => {
+  installDom();
+  mock.timers.enable({ apis: ['setInterval'] });
+  calls = [];
+  header = createHeader({
+    onMenu: () => {},
+    onMode: async (sessionId, mode) => {
+      calls.push(`session ${sessionId} ${mode}`);
+      return mode;
+    },
+    onDraftMode: (mode) => calls.push(`next ${mode}`),
+    onModel: async (sessionId, model) => {
+      calls.push(`model ${sessionId} ${model}`);
+      return model;
+    },
+    onResume: () => {},
+    onClose: () => {},
+    onBell: () => {},
+    onTasks: (open) => calls.push(`tasks ${open}`),
+    onMcp: (open) => calls.push(`mcp ${open}`),
+    onActivity: () => {},
+    mcp: {
+      reconnectMcp: async (sessionId, name) => {
+        calls.push(`reconnect ${sessionId} ${name}`);
+        return { ok: true, result: { servers: [] } };
+      },
+      setMcpEnabled: async (sessionId, name, enabled) => {
+        calls.push(`enable ${sessionId} ${name} ${enabled}`);
+        return { ok: true, result: { servers: [] } };
+      },
+      startMcpAuth: async () => ({ ok: true, result: { status: 'authorized', servers: [] } }),
+      finishMcpAuth: async () => ({ ok: true, result: { servers: [] } }),
+    },
+  });
+});
+
+afterEach(() => mock.timers.reset());
+
+describe('mode selector', () => {
+  it('changes the open live session and nothing else', () => {
+    pick(sessionState(), 'acceptEdits');
+    assert.deepEqual(calls, ['session s1 acceptEdits']);
+  });
+
+  it('shows the mode of the live session, not the one new sessions start in', () => {
+    const state = run(
+      [{ type: 'stream/sessions', sessions: [summary({ permissionMode: 'default' })] }],
+      run([{ type: 'info/loaded', info: INFO, preferredMode: 'plan' }], sessionState()),
+    );
+    header.update(state);
+    assert.equal(select().value, 'default');
+  });
+
+  it('sets the mode of the next session from the new session draft', () => {
+    pick(draftState(), 'plan');
+    assert.deepEqual(calls, ['next plan']);
+  });
+
+  it('sets the mode of the next session from a session that is no longer live', () => {
+    const history = run([
+      { type: 'info/loaded', info: INFO, preferredMode: null },
+      { type: 'route/changed', route: { view: 'session', id: 's9' } },
+    ]);
+    pick(history, 'plan');
+    assert.deepEqual(calls, ['next plan']);
+  });
+
+  it('is hidden on the home view and for a failed session', () => {
+    header.update(run([{ type: 'info/loaded', info: INFO, preferredMode: null }]));
+    assert.equal(select().hidden, true);
+    header.update(
+      run([{ type: 'stream/sessions', sessions: [summary({ status: 'failed' })] }], sessionState()),
+    );
+    assert.equal(select().hidden, true);
+  });
+
+  /** @type {Record<string, [string|null, string]>} */
+  const starting = {
+    'starts a new session in the remembered mode': ['plan', 'plan'],
+    'falls back to the server default for a mode the server does not offer': [
+      'bypassPermissions',
+      'auto',
+    ],
+    'falls back to the server default when nothing was picked': [null, 'auto'],
+  };
+  for (const [name, [preferred, want]] of Object.entries(starting)) {
+    it(name, () => {
+      header.update(
+        run([{ type: 'info/loaded', info: INFO, preferredMode: preferred }], draftState()),
+      );
+      assert.equal(select().value, want);
+    });
+  }
+
+  it('offers every mode the server allows, each with a hint', () => {
+    header.update(draftState());
+    const options = select().querySelectorAll('option');
+    assert.deepEqual(
+      options.map((/** @type {any} */ option) => option.value),
+      INFO.permissionModes,
+    );
+    assert.ok(options.every((/** @type {any} */ option) => option.title !== ''));
+  });
+});
+
+/** @type {import('../../../src/protocol.js').ModelOption[]} */
+const MODELS = [
+  { value: 'default', resolved: 'claude-opus-5-5', name: 'Default', description: '' },
+  { value: 'sonnet', resolved: 'claude-sonnet-5-5', name: 'Sonnet', description: '' },
+];
+
+/**
+ * @param {Partial<import('../../../src/protocol.js').SessionSummary>} fields
+ * @param {import('../../../src/protocol.js').ModelOption[]} [models]
+ */
+const withSession = (fields, models = MODELS) =>
+  run(
+    [
+      { type: 'stream/sessions', sessions: [summary(fields)] },
+      { type: 'stream/models', sessionId: 's1', models },
+    ],
+    sessionState(),
+  );
+
+describe('model selector', () => {
+  it('switches the model of the open live session', () => {
+    header.update(withSession({ model: 'claude-opus-5-5' }));
+    assert.deepEqual([modelSelect().hidden, modelSelect().value], [false, 'default']);
+    modelSelect().value = 'sonnet';
+    modelSelect().dispatchEvent(fakeEvent('change'));
+    assert.deepEqual(calls, ['model s1 sonnet']);
+  });
+
+  /** @type {Record<string, AppState>} */
+  const hidden = {
+    'before Claude Code lists the models': withSession({ model: 'claude-opus-5-5' }, []),
+    'before Claude Code reports the model': withSession({ model: null }),
+    'for a failed session': withSession({ model: 'claude-opus-5-5', status: 'failed' }),
+    'on the new session draft': run(
+      [{ type: 'route/changed', route: { view: 'draft' } }],
+      withSession({ model: 'claude-opus-5-5' }),
+    ),
+  };
+  for (const [name, state] of Object.entries(hidden)) {
+    it(`is hidden ${name}`, () => {
+      header.update(state);
+      assert.equal(modelSelect().hidden, true);
+    });
+  }
+});
+
+describe('context meter', () => {
+  /** @type {Record<string, {percentage: number, value: number, level: string}>} */
+  const levels = {
+    'a light session': { percentage: 12, value: 12, level: 'ok' },
+    'a session nearing compaction': { percentage: 75, value: 75, level: 'warn' },
+    'a nearly full session': { percentage: 92, value: 92, level: 'danger' },
+    'a session over its window': { percentage: 104, value: 100, level: 'danger' },
+  };
+  for (const [name, { percentage, value, level }] of Object.entries(levels)) {
+    it(`shows ${name} with the numbers on hover`, () => {
+      header.update(
+        withSession({ context: { percentage, totalTokens: 1_000, maxTokens: 200_000 } }),
+      );
+      const label = `${percentage}% of the context used (1K of 200K tokens)`;
+      assert.deepEqual(
+        [meter().hidden, Number(meter().value), meter().dataset.level, meter().title],
+        [false, value, level, label],
+      );
+      assert.equal(meter().getAttribute('aria-label'), label);
+    });
+  }
+
+  it('is hidden before the first measure and for a failed session', () => {
+    header.update(withSession({ context: null }));
+    assert.equal(meter().hidden, true);
+    header.update(
+      withSession({
+        status: 'failed',
+        context: { percentage: 5, totalTokens: 1, maxTokens: 10 },
+      }),
+    );
+    assert.equal(meter().hidden, true);
+  });
+});
+
+/**
+ * @param {string} name
+ * @param {import('../../../src/protocol.js').McpServerView['status']} status
+ * @returns {import('../../../src/protocol.js').McpServerView}
+ */
+const server = (name, status) => ({ name, status, toolCount: 1 });
+
+/**
+ * @param {import('../../../src/protocol.js').McpServerView[]} servers
+ * @param {import('../../../src/web/js/lib/store.js').Action[]} [extra]
+ */
+const withMcp = (servers, extra = []) =>
+  run([{ type: 'stream/mcp', sessionId: 's1', servers }, ...extra], sessionState());
+
+const mcpButton = () => one(header.el, '.pill-mcp');
+const mcpDot = () => one(mcpButton(), '.mcp-dot');
+
+describe('mcp button', () => {
+  it('is hidden when the session has no servers and on other views', () => {
+    header.update(sessionState());
+    assert.equal(mcpButton().hidden, true);
+    header.update(
+      run(
+        [{ type: 'route/changed', route: { view: 'home' } }],
+        withMcp([server('db', 'connected')]),
+      ),
+    );
+    assert.equal(mcpButton().hidden, true);
+  });
+
+  it('is hidden for a session that failed', () => {
+    header.update(
+      run(
+        [{ type: 'stream/sessions', sessions: [summary({ status: 'failed' })] }],
+        withMcp([server('db', 'connected')]),
+      ),
+    );
+    assert.equal(mcpButton().hidden, true);
+  });
+
+  const tones = new Map([
+    ['all connected', [[server('a', 'connected')], 'mcp-ok']],
+    ['one failed', [[server('a', 'connected'), server('b', 'failed')], 'mcp-bad']],
+    ['one waiting', [[server('a', 'connected'), server('b', 'needs-auth')], 'mcp-warn']],
+    ['all disabled', [[server('a', 'disabled')], 'mcp-none']],
+  ]);
+  for (const [name, [servers, tone]] of tones) {
+    it(`shows a ${tone} dot when ${name}`, () => {
+      header.update(withMcp(/** @type {any} */ (servers)));
+      assert.equal(mcpButton().hidden, false);
+      assert.ok(mcpDot().classList.contains(/** @type {string} */ (tone)));
+    });
+  }
+
+  it('names its state in text, so the dot colour is never the only signal', () => {
+    header.update(withMcp([server('a', 'connected'), server('b', 'failed')]));
+    assert.equal(mcpDot().getAttribute('aria-hidden'), 'true');
+    assert.match(mcpButton().textContent, /MCP.*1 of 2 MCP servers failed/);
+    assert.equal(mcpButton().getAttribute('aria-haspopup'), 'dialog');
+  });
+
+  it('asks to open and to close, and reflects the state it is given', () => {
+    const open = withMcp([server('a', 'connected')], [{ type: 'ui/mcp', open: true }]);
+    header.update(withMcp([server('a', 'connected')]));
+    mcpButton().click();
+    assert.deepEqual(calls, ['mcp true']);
+    header.update(open);
+    assert.equal(mcpButton().getAttribute('aria-expanded'), 'true');
+    assert.equal(one(header.el, '.mcp-panel').hidden, false);
+    mcpButton().click();
+    assert.deepEqual(calls, ['mcp true', 'mcp false']);
+  });
+
+  it('keeps the panel closed when the session loses its servers', () => {
+    header.update(withMcp([server('a', 'connected')], [{ type: 'ui/mcp', open: true }]));
+    header.update(sessionState([{ type: 'ui/mcp', open: true }]));
+    assert.equal(one(header.el, '.mcp-panel').hidden, true);
+    assert.equal(mcpButton().getAttribute('aria-expanded'), 'false');
+  });
+
+  it('closes on a press outside the panel, but not on its button or inside it', () => {
+    header.update(withMcp([server('a', 'connected')], [{ type: 'ui/mcp', open: true }]));
+    const press = (/** @type {any} */ target) =>
+      globalThis.document.dispatchEvent(fakeEvent('pointerdown', { target }));
+    press(one(header.el, '.mcp-panel'));
+    press(mcpButton());
+    assert.deepEqual(calls, []);
+    press(globalThis.document.body);
+    assert.deepEqual(calls, ['mcp false']);
+  });
+
+  it('sends the actions of its panel to the session on screen', async () => {
+    header.update(withMcp([server('a', 'connected')], [{ type: 'ui/mcp', open: true }]));
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    one(header.el, '[data-action="reconnect"]').click();
+    await settle();
+    one(header.el, '[data-action="enable"]').click();
+    await settle();
+    assert.deepEqual(calls, ['reconnect s1 a', 'enable s1 a false']);
+  });
+});
+
+describe('background tasks pill', () => {
+  it('asks to open and closes on a press outside', () => {
+    const state = run(
+      [
+        { type: 'stream/sessions', sessions: [summary({ backgroundTasks: 1 })] },
+        { type: 'stream/tasks', sessionId: 's1', tasks: [task()] },
+        { type: 'ui/tasks', open: true },
+      ],
+      sessionState(),
+    );
+    header.update(state);
+    globalThis.document.dispatchEvent(
+      fakeEvent('pointerdown', { target: globalThis.document.body }),
+    );
+    assert.deepEqual(calls, ['tasks false']);
+  });
+});
+
+describe('branch', () => {
+  const branch = () => one(header.el, '.topbar-branch');
+  const warning = () => one(header.el, '.topbar-branch-warning');
+
+  /** @type {Record<string, {fields: Partial<import('../../../src/protocol.js').SessionSummary>, shown: string | null, warned: string | null}>} */
+  const cases = {
+    'no repository': { fields: {}, shown: null, warned: null },
+    'a new session': { fields: { gitBranch: 'main' }, shown: 'main', warned: null },
+    'resumed on the same branch': {
+      fields: { gitBranch: 'main', resumedFromBranch: 'main' },
+      shown: 'main',
+      warned: null,
+    },
+    'resumed on another branch': {
+      fields: { gitBranch: 'main', resumedFromBranch: 'feat/x' },
+      shown: 'main',
+      warned: 'was on feat/x',
+    },
+    'resumed before the first read': {
+      fields: { resumedFromBranch: 'feat/x' },
+      shown: null,
+      warned: null,
+    },
+    'a failed session': {
+      fields: { gitBranch: 'main', resumedFromBranch: 'feat/x', status: 'failed' },
+      shown: null,
+      warned: null,
+    },
+  };
+  for (const [name, { fields, shown, warned }] of Object.entries(cases)) {
+    it(`shows ${name}`, () => {
+      header.update(
+        run([{ type: 'stream/sessions', sessions: [summary(fields)] }], sessionState()),
+      );
+      assert.deepEqual(
+        [
+          branch().hidden ? null : branch().textContent,
+          warning().hidden ? null : warning().textContent,
+        ],
+        [shown, warned],
+      );
+    });
+  }
+
+  it('names both branches in the warning tooltip', () => {
+    header.update(
+      run(
+        [
+          {
+            type: 'stream/sessions',
+            sessions: [summary({ gitBranch: 'main', resumedFromBranch: 'feat/x' })],
+          },
+        ],
+        sessionState(),
+      ),
+    );
+    assert.equal(warning().title, 'This session last ran on feat/x, the folder is now on main');
+  });
+});

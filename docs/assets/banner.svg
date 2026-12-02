@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-labelledby="title desc">
+  <title id="title">pitwall</title>
+  <desc id="desc">The server is the track, your agents are the drivers, you call the box.</desc>
+  <defs>
+    <clipPath id="card"><rect width="1280" height="400" rx="24"/></clipPath>
+    <pattern id="checks" width="32" height="32" patternUnits="userSpaceOnUse">
+      <rect width="16" height="16" fill="#e8e9eb"/>
+      <rect x="16" y="16" width="16" height="16" fill="#e8e9eb"/>
+    </pattern>
+  </defs>
+  <g clip-path="url(#card)">
+    <rect width="1280" height="400" fill="#0f1012"/>
+    <path d="M -40 470 C 260 300, 520 250, 820 290 S 1180 330, 1340 150" fill="none" stroke="#17181b" stroke-width="90"/>
+    <path d="M -40 470 C 260 300, 520 250, 820 290 S 1180 330, 1340 150" fill="none" stroke="#2a2c31" stroke-width="3" stroke-dasharray="28 22"/>
+    <rect y="368" width="1280" height="32" fill="url(#checks)" opacity="0.12"/>
+    <g transform="translate(96 112)">
+      <rect width="128" height="128" rx="28" fill="#e0825f"/>
+      <rect x="26" y="22" width="76" height="58" rx="10" fill="#0f1012"/>
+      <polyline points="40,38 53,51 40,64" fill="none" stroke="#e0825f" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="62" y1="64" x2="86" y2="64" stroke="#e0825f" stroke-width="8" stroke-linecap="round"/>
+      <rect x="59" y="80" width="10" height="20" fill="#0f1012"/>
+      <g fill="#0f1012">
+        <rect x="22" y="100" width="12" height="6"/>
+        <rect x="34" y="106" width="12" height="6"/>
+        <rect x="46" y="100" width="12" height="6"/>
+        <rect x="58" y="106" width="12" height="6"/>
+        <rect x="70" y="100" width="12" height="6"/>
+        <rect x="82" y="106" width="12" height="6"/>
+        <rect x="94" y="100" width="12" height="6"/>
+      </g>
+      <rect x="22" y="100" width="84" height="12" fill="none" stroke="#0f1012" stroke-width="2"/>
+    </g>
+    <g font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+      <text x="264" y="196" font-size="92" font-weight="700" fill="#e8e9eb" letter-spacing="-2">pitwall</text>
+      <text x="268" y="250" font-size="27" fill="#9a9ea6">The server is the track, your agents are the drivers,</text>
+      <text x="268" y="288" font-size="27" font-weight="600" fill="#e0825f">you call the box.</text>
+    </g>
+    <g transform="translate(1048 56)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+      <rect width="168" height="44" rx="22" fill="none" stroke="#e0825f" stroke-width="2"/>
+      <circle cx="26" cy="22" r="6" fill="#e0825f"/>
+      <text x="44" y="29" font-size="19" font-weight="700" fill="#e0825f" letter-spacing="2">BOX, BOX</text>
+    </g>
+  </g>
+</svg>
