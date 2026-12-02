@@ -1,0 +1,208 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 790" width="1280" height="790" role="img" aria-labelledby="title desc">
+  <title id="title">MCP sign in from pitwall on a remote workspace</title>
+  <desc id="desc">1. You press Sign in in the pitwall tab; the request goes through the SSH tunnel to pitwall. 2. pitwall asks Claude Code to start the OAuth flow. 3. Claude Code returns the authorization address and listens for the callback on localhost on the host. 4. pitwall runs the host's browser opener, xdg-open or $BROWSER, with that address. 5. On a remote workspace the opener forwards it to your laptop's browser. 6. You sign in and approve at the MCP server's page. 7. It redirects to the localhost callback with a code and a state. 8. The workspace forwards that local callback back to the host, where Claude Code listens. 9. Claude Code trades the code for tokens and keeps them. 10. The MCP server turns connected and the panel updates. Without a forwarding opener, you paste the callback address in the panel instead, and pitwall checks it before handing it to Claude Code once.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#10131f"/>
+      <stop offset="1" stop-color="#1d1828"/>
+    </linearGradient>
+    <style>
+      text { font-family: Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #fbfbfa; }
+      .eyebrow { font-size: 13px; font-weight: 700; letter-spacing: 2px; fill: #e0825f; }
+      .muted { font-size: 13px; fill: #9a9ea6; }
+      .band { fill: #161a28; stroke: #2a3045; stroke-width: 1.5; }
+      .actor { fill: #0f1220; stroke: #e0825f; stroke-opacity: 0.6; stroke-width: 1.5; }
+      .actorname { font-size: 15px; font-weight: 600; }
+      .actorsub { font-size: 12px; fill: #9a9ea6; }
+      .lifeline { stroke: #3a4058; stroke-width: 1.5; stroke-dasharray: 4 6; }
+      .num { fill: #e0825f; }
+      .numtext { font-size: 12px; font-weight: 700; fill: #10131f; }
+      .draw { fill: none; stroke: #ffc9a3; stroke-width: 2; stroke-dasharray: 1; }
+      .head { fill: #ffc9a3; }
+      .label { font-size: 13px; }
+      .sub { font-size: 12px; fill: #9a9ea6; }
+      .packet { fill: #ffb38a; }
+      .step, .step .draw, .step .label, .step .head, .step .packet { animation-duration: 22.0s; animation-iteration-count: infinite; animation-timing-function: linear; }
+      .step .packet { animation-timing-function: ease-in-out; }
+      @keyframes s0 { 0%, 3.636% { opacity: 0; } 4.318%, 89.091% { opacity: 1; } 92.273%, 100% { opacity: 0; } }
+@keyframes d0 { 0%, 3.636% { stroke-dashoffset: 1; } 7.273%, 100% { stroke-dashoffset: 0; } }
+@keyframes l0 { 0%, 5.909% { opacity: 0; } 7.273%, 100% { opacity: 1; } }
+@keyframes p0 { 0%, 3.636% { transform: translateX(0); opacity: 0; } 3.864% { opacity: 1; } 7.273% { transform: translateX(610px); opacity: 1; } 7.727%, 100% { transform: translateX(610px); opacity: 0; } }
+.s0 { animation-name: s0; } .s0 .draw { animation-name: d0; } .s0 .label, .s0 .head { animation-name: l0; } .s0 .packet { animation-name: p0; }
+      @keyframes s1 { 0%, 11.364% { opacity: 0; } 12.045%, 89.091% { opacity: 1; } 92.273%, 100% { opacity: 0; } }
+@keyframes d1 { 0%, 11.364% { stroke-dashoffset: 1; } 15.000%, 100% { stroke-dashoffset: 0; } }
+@keyframes l1 { 0%, 13.636% { opacity: 0; } 15.000%, 100% { opacity: 1; } }
+@keyframes p1 { 0%, 11.364% { transform: translateX(0); opacity: 0; } 11.591% { opacity: 1; } 15.000% { transform: translateX(190px); opacity: 1; } 15.455%, 100% { transform: translateX(190px); opacity: 0; } }
+.s1 { animation-name: s1; } .s1 .draw { animation-name: d1; } .s1 .label, .s1 .head { animation-name: l1; } .s1 .packet { animation-name: p1; }
+      @keyframes s2 { 0%, 19.091% { opacity: 0; } 19.773%, 89.091% { opacity: 1; } 92.273%, 100% { opacity: 0; } }
+@keyframes d2 { 0%, 19.091% { stroke-dashoffset: 1; } 22.727%, 100% { stroke-dashoffset: 0; } }
+@keyframes l2 { 0%, 21.364% { opacity: 0; } 22.727%, 100% { opacity: 1; } }
+@keyframes p2 { 0%, 19.091% { transform: translateX(0); opacity: 0; } 19.318% { opacity: 1; } 22.727% { transform: translateX(-190px); opacity: 1; } 23.182%, 100% { transform: translateX(-190px); opacity: 0; } }
+.s2 { animation-name: s2; } .s2 .draw { animation-name: d2; } .s2 .label, .s2 .head { animation-name: l2; } .s2 .packet { animation-name: p2; }
+      @keyframes s3 { 0%, 26.818% { opacity: 0; } 27.500%, 89.091% { opacity: 1; } 92.273%, 100% { opacity: 0; } }
+@keyframes d3 { 0%, 26.818% { stroke-dashoffset: 1; } 30.455%, 100% { stroke-dashoffset: 0; } }
+@keyframes l3 { 0%, 29.091% { opacity: 0; } 30.455%, 100% { opacity: 1; } }
+@keyframes p3 { 0%, 26.818% { transform: translateX(0); opacity: 0; } 27.045% { opacity: 1; } 30.455% { transform: translateX(-190px); opacity: 1; } 30.909%, 100% { transform: translateX(-190px); opacity: 0; } }
+.s3 { animation-name: s3; } .s3 .draw { animation-name: d3; } .s3 .label, .s3 .head { animation-name: l3; } .s3 .packet { animation-name: p3; }
+      @keyframes s4 { 0%, 34.545% { opacity: 0; } 35.227%, 89.091% { opacity: 1; } 92.273%, 100% { opacity: 0; } }
+@keyframes d4 { 0%, 34.545% { stroke-dashoffset: 1; } 38.182%, 100% { stroke-dashoffset: 0; } }
+@keyframes l4 { 0%, 36.818% { opacity: 0; } 38.182%, 100% { opacity: 1; } }
+@keyframes p4 { 0%, 34.545% { transform: translateX(0); opacity: 0; } 34.773% { opacity: 1; } 38.182% { transform: translateX(-190px); opacity: 1; } 38.636%, 100% { transform: translateX(-190px); opacity: 0; } }
+.s4 { animation-name: s4; } .s4 .draw { animation-name: d4; } .s4 .label, .s4 .head { animation-name: l4; } .s4 .packet { animation-name: p4; }
+      @keyframes s5 { 0%, 42.273% { opacity: 0; } 42.955%, 89.091% { opacity: 1; } 92.273%, 100% { opacity: 0; } }
+@keyframes d5 { 0%, 42.273% { stroke-dashoffset: 1; } 45.909%, 100% { stroke-dashoffset: 0; } }
+@keyframes l5 { 0%, 44.545% { opacity: 0; } 45.909%, 100% { opacity: 1; } }
+@keyframes p5 { 0%, 42.273% { transform: translateX(0); opacity: 0; } 42.500% { opacity: 1; } 45.909% { transform: translateX(810px); opacity: 1; } 46.364%, 100% { transform: translateX(810px); opacity: 0; } }
+.s5 { animation-name: s5; } .s5 .draw { animation-name: d5; } .s5 .label, .s5 .head { animation-name: l5; } .s5 .packet { animation-name: p5; }
+      @keyframes s6 { 0%, 50.000% { opacity: 0; } 50.682%, 89.091% { opacity: 1; } 92.273%, 100% { opacity: 0; } }
+@keyframes d6 { 0%, 50.000% { stroke-dashoffset: 1; } 53.636%, 100% { stroke-dashoffset: 0; } }
+@keyframes l6 { 0%, 52.273% { opacity: 0; } 53.636%, 100% { opacity: 1; } }
+@keyframes p6 { 0%, 50.000% { transform: translateX(0); opacity: 0; } 50.227% { opacity: 1; } 53.636% { transform: translateX(-810px); opacity: 1; } 54.091%, 100% { transform: translateX(-810px); opacity: 0; } }
+.s6 { animation-name: s6; } .s6 .draw { animation-name: d6; } .s6 .label, .s6 .head { animation-name: l6; } .s6 .packet { animation-name: p6; }
+      @keyframes s7 { 0%, 57.727% { opacity: 0; } 58.409%, 89.091% { opacity: 1; } 92.273%, 100% { opacity: 0; } }
+@keyframes d7 { 0%, 57.727% { stroke-dashoffset: 1; } 61.364%, 100% { stroke-dashoffset: 0; } }
+@keyframes l7 { 0%, 60.000% { opacity: 0; } 61.364%, 100% { opacity: 1; } }
+@keyframes p7 { 0%, 57.727% { transform: translateX(0); opacity: 0; } 57.955% { opacity: 1; } 61.364% { transform: translateX(610px); opacity: 1; } 61.818%, 100% { transform: translateX(610px); opacity: 0; } }
+.s7 { animation-name: s7; } .s7 .draw { animation-name: d7; } .s7 .label, .s7 .head { animation-name: l7; } .s7 .packet { animation-name: p7; }
+      @keyframes s8 { 0%, 65.455% { opacity: 0; } 66.136%, 89.091% { opacity: 1; } 92.273%, 100% { opacity: 0; } }
+@keyframes d8 { 0%, 65.455% { stroke-dashoffset: 1; } 69.091%, 100% { stroke-dashoffset: 0; } }
+@keyframes l8 { 0%, 67.727% { opacity: 0; } 69.091%, 100% { opacity: 1; } }
+@keyframes p8 { 0%, 65.455% { transform: translateX(0); opacity: 0; } 65.682% { opacity: 1; } 69.091% { transform: translateX(180px); opacity: 1; } 69.545%, 100% { transform: translateX(180px); opacity: 0; } }
+.s8 { animation-name: s8; } .s8 .draw { animation-name: d8; } .s8 .label, .s8 .head { animation-name: l8; } .s8 .packet { animation-name: p8; }
+      @keyframes s9 { 0%, 73.182% { opacity: 0; } 73.864%, 89.091% { opacity: 1; } 92.273%, 100% { opacity: 0; } }
+@keyframes d9 { 0%, 73.182% { stroke-dashoffset: 1; } 76.818%, 100% { stroke-dashoffset: 0; } }
+@keyframes l9 { 0%, 75.455% { opacity: 0; } 76.818%, 100% { opacity: 1; } }
+@keyframes p9 { 0%, 73.182% { transform: translateX(0); opacity: 0; } 73.409% { opacity: 1; } 76.818% { transform: translateX(-820px); opacity: 1; } 77.273%, 100% { transform: translateX(-820px); opacity: 0; } }
+.s9 { animation-name: s9; } .s9 .draw { animation-name: d9; } .s9 .label, .s9 .head { animation-name: l9; } .s9 .packet { animation-name: p9; }
+      @media (prefers-reduced-motion: reduce) {
+        .step, .step .draw, .step .label, .step .head, .step .packet { animation: none; }
+        .step .draw { stroke-dashoffset: 0; }
+        .step .packet { opacity: 0; }
+      }
+    </style>
+  </defs>
+
+  <rect width="1280" height="790" rx="24" fill="url(#bg)"/>
+  <text x="40" y="50" font-size="24" font-weight="700">Signing in to an MCP server</text>
+  <text x="1240" y="50" class="muted" text-anchor="end">on a remote workspace whose opener reaches your laptop</text>
+
+  <rect x="20" y="66" width="410" height="618" rx="16" class="band"/>
+  <text x="38" y="90" class="eyebrow">YOUR LAPTOP</text>
+  <rect x="440" y="66" width="620" height="618" rx="16" class="band"/>
+  <text x="458" y="90" class="eyebrow">REMOTE HOST</text>
+  <rect x="1066" y="66" width="194" height="618" rx="16" class="band"/>
+  <text x="1084" y="90" class="eyebrow">INTERNET</text>
+
+  <rect x="30" y="104" width="180" height="50" rx="12" class="actor"/>
+  <text x="120" y="126" class="actorname" text-anchor="middle">pitwall tab</text>
+  <text x="120" y="144" class="actorsub" text-anchor="middle">your browser</text>
+  <path d="M120 154 V672" class="lifeline"/>
+  <rect x="240" y="104" width="180" height="50" rx="12" class="actor"/>
+  <text x="330" y="126" class="actorname" text-anchor="middle">sign in tab</text>
+  <text x="330" y="144" class="actorsub" text-anchor="middle">your browser</text>
+  <path d="M330 154 V672" class="lifeline"/>
+  <rect x="450" y="104" width="180" height="50" rx="12" class="actor"/>
+  <text x="540" y="126" class="actorname" text-anchor="middle">xdg-open</text>
+  <text x="540" y="144" class="actorsub" text-anchor="middle">$BROWSER, the opener</text>
+  <path d="M540 154 V672" class="lifeline"/>
+  <rect x="660" y="104" width="180" height="50" rx="12" class="actor"/>
+  <text x="750" y="126" class="actorname" text-anchor="middle">pitwall</text>
+  <text x="750" y="144" class="actorsub" text-anchor="middle">server</text>
+  <path d="M750 154 V672" class="lifeline"/>
+  <rect x="870" y="104" width="180" height="50" rx="12" class="actor"/>
+  <text x="960" y="126" class="actorname" text-anchor="middle">Claude Code</text>
+  <text x="960" y="144" class="actorsub" text-anchor="middle">the session</text>
+  <path d="M960 154 V672" class="lifeline"/>
+  <rect x="1070" y="104" width="180" height="50" rx="12" class="actor"/>
+  <text x="1160" y="126" class="actorname" text-anchor="middle">MCP server</text>
+  <text x="1160" y="144" class="actorsub" text-anchor="middle">its sign in page</text>
+  <path d="M1160 154 V672" class="lifeline"/>
+
+  <g class="step s0">
+    <circle cx="120" cy="200" r="11" class="num"/>
+    <text x="120" y="204.5" class="numtext" text-anchor="middle">1</text>
+    <path d="M134 200 H744" pathLength="1" class="draw"/>
+    <polygon points="744,200 734,194 734,206" class="head"/>
+    <text x="435.0" y="191" class="label" text-anchor="middle">Sign in, through the SSH tunnel</text>
+    <circle cx="134" cy="200" r="5" class="packet"/>
+  </g>
+  <g class="step s1">
+    <circle cx="750" cy="250" r="11" class="num"/>
+    <text x="750" y="254.5" class="numtext" text-anchor="middle">2</text>
+    <path d="M764 250 H954" pathLength="1" class="draw"/>
+    <polygon points="954,250 944,244 944,256" class="head"/>
+    <text x="855.0" y="241" class="label" text-anchor="middle">start the OAuth flow</text>
+    <circle cx="764" cy="250" r="5" class="packet"/>
+  </g>
+  <g class="step s2">
+    <circle cx="960" cy="300" r="11" class="num"/>
+    <text x="960" y="304.5" class="numtext" text-anchor="middle">3</text>
+    <path d="M946 300 H756" pathLength="1" class="draw"/>
+    <polygon points="756,300 766,294 766,306" class="head"/>
+    <text x="855.0" y="291" class="label" text-anchor="middle">authUrl + callback listener</text>
+    <text x="855.0" y="320" class="label sub" text-anchor="middle">listens on localhost:&lt;port&gt; on the host</text>
+    <circle cx="946" cy="300" r="5" class="packet"/>
+  </g>
+  <g class="step s3">
+    <circle cx="750" cy="350" r="11" class="num"/>
+    <text x="750" y="354.5" class="numtext" text-anchor="middle">4</text>
+    <path d="M736 350 H546" pathLength="1" class="draw"/>
+    <polygon points="546,350 556,344 556,356" class="head"/>
+    <text x="645.0" y="341" class="label" text-anchor="middle">xdg-open authUrl</text>
+    <circle cx="736" cy="350" r="5" class="packet"/>
+  </g>
+  <g class="step s4">
+    <circle cx="540" cy="400" r="11" class="num"/>
+    <text x="540" y="404.5" class="numtext" text-anchor="middle">5</text>
+    <path d="M526 400 H336" pathLength="1" class="draw"/>
+    <polygon points="336,400 346,394 346,406" class="head"/>
+    <text x="435.0" y="391" class="label" text-anchor="middle">forwarded to your laptop</text>
+    <circle cx="526" cy="400" r="5" class="packet"/>
+  </g>
+  <g class="step s5">
+    <circle cx="330" cy="450" r="11" class="num"/>
+    <text x="330" y="454.5" class="numtext" text-anchor="middle">6</text>
+    <path d="M344 450 H1154" pathLength="1" class="draw"/>
+    <polygon points="1154,450 1144,444 1144,456" class="head"/>
+    <text x="745.0" y="441" class="label" text-anchor="middle">you sign in and approve</text>
+    <circle cx="344" cy="450" r="5" class="packet"/>
+  </g>
+  <g class="step s6">
+    <circle cx="1160" cy="500" r="11" class="num"/>
+    <text x="1160" y="504.5" class="numtext" text-anchor="middle">7</text>
+    <path d="M1146 500 H336" pathLength="1" class="draw"/>
+    <polygon points="336,500 346,494 346,506" class="head"/>
+    <text x="745.0" y="491" class="label" text-anchor="middle">redirect to localhost:&lt;port&gt;/callback?code&amp;state</text>
+    <circle cx="1146" cy="500" r="5" class="packet"/>
+  </g>
+  <g class="step s7">
+    <circle cx="330" cy="550" r="11" class="num"/>
+    <text x="330" y="554.5" class="numtext" text-anchor="middle">8</text>
+    <path d="M344 550 H954" pathLength="1" class="draw"/>
+    <polygon points="954,550 944,544 944,556" class="head"/>
+    <text x="645.0" y="541" class="label" text-anchor="middle">callback forwarded back to the host</text>
+    <circle cx="344" cy="550" r="5" class="packet"/>
+  </g>
+  <g class="step s8">
+    <circle cx="960" cy="600" r="11" class="num"/>
+    <text x="960" y="604.5" class="numtext" text-anchor="middle">9</text>
+    <path d="M974 600 H1154" pathLength="1" class="draw"/>
+    <polygon points="1154,600 1144,594 1144,606" class="head"/>
+    <text x="1060.0" y="591" class="label" text-anchor="middle">code for tokens</text>
+    <text x="1060.0" y="620" class="label sub" text-anchor="middle">Claude Code keeps them</text>
+    <circle cx="974" cy="600" r="5" class="packet"/>
+  </g>
+  <g class="step s9">
+    <circle cx="960" cy="650" r="11" class="num"/>
+    <text x="960" y="654.5" class="numtext" text-anchor="middle">10</text>
+    <path d="M946 650 H126" pathLength="1" class="draw"/>
+    <polygon points="126,650 136,644 136,656" class="head"/>
+    <text x="540.0" y="641" class="label" text-anchor="middle">MCP server connected, the panel updates</text>
+    <circle cx="946" cy="650" r="5" class="packet"/>
+  </g>
+
+  <rect x="20" y="700" width="1240" height="70" rx="16" fill="#0f1220" stroke="#2a3045" stroke-width="1.5"/>
+  <text x="40" y="728" font-size="14" font-weight="600">No forwarding opener?</text>
+  <text x="40" y="750" class="muted">Step 8 cannot happen: the redirect fails to load on your laptop. Copy its address into the MCP panel; pitwall checks it belongs to the pending sign in</text>
+  <text x="40" y="766" class="muted">(same address, matching state, within 5 minutes) and hands it to Claude Code once. Tokens and codes are never logged, and pitwall never stores them.</text>
+</svg>

@@ -11,24 +11,7 @@ pitwall runs on a remote host (a dev box, a VM, a server) next to your code, and
 
 ## How it works
 
-```mermaid
-flowchart LR
-  subgraph laptop["Your laptop"]
-    browser["Browser"]
-  end
-  subgraph host["Remote host"]
-    socket[("Unix socket<br/>mode 0600")]
-    server["pitwall"]
-    sdk["Claude Agent SDK"]
-    sessions["Claude Code sessions"]
-    repo["Your repositories<br/>tools, hooks, MCP servers"]
-  end
-  browser -->|"ssh -L 127.0.0.1:33044:/path/to/tunnel.sock"| socket
-  socket --> server
-  server --> sdk
-  sdk --> sessions
-  sessions --> repo
-```
+<p align="center"><img src="docs/assets/architecture.svg" alt="The browser on your laptop opens 127.0.0.1:33044, which ssh forwards through the SSH tunnel to a Unix socket with mode 0600 on the remote host. pitwall, one Node process, checks every request and drives Claude Code sessions through the Claude Agent SDK. The sessions use your repositories, tools, hooks, MCP servers and settings on the host, and reach the Anthropic API as Claude Code does in a terminal." width="100%"></p>
 
 - Everything runs on the host: Claude Code, its tools, your repositories, MCP servers and your Claude Code sign in. The browser receives only what the page shows: messages, tool output, diffs and status.
 - The server listens on a Unix socket that only you can open. There is no network port on the host. The SSH forward is the way in.
@@ -249,6 +232,8 @@ Report a vulnerability as described in [SECURITY.md](SECURITY.md).
 The MCP button in a session's header opens the panel for that session's MCP servers, from every settings source Claude Code reads (user, project, plugin). It shows each server's status (connected, failed, needs sign in, pending, disabled), where it comes from, its tool count and the error of a failed one, and updates while you watch. Reconnect and Enable or Disable act on the live session. The page never receives a server's command, URL, headers or environment.
 
 For a server that needs sign in, the panel offers Sign in:
+
+<p align="center"><img src="docs/assets/mcp-sign-in.svg" alt="Animated sequence of an MCP sign in: the pitwall tab asks pitwall through the SSH tunnel, pitwall asks Claude Code to start the OAuth flow, Claude Code returns the authorization address and listens on a localhost callback on the host, pitwall runs xdg-open, the workspace opener forwards the page to your laptop browser, you approve, the provider redirects to the localhost callback, the workspace forwards it back to Claude Code, which trades the code for tokens and keeps them, and the panel shows the server connected." width="100%"></p>
 
 1. It opens the authorization page with the host's browser opener (`$BROWSER`, `xdg-open` or `open`). On a remote workspace whose opener reaches your laptop and forwards local callbacks, sign in finishes there with nothing to paste. Start with `--no-host-browser` to skip this; the panel then links the page in a new tab.
 2. After you approve, the browser ends on a `localhost` address that does not load, because Claude Code listens for it on the host. Copy that whole address from the address bar.
