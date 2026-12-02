@@ -54,6 +54,7 @@ export const HTTP_NO_CONTENT = 204;
 export const CONTEXT_WARN_PERCENT = 70;
 export const CONTEXT_DANGER_PERCENT = 90;
 export const CONTEXT_FULL_PERCENT = 100;
+export const COMPACT_COMMAND = '/compact';
 
 export const PAST_PAGE_SIZE = 50;
 export const PAST_MAX_LIMIT = 100;

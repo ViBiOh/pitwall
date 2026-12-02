@@ -777,6 +777,13 @@ describe('store reducer', () => {
       const moved = run([{ type: 'route/changed', route: { view: 'home' } }], opened);
       assert.equal(moved.ui.terminalOpen, false);
     });
+
+    it('opens the compact popover and closes it when the route changes', () => {
+      const opened = run([{ type: 'ui/compact', open: true }]);
+      assert.equal(opened.ui.compactOpen, true);
+      const moved = run([{ type: 'route/changed', route: { view: 'home' } }], opened);
+      assert.equal(moved.ui.compactOpen, false);
+    });
   });
 
   describe('models', () => {

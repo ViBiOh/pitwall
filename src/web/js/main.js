@@ -1,4 +1,5 @@
 import {
+  COMPACT_COMMAND,
   DRAFT_SAVE_MS,
   FRAME_FLUSH_FALLBACK_MS,
   HTTP_NOT_FOUND,
@@ -500,6 +501,15 @@ const actions = {
   setTasks: (open) => dispatch({ type: 'ui/tasks', open }),
   setMcp: (open) => dispatch({ type: 'ui/mcp', open }),
   setTerminal: (open) => dispatch({ type: 'ui/terminal', open }),
+  setCompact: (open) => dispatch({ type: 'ui/compact', open }),
+  async compact(sessionId) {
+    dispatch({ type: 'ui/compact', open: false });
+    try {
+      await api.send(sessionId, COMPACT_COMMAND, []);
+    } catch (err) {
+      toast(explain(err));
+    }
+  },
   setActivity(open) {
     dispatch({ type: 'ui/activity', open });
     syncStream();

@@ -63,6 +63,8 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(open: boolean) => void} setTasks
  * @property {(open: boolean) => void} setMcp
  * @property {(open: boolean) => void} setTerminal
+ * @property {(open: boolean) => void} setCompact
+ * @property {(sessionId: string) => Promise<void>} compact
  * @property {(open: boolean) => void} setActivity
  * @property {(key: string, text: string) => void} changeDraft
  * @property {(value: string) => Promise<void>} login
@@ -105,6 +107,8 @@ export function createApp({ store, actions, root }) {
     onMcp: actions.setMcp,
     onActivity: actions.setActivity,
     onTerminal: actions.setTerminal,
+    onCompactOpen: actions.setCompact,
+    onCompact: actions.compact,
     mcp: actions,
   });
   const transcript = createTranscriptView({ actions: { ...actions, newSession: openPicker } });
@@ -285,6 +289,7 @@ export function createApp({ store, actions, root }) {
           state.ui.tasksOpen ||
           state.ui.mcpOpen ||
           state.ui.terminalOpen ||
+          state.ui.compactOpen ||
           activity.hasFocus(),
         justComposed: composer.justComposed(),
         busy: summary?.status === 'running' || summary?.status === 'awaiting',
@@ -317,6 +322,8 @@ export function createApp({ store, actions, root }) {
             actions.setMcp(false);
           } else if (state.ui.terminalOpen) {
             actions.setTerminal(false);
+          } else if (state.ui.compactOpen) {
+            actions.setCompact(false);
           } else {
             actions.setDrawer(false);
           }

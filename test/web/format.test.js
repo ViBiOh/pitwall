@@ -118,11 +118,11 @@ describe('contextLabel', () => {
   /** @type {Record<string, [import('../../src/protocol.js').ContextUsage, string]>} */
   const cases = {
     'a small session': [
-      { percentage: 12, totalTokens: 24_800, maxTokens: 200_000 },
+      { percentage: 12, totalTokens: 24_800, maxTokens: 200_000, autoCompact: true },
       '12% of the context used (24.8K of 200K tokens)',
     ],
     'a large window': [
-      { percentage: 3, totalTokens: 950, maxTokens: 1_000_000 },
+      { percentage: 3, totalTokens: 950, maxTokens: 1_000_000, autoCompact: true },
       '3% of the context used (950 of 1M tokens)',
     ],
   };

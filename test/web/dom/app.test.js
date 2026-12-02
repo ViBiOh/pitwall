@@ -133,6 +133,18 @@ describe('dialogs in the app', () => {
     assert.deepEqual(calls, ['setTerminal [false]']);
   });
 
+  it('closes the compact popover on Escape instead of interrupting a running session', async () => {
+    await send(
+      { type: 'stream/sessions', sessions: [summary({ id: 's1', status: 'running' })] },
+      { type: 'route/changed', route: { view: 'session', id: 's1' } },
+      { type: 'ui/compact', open: true },
+    );
+    assert.equal(app.keyContext(/** @type {any} */ ({ target: document.body })).overlayOpen, true);
+    calls.length = 0;
+    pressEscape();
+    assert.deepEqual(calls, ['setCompact [false]']);
+  });
+
   it('shows the delete confirmation for the session picked and deletes only on confirm', async () => {
     await send({
       type: 'ui/dialog',

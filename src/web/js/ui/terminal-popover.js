@@ -4,7 +4,7 @@ import { make } from './dom.js';
 export function createTerminalPopover() {
   let command = '';
   const code = make('code');
-  const note = make('p', { class: 'terminal-note muted' });
+  const note = make('p', { class: 'popover-note muted' });
   const root = make(
     'div',
     {

@@ -46,12 +46,19 @@ export function toModelOptions(infos) {
 const isCount = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
 /**
- * @param {{percentage?: unknown, totalTokens?: unknown, maxTokens?: unknown}} usage
+ * A Claude Code that does not say whether it compacts on its own counts as one that does, so
+ * nothing offers a compaction it would make anyway.
+ * @param {{percentage?: unknown, totalTokens?: unknown, maxTokens?: unknown, isAutoCompactEnabled?: unknown}} usage
  * @returns {ContextUsage | null}
  */
-export function toContextUsage({ percentage, totalTokens, maxTokens }) {
+export function toContextUsage({ percentage, totalTokens, maxTokens, isAutoCompactEnabled }) {
   if (!isCount(percentage) || !isCount(totalTokens) || !isCount(maxTokens)) {
     return null;
   }
-  return { percentage: Math.round(percentage), totalTokens, maxTokens };
+  return {
+    percentage: Math.round(percentage),
+    totalTokens,
+    maxTokens,
+    autoCompact: isAutoCompactEnabled !== false,
+  };
 }

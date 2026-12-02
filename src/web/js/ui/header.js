@@ -18,6 +18,7 @@ import { icon } from './icons.js';
 import { createMcpPanel } from './mcp-panel.js';
 import { createModeSelect } from './mode-select.js';
 import { createModelSelect } from './model-select.js';
+import { createCompactPopover } from './compact-popover.js';
 import { createTaskPopover } from './task-popover.js';
 import { createTerminalPopover } from './terminal-popover.js';
 
@@ -45,6 +46,8 @@ const STATUS_LABELS = {
  * @param {(open: boolean) => void} deps.onMcp
  * @param {(open: boolean) => void} deps.onActivity
  * @param {(open: boolean) => void} deps.onTerminal
+ * @param {(open: boolean) => void} deps.onCompactOpen
+ * @param {(id: string) => void} deps.onCompact sends the compaction request to the session
  * @param {Pick<import('./app.js').Actions, 'reconnectMcp'|'setMcpEnabled'|'startMcpAuth'|'finishMcpAuth'>} deps.mcp
  */
 export function createHeader({
@@ -59,6 +62,8 @@ export function createHeader({
   onMcp,
   onActivity,
   onTerminal,
+  onCompactOpen,
+  onCompact,
   mcp,
 }) {
   const menu = make(
@@ -110,6 +115,20 @@ export function createHeader({
     make('progress', { class: 'context-meter', max: String(CONTEXT_FULL_PERCENT), hidden: true })
   );
   const costLabel = make('span', { class: 'topbar-cost muted', hidden: true });
+  const compactButton = /** @type {HTMLButtonElement} */ (
+    make(
+      'button',
+      {
+        type: 'button',
+        class: 'secondary small compact-button',
+        'aria-haspopup': 'dialog',
+        'aria-expanded': 'false',
+        hidden: true,
+      },
+      'Compact',
+    )
+  );
+  const compactPopover = createCompactPopover({ onConfirm: () => onCompact(sessionId) });
   const resume = make(
     'button',
     { type: 'button', class: 'secondary small', hidden: true },
@@ -161,6 +180,7 @@ export function createHeader({
   let tasksOpen = false;
   let mcpOpen = false;
   let terminalOpen = false;
+  let compactOpen = false;
   let activityOpen = false;
   let bellKey = '';
   let projectKey = '';
@@ -184,6 +204,7 @@ export function createHeader({
   backgroundPill.addEventListener('click', () => onTasks(!tasksOpen));
   mcpButton.addEventListener('click', () => onMcp(!mcpOpen));
   terminal.addEventListener('click', () => onTerminal(!terminalOpen));
+  compactButton.addEventListener('click', () => onCompactOpen(!compactOpen));
   activityToggle.addEventListener('click', () => onActivity(!activityOpen));
   bell.addEventListener('click', () => onBell());
   resume.addEventListener('click', () => onResume(sessionId));
@@ -206,6 +227,7 @@ export function createHeader({
     modelSelect.el,
     modeSelect.el,
     contextMeter,
+    compactButton,
     costLabel,
     resume,
     terminal,
@@ -215,6 +237,7 @@ export function createHeader({
     popover.el,
     mcpPanel.el,
     terminalPopover.el,
+    compactPopover.el,
   );
 
   /** @param {boolean} open */
@@ -242,11 +265,14 @@ export function createHeader({
     if (terminalOpen && !terminalPopover.el.contains(target) && !terminal.contains(target)) {
       onTerminal(false);
     }
+    if (compactOpen && !compactPopover.el.contains(target) && !compactButton.contains(target)) {
+      onCompactOpen(false);
+    }
   }
 
   /** @param {boolean} wasOpen */
   function syncOutsideListener(wasOpen) {
-    const isOpen = tasksOpen || mcpOpen || terminalOpen;
+    const isOpen = tasksOpen || mcpOpen || terminalOpen || compactOpen;
     if (isOpen && !wasOpen) {
       document.addEventListener('pointerdown', closeOnOutside, true);
     } else if (!isOpen && wasOpen) {
@@ -288,7 +314,7 @@ export function createHeader({
       backgroundPill.hidden = taskCount === 0;
       setChildren(backgroundLabelNode, backgroundLabel(taskCount));
       shownTasks = route.view === 'session' ? (state.tasks[route.id] ?? []) : [];
-      const wasOutsideListening = tasksOpen || mcpOpen || terminalOpen;
+      const wasOutsideListening = tasksOpen || mcpOpen || terminalOpen || compactOpen;
       const open = state.ui.tasksOpen && taskCount > 0;
       if (open !== tasksOpen) {
         tasksOpen = open;
@@ -314,6 +340,21 @@ export function createHeader({
       }
       terminal.hidden = command === '';
       terminalPopover.update(command, live, terminalShown);
+
+      const usage = live ? (summary?.context ?? null) : null;
+      const offerCompact =
+        usage !== null && !usage.autoCompact && usage.percentage >= CONTEXT_WARN_PERCENT;
+      const compactShown = state.ui.compactOpen && offerCompact;
+      if (compactShown !== compactOpen) {
+        compactOpen = compactShown;
+        compactButton.setAttribute('aria-expanded', String(compactShown));
+      }
+      compactButton.hidden = !offerCompact;
+      compactButton.disabled = summary?.status === 'running' || summary?.status === 'awaiting';
+      compactButton.title = compactButton.disabled
+        ? 'Compact once the turn ends'
+        : 'Compact the conversation to free context';
+      compactPopover.update(usage === null ? '' : contextLabel(usage), compactShown);
       syncOutsideListener(wasOutsideListening);
       mcpButton.hidden = !showMcp;
       mcpDot.className = `mcp-dot mcp-${mcpState.tone}`;
@@ -358,7 +399,6 @@ export function createHeader({
       if (model !== null && models.length > 0) {
         modelSelect.update(models, model);
       }
-      const usage = live ? (summary?.context ?? null) : null;
       contextMeter.hidden = usage === null;
       if (usage !== null) {
         const label = contextLabel(usage);

@@ -51,6 +51,8 @@ beforeEach(() => {
     onMcp: (open) => calls.push(`mcp ${open}`),
     onActivity: () => {},
     onTerminal: (open) => calls.push(`terminal ${open}`),
+    onCompactOpen: (open) => calls.push(`compact open ${open}`),
+    onCompact: (sessionId) => calls.push(`compact ${sessionId}`),
     mcp: {
       reconnectMcp: async (sessionId, name) => {
         calls.push(`reconnect ${sessionId} ${name}`);
@@ -192,7 +194,9 @@ describe('context meter', () => {
   for (const [name, { percentage, value, level }] of Object.entries(levels)) {
     it(`shows ${name} with the numbers on hover`, () => {
       header.update(
-        withSession({ context: { percentage, totalTokens: 1_000, maxTokens: 200_000 } }),
+        withSession({
+          context: { percentage, totalTokens: 1_000, maxTokens: 200_000, autoCompact: true },
+        }),
       );
       const label = `${percentage}% of the context used (1K of 200K tokens)`;
       assert.deepEqual(
@@ -209,7 +213,7 @@ describe('context meter', () => {
     header.update(
       withSession({
         status: 'failed',
-        context: { percentage: 5, totalTokens: 1, maxTokens: 10 },
+        context: { percentage: 5, totalTokens: 1, maxTokens: 10, autoCompact: true },
       }),
     );
     assert.equal(meter().hidden, true);
@@ -460,7 +464,7 @@ describe('open in Claude Code', () => {
       assert.equal(popover().hidden, false);
       assert.equal(button().getAttribute('aria-expanded'), 'true');
       assert.equal(one(popover(), 'code').textContent, command);
-      assert.match(one(popover(), '.terminal-note').textContent, note);
+      assert.match(one(popover(), '.popover-note').textContent, note);
       one(popover(), 'button').dispatchEvent(fakeEvent('click'));
       await settle();
       assert.deepEqual(copied, [command]);
@@ -470,5 +474,79 @@ describe('open in Claude Code', () => {
   it('is hidden, popover included, without a session to open', () => {
     header.update(run([{ type: 'ui/terminal', open: true }], draftState()));
     assert.deepEqual([button().hidden, popover().hidden], [true, true]);
+  });
+});
+
+describe('compact', () => {
+  const button = () => one(header.el, '.compact-button');
+  const popover = () => one(header.el, '.compact-popover');
+
+  /**
+   * @param {Partial<import('../../../src/protocol.js').ContextUsage>} context
+   * @param {Partial<import('../../../src/protocol.js').SessionSummary>} [fields]
+   * @param {boolean} [open]
+   */
+  const withContext = (context, fields = {}, open = false) =>
+    run(
+      [
+        {
+          type: 'stream/sessions',
+          sessions: [
+            summary({
+              context: {
+                percentage: 72,
+                totalTokens: 144_000,
+                maxTokens: 200_000,
+                autoCompact: false,
+                ...context,
+              },
+              ...fields,
+            }),
+          ],
+        },
+        { type: 'ui/compact', open },
+      ],
+      sessionState(),
+    );
+
+  /** @type {Record<string, {state: AppState, shown: boolean}>} */
+  const cases = {
+    'autocompact off at the warning level': { state: withContext({}), shown: true },
+    'autocompact off in the red': { state: withContext({ percentage: 95 }), shown: true },
+    'autocompact off below the warning level': {
+      state: withContext({ percentage: 69 }),
+      shown: false,
+    },
+    'autocompact on': { state: withContext({ autoCompact: true }), shown: false },
+    'a failed session': { state: withContext({}, { status: 'failed' }), shown: false },
+  };
+  for (const [name, { state, shown }] of Object.entries(cases)) {
+    it(`${shown ? 'offers' : 'does not offer'} to compact with ${name}`, () => {
+      header.update(state);
+      assert.equal(button().hidden, !shown);
+    });
+  }
+
+  it('waits for the turn to end', () => {
+    header.update(withContext({}, { status: 'running' }));
+    assert.deepEqual([button().hidden, button().disabled], [false, true]);
+    header.update(withContext({}, { status: 'idle' }));
+    assert.equal(button().disabled, false);
+  });
+
+  it('asks before compacting, then compacts the open session', () => {
+    header.update(withContext({}));
+    button().dispatchEvent(fakeEvent('click'));
+    assert.deepEqual(calls, ['compact open true']);
+    header.update(withContext({}, {}, true));
+    assert.equal(popover().hidden, false);
+    assert.match(popover().textContent, /72% of the context used/);
+    one(popover(), 'button').dispatchEvent(fakeEvent('click'));
+    assert.deepEqual(calls, ['compact open true', 'compact s1']);
+  });
+
+  it('keeps the popover closed once there is nothing to offer', () => {
+    header.update(withContext({ autoCompact: true }, {}, true));
+    assert.equal(popover().hidden, true);
   });
 });

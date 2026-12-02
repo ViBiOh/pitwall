@@ -59,16 +59,40 @@ test('model options are bounded in count and length', () => {
   assert.equal([...options[0].name].length, MODEL_TEXT_MAX_CHARS);
 });
 
-test('context usage keeps the three numbers, or nothing when one is unusable', () => {
+test('context usage keeps the three numbers and whether Claude Code compacts on its own, or nothing when a number is unusable', () => {
   /** @type {Record<string, {usage: Record<string, unknown>, want: unknown}>} */
   const cases = {
     'a usual answer': {
-      usage: { percentage: 54.6, totalTokens: 109_000, maxTokens: 200_000, categories: [] },
-      want: { percentage: 55, totalTokens: 109_000, maxTokens: 200_000 },
+      usage: {
+        percentage: 54.6,
+        totalTokens: 109_000,
+        maxTokens: 200_000,
+        categories: [],
+        isAutoCompactEnabled: true,
+      },
+      want: { percentage: 55, totalTokens: 109_000, maxTokens: 200_000, autoCompact: true },
     },
     'over the window': {
       usage: { percentage: 104, totalTokens: 208_000, maxTokens: 200_000 },
-      want: { percentage: 104, totalTokens: 208_000, maxTokens: 200_000 },
+      want: { percentage: 104, totalTokens: 208_000, maxTokens: 200_000, autoCompact: true },
+    },
+    'autocompact off': {
+      usage: {
+        percentage: 72,
+        totalTokens: 144_000,
+        maxTokens: 200_000,
+        isAutoCompactEnabled: false,
+      },
+      want: { percentage: 72, totalTokens: 144_000, maxTokens: 200_000, autoCompact: false },
+    },
+    'autocompact not a boolean': {
+      usage: {
+        percentage: 72,
+        totalTokens: 144_000,
+        maxTokens: 200_000,
+        isAutoCompactEnabled: 'no',
+      },
+      want: { percentage: 72, totalTokens: 144_000, maxTokens: 200_000, autoCompact: true },
     },
     'a missing field': { usage: { percentage: 3, totalTokens: 10 }, want: null },
     'a negative count': { usage: { percentage: 3, totalTokens: -1, maxTokens: 10 }, want: null },

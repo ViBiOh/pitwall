@@ -958,10 +958,20 @@ textarea:disabled {
   user-select: all;
 }
 
-.terminal-note {
+.popover-note {
   margin-top: var(--space-3);
   font-size: var(--text-xs);
   line-height: var(--leading-ui);
+}
+
+.compact-usage {
+  font-size: var(--text-sm);
+}
+
+.compact-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-3);
 }
 
 .task-head {

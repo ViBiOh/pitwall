@@ -61,7 +61,7 @@
  * @property {string|null} error         set when status is 'failed'
  */
 
-/** @typedef {{percentage: number, totalTokens: number, maxTokens: number}} ContextUsage  percentage is rounded and may pass 100; maxTokens is the window Claude Code compacts at */
+/** @typedef {{percentage: number, totalTokens: number, maxTokens: number, autoCompact: boolean}} ContextUsage  percentage is rounded and may pass 100; maxTokens is the window Claude Code compacts at; autoCompact is false only when Claude Code says it does not compact on its own */
 /**
  * A model Claude Code offers for the session, from supportedModels.
  * @typedef {object} ModelOption

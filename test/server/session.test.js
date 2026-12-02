@@ -398,6 +398,7 @@ test('the first init loads the models once and measures the context', async () =
     percentage: 12,
     totalTokens: 24_800,
     maxTokens: 200_000,
+    autoCompact: true,
   });
   assert.deepEqual([queries[0].calls.supportedModels, queries[0].calls.contextUsage], [1, 1]);
 });

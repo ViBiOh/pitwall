@@ -52,7 +52,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  * @property {boolean} showArchived     list archived past sessions too
  * @property {string[]} attention
  * @property {'off'|'on'|'denied'|'unsupported'} notify
- * @property {{drawerOpen: boolean, helpOpen: boolean, pickerOpen: boolean, tasksOpen: boolean, mcpOpen: boolean, terminalOpen: boolean, activityOpen: boolean, dialog: Dialog|null, toast: string|null, undoId: string|null, forceId: string|null}} ui  undoId is the session the toast offers to unarchive, forceId the one it offers to archive anyway
+ * @property {{drawerOpen: boolean, helpOpen: boolean, pickerOpen: boolean, tasksOpen: boolean, mcpOpen: boolean, terminalOpen: boolean, compactOpen: boolean, activityOpen: boolean, dialog: Dialog|null, toast: string|null, undoId: string|null, forceId: string|null}} ui  undoId is the session the toast offers to unarchive, forceId the one it offers to archive anyway
  */
 /**
  * @typedef {{type: 'boot/login', error: string|null}
@@ -97,6 +97,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  *   | {type: 'ui/tasks', open: boolean}
  *   | {type: 'ui/mcp', open: boolean}
  *   | {type: 'ui/terminal', open: boolean}
+ *   | {type: 'ui/compact', open: boolean}
  *   | {type: 'ui/activity', open: boolean}
  *   | {type: 'ui/dialog', dialog: Dialog|null}
  *   | {type: 'ui/toast', message: string|null, undoId?: string, forceId?: string}} Action
@@ -139,6 +140,7 @@ export const initialState = {
     tasksOpen: false,
     mcpOpen: false,
     terminalOpen: false,
+    compactOpen: false,
     activityOpen: false,
     dialog: null,
     toast: null,
@@ -385,6 +387,7 @@ export function reducer(state, action) {
           tasksOpen: false,
           mcpOpen: false,
           terminalOpen: false,
+          compactOpen: false,
         },
       };
     case 'past/loading':
@@ -474,6 +477,8 @@ export function reducer(state, action) {
       return { ...state, ui: { ...state.ui, mcpOpen: action.open } };
     case 'ui/terminal':
       return { ...state, ui: { ...state.ui, terminalOpen: action.open } };
+    case 'ui/compact':
+      return { ...state, ui: { ...state.ui, compactOpen: action.open } };
     case 'ui/activity':
       return { ...state, ui: { ...state.ui, activityOpen: action.open } };
     case 'ui/dialog':
