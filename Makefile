@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help start stop restart status url logs attach doctor init install check
+.PHONY: help start stop restart status url logs attach doctor init config install check
 
 # Only make VAR=value reaches the script, as PW_<NAME>, and $(value) passes the text as typed,
 # without expanding any $ in it. make exports variables of its command line and its environment
@@ -8,12 +8,12 @@ SETTINGS := DIR ROOT PROJECTS MODE NAME SESSION ARGS ENV_DENY NODE WAIT LAST FOL
 $(foreach name,$(SETTINGS),$(if $(findstring command line,$(origin $(name))),$(eval export PW_$(name) := $$(value $(name)))))
 unexport $(SETTINGS)
 
-help start stop restart status url logs attach doctor init:
+help start stop restart status url logs attach doctor init config:
 	@bash scripts/pitwall.sh $@
 
 install:
 	npm ci
-	@bash scripts/pitwall.sh init
+	@bash scripts/pitwall.sh init --ask
 	@bash scripts/pitwall.sh doctor
 
 check:

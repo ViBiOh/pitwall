@@ -31,7 +31,7 @@ Prerequisites:
    make install
    ```
 
-   `make install` runs `npm ci`, then `make init` (creates `.env` from `.env.example`, every line commented out, and keeps an existing `.env`), then `make doctor`. Do not use `--omit=optional`: the bundled Claude Code binary is an optional dependency.
+   `make install` runs `npm ci`, then `make init` (creates `.env` from `.env.example`, every line commented out, and keeps an existing `.env`), then `make doctor`. When it creates `.env` in a terminal, it asks the questions of `make config` in between (see step 3). Do not use `--omit=optional`: the bundled Claude Code binary is an optional dependency.
 
 2. Check the host. `make doctor` lists each prerequisite with a check mark or a cross and the fix, and exits with 1 when one fails:
 
@@ -55,7 +55,7 @@ Prerequisites:
 
    A `!` line is advice, not a failure. The sign in check looks at what exists (a credentials file, the macOS keychain item, `ANTHROPIC_API_KEY`, an `apiKeyHelper`) and never calls the model, so it can only say "could not verify" when it finds none of them but a `claude` binary exists.
 
-3. Configure it. Every key is optional, see [Configuration](#configuration): edit `.env`, at least `ROOT`. Run `make init` if `.env` is not there yet.
+3. Configure it. `make config` asks three questions and saves the answers in `.env`, keeping every other line: `ROOT`, the directory sessions may run in; `PROJECTS`, favorite directories inside it; and whether the browser is on another machine, reached through SSH (remote, the socket), or on this one (local, which puts `--port` in `ARGS`). Enter keeps the value shown, `-` empties `PROJECTS`, and an answer it refuses is asked again. Every key is optional, see [Configuration](#configuration), and `.env` can be edited by hand too.
 
 4. Start it. The server runs detached in tmux. `make start` waits until it listens, then prints how to reach it:
 
@@ -99,6 +99,7 @@ Prerequisites:
 | `make stop` | SIGTERM to the server, up to `WAIT` seconds (30) for it to exit, then SIGKILL, then the tmux server goes away |
 | `make restart` | Stop, then start. Needed after changing `.env` or the environment, which are read when the server starts |
 | `make doctor` | The checks of step 2 |
+| `make config` | The questions of step 3, to change `ROOT`, `PROJECTS` and remote or local at any time |
 | `make help` | Every command and setting |
 
 `make status` looks like this:

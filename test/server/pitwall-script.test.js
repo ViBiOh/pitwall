@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
   APP_DIR_NAME,
+  DEFAULT_URL_PORT,
   INSTANCE_NAME_RE,
   INSTANCES_DIR_NAME,
   LOGIN_LINK_MARKER,
@@ -93,6 +94,7 @@ if (!skip) {
     'grep',
     'id',
     'ls',
+    'mv',
     'rm',
     'sed',
     'sleep',
@@ -120,13 +122,14 @@ const SETTING_NAMES = [
 /**
  * `env` gives settings the way make hands them over, as PW_<NAME>; `raw` is the environment
  * exactly as written, which is where a variable of the user's shell would sit; `path` lists
- * directories of programs that come before the stubs.
+ * directories of programs that come before the stubs; `input` is what the script reads, then
+ * its input ends.
  * @param {string[]} args
- * @param {{env?: Record<string, string>, raw?: Record<string, string>, tmux?: boolean, path?: string[], command?: string[]}} [options]
+ * @param {{env?: Record<string, string>, raw?: Record<string, string>, tmux?: boolean, path?: string[], command?: string[], input?: string}} [options]
  */
 async function runScript(
   args,
-  { env = {}, raw = {}, tmux = true, path = [], command = [BASH, SCRIPT] } = {},
+  { env = {}, raw = {}, tmux = true, path = [], command = [BASH, SCRIPT], input = '' } = {},
 ) {
   const [program, ...prefix] = command;
   const given = Object.fromEntries(
@@ -136,7 +139,7 @@ async function runScript(
     ]),
   );
   try {
-    const { stdout, stderr } = await exec(program, [...prefix, ...args], {
+    const running = exec(program, [...prefix, ...args], {
       cwd: WORK,
       env: {
         PATH: [...path, ...(tmux ? [TMUX_DIR] : []), TOOLS].join(':'),
@@ -154,6 +157,8 @@ async function runScript(
         ...raw,
       },
     });
+    running.child.stdin?.end(input);
+    const { stdout, stderr } = await running;
     return { status: 0, stdout, stderr };
   } catch (err) {
     const failed = /** @type {{code: number, stdout: string, stderr: string}} */ (err);
@@ -1348,6 +1353,7 @@ test('every make target runs the script with its own name', { skip: skipMake }, 
     'attach',
     'doctor',
     'init',
+    'config',
   ]) {
     const { status, stdout } = await runMake(['-n', target]);
     assert.equal(status, 0, target);
@@ -1641,13 +1647,21 @@ test('the script keeps its constants in step with the server', { skip }, async (
   assert.equal(constant('STATE_INSTANCES_DIR'), INSTANCES_DIR_NAME);
   const packageJson = JSON.parse(await readFile(join(REPO, 'package.json'), 'utf8'));
   assert.equal(`>=${constant('MIN_NODE_MAJOR')}`, packageJson.engines.node);
+  assert.equal(constant('DEFAULT_PORT'), String(DEFAULT_URL_PORT));
 });
 
-test('make install runs npm ci, then doctor', { skip: skipMake }, async () => {
-  const { status, stdout } = await runMake(['-n', 'install']);
-  assert.equal(status, 0);
-  assert.equal(stdout, 'npm ci\nbash scripts/pitwall.sh init\nbash scripts/pitwall.sh doctor\n');
-});
+test(
+  'make install runs npm ci, then init with its questions, then doctor',
+  { skip: skipMake },
+  async () => {
+    const { status, stdout } = await runMake(['-n', 'install']);
+    assert.equal(status, 0);
+    assert.equal(
+      stdout,
+      'npm ci\nbash scripts/pitwall.sh init --ask\nbash scripts/pitwall.sh doctor\n',
+    );
+  },
+);
 
 test(
   'make keeps the plain setting names out of the script, whatever their origin',
@@ -1736,13 +1750,198 @@ test('init makes .env readable by its owner only', { skip }, async () => {
 
 test('init refuses an argument and a missing .env.example', { skip }, async () => {
   await reset();
-  const extra = await runScript(['init', '--root=/x']);
-  assert.equal(extra.status, 1);
-  assert.equal(extra.stderr, 'init takes no argument\n');
+  for (const args of [['--root=/x'], ['--ask', '--ask']]) {
+    const extra = await runScript(['init', ...args]);
+    assert.equal(extra.status, 1, args.join(' '));
+    assert.equal(extra.stderr, 'init takes no argument other than --ask\n', args.join(' '));
+  }
   const missing = await runScript(['init']);
   assert.equal(missing.status, 1);
   assert.equal(missing.stderr, `.env.example is missing from ${CHECKOUT}\n`);
   await assert.rejects(stat(ENV_FILE));
+});
+
+test('init --ask asks nothing when its input is not a terminal', { skip }, async () => {
+  await writeFile(EXAMPLE_FILE, EXAMPLE_TEXT);
+  try {
+    await reset();
+    const { status, stdout } = await runScript(['init', '--ask'], { input: '/elsewhere\n' });
+    assert.equal(status, 0);
+    assert.equal(stdout, INIT_CASES['no .env'].stdout);
+    assert.equal(await readFile(ENV_FILE, 'utf8'), EXAMPLE_TEXT);
+  } finally {
+    await rm(EXAMPLE_FILE, { force: true });
+  }
+});
+
+const APP_DIR = join(NARROW_ROOT, 'app');
+const API_DIR = join(NARROW_ROOT, 'api');
+const SAVED = `saved ${ENV_FILE}\n`;
+const RESTART_HINT = 'a server that runs already takes the new settings with make restart\n';
+const REMOTE_NEXT = `${SAVED}next: make start, then add the LocalForward line it prints to ~/.ssh/config on your laptop\n${RESTART_HINT}`;
+const LOCAL_NEXT = `${SAVED}next: make start, then open the login link it prints in a browser on this machine\n${RESTART_HINT}`;
+
+/** @param {string[]} answers one line each */
+const lines = (...answers) => answers.map((answer) => `${answer}\n`).join('');
+
+/** @type {Record<string, {before: string | null, input: string, after: string, stderr?: string, tail: string}>} */
+const CONFIG_CASES = {
+  'a new .env takes each answer under its example': {
+    before: null,
+    input: lines(NARROW_ROOT, `${APP_DIR} ${API_DIR}`, 'local', ''),
+    after: `#ROOT=~/code\nROOT=${NARROW_ROOT}\nPROJECTS=${APP_DIR} ${API_DIR}\nARGS=--port=33044\n`,
+    tail: LOCAL_NEXT,
+  },
+  'Enter keeps every value, and the other lines stay': {
+    before: `# mine\nROOT=${NARROW_ROOT}\nPROJECTS=${APP_DIR}\nARGS=--debug --port 4000\nNAME=box\n`,
+    input: lines('', '', '', ''),
+    after: `# mine\nROOT=${NARROW_ROOT}\nPROJECTS=${APP_DIR}\nARGS=--debug --port=4000\nNAME=box\n`,
+    tail: LOCAL_NEXT,
+  },
+  'remote drops only the port': {
+    before: 'ARGS=--port=4000 --url-port 4001 --debug\n',
+    input: lines(NARROW_ROOT, '-', 'remote'),
+    after: `ARGS=--url-port 4001 --debug\nROOT=${NARROW_ROOT}\n`,
+    tail: REMOTE_NEXT,
+  },
+  'local drops every flag that says where to listen': {
+    before: 'ARGS=--socket /tmp/x.sock --url-port=5 --name-flag\n',
+    input: lines(NARROW_ROOT, '', 'local', '4100'),
+    after: `ARGS=--name-flag --port=4100\nROOT=${NARROW_ROOT}\n`,
+    tail: LOCAL_NEXT,
+  },
+  'an empty answer for PROJECTS, - , removes it': {
+    before: `PROJECTS=${APP_DIR}\nROOT=${NARROW_ROOT}\n`,
+    input: lines('', '-', 'remote'),
+    after: `ROOT=${NARROW_ROOT}\n`,
+    tail: REMOTE_NEXT,
+  },
+  'the lines after the first one setting a key go': {
+    before: 'ROOT=/a\n# between\nROOT=/b\n',
+    input: lines(NARROW_ROOT, '', ''),
+    after: `ROOT=${NARROW_ROOT}\n# between\n`,
+    tail: REMOTE_NEXT,
+  },
+  'a refused answer is asked again': {
+    before: '',
+    input: lines(
+      'relative',
+      join(WORK, 'missing'),
+      NARROW_ROOT,
+      HOME_DIR,
+      '-',
+      'sideways',
+      'local',
+      '0',
+      '70000',
+      '4200',
+    ),
+    after: `ROOT=${NARROW_ROOT}\nARGS=--port=4200\n`,
+    stderr:
+      [
+        "ROOT must be an absolute path or start with ~, not 'relative'",
+        `ROOT ${join(WORK, 'missing')} is not a directory`,
+        `${HOME_DIR} is not inside ROOT ${NARROW_ROOT}`,
+        'answer remote or local',
+        'the port must be a number from 1 to 65535',
+        'the port must be a number from 1 to 65535',
+      ].join('\n') + '\n',
+    tail: LOCAL_NEXT,
+  },
+};
+
+test('config saves the answers in .env and keeps the rest', { skip }, async () => {
+  await mkdir(APP_DIR, { recursive: true });
+  await mkdir(API_DIR, { recursive: true });
+  await writeFile(EXAMPLE_FILE, '#ROOT=~/code\n#PROJECTS=~/a\n#ARGS=--x\n');
+  try {
+    for (const [name, want] of Object.entries(CONFIG_CASES)) {
+      await reset(want.before);
+      const { status, stdout, stderr } = await runScript(['config'], { input: want.input });
+      assert.equal(status, 0, `${name}: ${stderr}`);
+      assert.equal(stderr, want.stderr ?? '', name);
+      assert.ok(stdout.endsWith(want.tail), `${name}: ${stdout}`);
+      const saved = (await readFile(ENV_FILE, 'utf8'))
+        .split('\n')
+        .filter((line) => !['#ROOT=~/code', '#PROJECTS=~/a', '#ARGS=--x'].includes(line))
+        .join('\n');
+      const wanted = want.after
+        .split('\n')
+        .filter((line) => line !== '#ROOT=~/code')
+        .join('\n');
+      assert.equal(saved, wanted, name);
+      assert.equal((await stat(ENV_FILE)).mode & 0o777, 0o600, name);
+      assert.deepEqual(await nodeCalls(), [], name);
+    }
+  } finally {
+    await rm(EXAMPLE_FILE, { force: true });
+  }
+});
+
+test('config puts each answer right under its commented example', { skip }, async () => {
+  await writeFile(EXAMPLE_FILE, '#ROOT=~/code\n\n#PROJECTS=~/a\n\n#ARGS=--x\n');
+  try {
+    await reset();
+    const { status } = await runScript(['config'], {
+      input: lines(NARROW_ROOT, APP_DIR, 'local', ''),
+    });
+    assert.equal(status, 0);
+    assert.equal(
+      await readFile(ENV_FILE, 'utf8'),
+      `#ROOT=~/code\nROOT=${NARROW_ROOT}\n\n#PROJECTS=~/a\nPROJECTS=${APP_DIR}\n\n#ARGS=--x\nARGS=--port=33044\n`,
+    );
+  } finally {
+    await rm(EXAMPLE_FILE, { force: true });
+  }
+});
+
+test('config offers the values given on the command line', { skip }, async () => {
+  await reset('');
+  const { status, stdout } = await runScript(['config', '--root', NARROW_ROOT], {
+    input: lines('', '', ''),
+  });
+  assert.equal(status, 0);
+  assert.ok(
+    stdout.startsWith(`Sessions may only run inside this directory (ROOT) [${NARROW_ROOT}]: `),
+  );
+  assert.equal(await readFile(ENV_FILE, 'utf8'), `ROOT=${NARROW_ROOT}\n`);
+});
+
+/** @type {Record<string, {before: string, link?: boolean, input: string, stderr: string}>} */
+const CONFIG_REFUSALS = {
+  'no valid answer before the end of the input': {
+    before: `ROOT=${join(WORK, 'gone')}\n`,
+    input: '',
+    stderr: `ROOT ${join(WORK, 'gone')} is not a directory\nconfig: no valid answer before the end of the input\n`,
+  },
+  'a .env it cannot parse': {
+    before: 'FOO=1\n',
+    input: '',
+    stderr:
+      '.env line 1: unknown key FOO; the keys are DIR ROOT PROJECTS MODE NAME SESSION ARGS ENV_DENY\n',
+  },
+  'a .env that is a symbolic link': {
+    before: 'ROOT=/x\n',
+    link: true,
+    input: '',
+    stderr: `.env is a symbolic link, config does not replace it; edit ${ENV_FILE} by hand\n`,
+  },
+};
+
+test('config changes nothing when it cannot finish', { skip }, async () => {
+  const target = join(WORK, 'env-target');
+  for (const [name, want] of Object.entries(CONFIG_REFUSALS)) {
+    await reset(want.link ? null : want.before);
+    if (want.link) {
+      await writeFile(target, want.before);
+      await symlink(target, ENV_FILE);
+    }
+    const { status, stderr } = await runScript(['config'], { input: want.input });
+    assert.equal(status, 1, name);
+    assert.equal(stderr, want.stderr, name);
+    assert.equal(await readFile(ENV_FILE, 'utf8'), want.before, name);
+    await rm(target, { force: true });
+  }
 });
 
 test('.env.example documents every key and parses once uncommented', { skip }, async () => {

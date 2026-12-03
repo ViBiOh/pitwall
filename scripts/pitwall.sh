@@ -9,6 +9,8 @@ DEFAULT_SESSION=pitwall
 RESERVED_SESSION=default
 SESSION_PATTERN='^[A-Za-z0-9_-]{1,32}$'
 MIN_NODE_MAJOR=26
+DEFAULT_PORT=33044
+LISTEN_FLAGS=(--port --url-port --socket)
 LOGIN_MARKER='login link:'
 TMUX_LABEL_PREFIX=pw-
 TAG_OPTION='@pitwall'
@@ -70,6 +72,9 @@ commands:
   doctor    check node, tmux, the install, the Claude Code sign in, the state directory and the
             settings; one line per check, exit status 1 when one fails
   init      create .env from .env.example, every line commented out; an existing .env is kept
+            (with --ask, then ask the questions of config when it created .env in a terminal)
+  config    ask for ROOT, PROJECTS and whether the browser runs on this machine, and save the
+            answers in .env; Enter keeps the value shown, every other line of .env is kept
   help      print this text
 
 settings, taken from make VAR=value (or the options and PW_<NAME> variables below), then from .env,
@@ -1057,11 +1062,7 @@ cmd_doctor() {
 }
 
 # noclobber makes the creation fail rather than replace a .env written in the meantime.
-cmd_init() {
-  if [[ -e "$ENV_FILE" || -L "$ENV_FILE" ]]; then
-    echo ".env already exists, left as is: $ENV_FILE"
-    return 0
-  fi
+create_env_file() {
   if [[ ! -f "$ENV_EXAMPLE" ]]; then
     die ".env.example is missing from $CHECKOUT"
   fi
@@ -1072,7 +1073,302 @@ cmd_init() {
   ); then
     die "could not create $ENV_FILE"
   fi
+}
+
+# make install asks only on a first install, and only when someone can answer.
+cmd_init() {
+  if [[ -e "$ENV_FILE" || -L "$ENV_FILE" ]]; then
+    echo ".env already exists, left as is: $ENV_FILE"
+    return 0
+  fi
+  create_env_file
+  if [[ "${1:-}" == --ask && -t 0 ]]; then
+    echo "created $ENV_FILE"
+    load_config
+    configure
+    return 0
+  fi
   echo "created $ENV_FILE; the defaults apply until you uncomment a line, start with ROOT"
+}
+
+# Sets ANSWER to the line read, or to the default $2 for an empty line. Once the input has ended,
+# every question takes its default.
+ask() {
+  local line=''
+  if [[ -n "$2" ]]; then
+    printf '%s [%s]: ' "$1" "$2"
+  else
+    printf '%s: ' "$1"
+  fi
+  if [[ -z "$INPUT_ENDED" ]] && IFS= read -r line; then
+    line="$(trim "$line")"
+  else
+    INPUT_ENDED=1
+    line="$(trim "$line")"
+    echo
+  fi
+  ANSWER="${line:-$2}"
+}
+
+# An answer that is refused is asked again, unless nothing more can be read.
+refuse_answer() {
+  printf '%s\n' "$1" >&2
+  if [[ -n "$INPUT_ENDED" ]]; then
+    die 'config: no valid answer before the end of the input'
+  fi
+}
+
+ask_root() {
+  local path current="$ROOT"
+  if [[ -z "$current" ]]; then
+    current='~'
+  fi
+  while true; do
+    ask 'Sessions may only run inside this directory (ROOT)' "$current"
+    if ! path="$(expand_home "$ANSWER" ROOT 2>&1)"; then
+      refuse_answer "$path"
+      continue
+    fi
+    if [[ ! -d "$path" ]]; then
+      refuse_answer "ROOT $path is not a directory"
+      continue
+    fi
+    break
+  done
+  NEW_ROOT="$ANSWER"
+  ROOT_PATH="${path%/}"
+  if is_home "$path"; then
+    echo 'note: ROOT is your home directory; a narrower one keeps sessions out of the rest'
+  fi
+}
+
+# Prints what is wrong with the PROJECTS words of $1 and fails, or prints nothing.
+projects_problem() {
+  local word path
+  set -f
+  # shellcheck disable=SC2086
+  for word in $1; do
+    if ! path="$(expand_home "$word" PROJECTS 2>&1)"; then
+      set +f
+      printf '%s' "$path"
+      return 1
+    fi
+    if [[ ! -d "$path" ]]; then
+      set +f
+      printf '%s is not a directory' "$word"
+      return 1
+    fi
+    path="${path%/}"
+    if [[ "$path" != "$ROOT_PATH" && "$path/" != "$ROOT_PATH/"* ]]; then
+      set +f
+      printf '%s is not inside ROOT %s' "$word" "${ROOT_PATH:-/}"
+      return 1
+    fi
+  done
+  set +f
+}
+
+ask_projects() {
+  local problem
+  while true; do
+    ask 'Favorite directories inside ROOT, separated by spaces, - for none (PROJECTS)' "$PROJECTS"
+    if [[ "$ANSWER" == - ]]; then
+      ANSWER=''
+    fi
+    if ! problem="$(projects_problem "$ANSWER")"; then
+      refuse_answer "$problem"
+      continue
+    fi
+    break
+  done
+  NEW_PROJECTS="$ANSWER"
+}
+
+# True when the word $1 is one of the flags that follow it, as --flag or --flag=value.
+is_one_of_flags() {
+  local word="$1" flag
+  shift
+  for flag in "$@"; do
+    if [[ "$word" == "$flag" || "$word" == "$flag="* ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Prints the port ARGS gives with --port, or nothing.
+args_port() {
+  local word next=''
+  set -f
+  # shellcheck disable=SC2086
+  for word in $ARGS; do
+    if [[ -n "$next" ]]; then
+      set +f
+      printf '%s' "$word"
+      return 0
+    fi
+    case "$word" in
+      --port) next=1 ;;
+      --port=*)
+        set +f
+        printf '%s' "${word#--port=}"
+        return 0
+        ;;
+    esac
+  done
+  set +f
+}
+
+# Prints the words of ARGS without the flags given as arguments, written --flag=value or
+# --flag value.
+args_without_flags() {
+  local word skip='' kept=''
+  set -f
+  # shellcheck disable=SC2086
+  for word in $ARGS; do
+    if [[ -n "$skip" ]]; then
+      skip=''
+      continue
+    fi
+    if is_one_of_flags "$word" "$@"; then
+      if [[ "$word" != *=* ]]; then
+        skip=1
+      fi
+      continue
+    fi
+    kept+="${kept:+ }$word"
+  done
+  set +f
+  printf '%s' "$kept"
+}
+
+is_port() {
+  local pattern='^[1-9][0-9]{0,4}$'
+  if [[ "$1" =~ $pattern && "$1" -le 65535 ]]; then
+    return 0
+  fi
+  return 1
+}
+
+# A remote server listens on its socket, reached through ssh; a local one on 127.0.0.1, where the
+# browser of the same machine opens it. The login link takes the port of --port by default, and
+# --port cannot be combined with --socket, so local drops every flag that says where to listen.
+ask_place() {
+  local current place=remote kept
+  current="$(args_port)"
+  if [[ -n "$current" ]]; then
+    place=local
+  fi
+  while true; do
+    ask 'Is the browser on another machine, through SSH (remote), or on this one (local)' "$place"
+    case "$ANSWER" in
+      remote | local) break ;;
+    esac
+    refuse_answer 'answer remote or local'
+  done
+  PLACE="$ANSWER"
+  if [[ "$PLACE" == remote ]]; then
+    NEW_ARGS="$(args_without_flags --port)"
+    return 0
+  fi
+  while true; do
+    ask 'Port of the page on 127.0.0.1' "${current:-$DEFAULT_PORT}"
+    if is_port "$ANSWER"; then
+      break
+    fi
+    refuse_answer 'the port must be a number from 1 to 65535'
+  done
+  kept="$(args_without_flags "${LISTEN_FLAGS[@]}")"
+  NEW_ARGS="${kept:+$kept }--port=$ANSWER"
+}
+
+# Puts KEY=VALUE in ENV_LINES where the first line setting KEY was, else under its commented
+# example, else at the end. The other lines setting KEY go, since the last one would win. An empty
+# VALUE leaves KEY unset, so the default applies.
+set_env_line() {
+  local key="$1" entry="$1=$2" line text placed='' example=-1
+  local -a lines=()
+  if [[ -z "$2" ]]; then
+    placed=1
+  fi
+  for line in ${ENV_LINES[@]+"${ENV_LINES[@]}"}; do
+    text="$(trim "${line%$'\r'}")"
+    if [[ "$text" != '#'* && "$text" == *=* && "$(trim "${text%%=*}")" == "$key" ]]; then
+      if [[ -z "$placed" ]]; then
+        lines+=("$entry")
+        placed=1
+      fi
+      continue
+    fi
+    lines+=("$line")
+    if [[ "$example" -lt 0 && "$text" == "#$key="* ]]; then
+      example="${#lines[@]}"
+    fi
+  done
+  if [[ -z "$placed" && "$example" -ge 0 ]]; then
+    lines=("${lines[@]:0:example}" "$entry" "${lines[@]:example}")
+  elif [[ -z "$placed" ]]; then
+    lines+=("$entry")
+  fi
+  ENV_LINES=(${lines[@]+"${lines[@]}"})
+}
+
+read_env_lines() {
+  local line
+  ENV_LINES=()
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    ENV_LINES+=("$line")
+  done <"$ENV_FILE"
+}
+
+# The new file is written next to .env, then renamed over it, so .env is never left half written.
+write_env_lines() {
+  local next="$ENV_FILE.config.$$"
+  if ! (
+    umask 077
+    set -o noclobber
+    printf '%s\n' ${ENV_LINES[@]+"${ENV_LINES[@]}"} >"$next"
+  ); then
+    rm -f -- "$next"
+    die "could not write $next"
+  fi
+  if ! mv -f -- "$next" "$ENV_FILE"; then
+    rm -f -- "$next"
+    die "could not replace $ENV_FILE"
+  fi
+}
+
+configure() {
+  INPUT_ENDED=''
+  ask_root
+  ask_projects
+  ask_place
+  read_env_lines
+  set_env_line ROOT "$NEW_ROOT"
+  set_env_line PROJECTS "$NEW_PROJECTS"
+  set_env_line ARGS "$NEW_ARGS"
+  write_env_lines
+  echo "saved $ENV_FILE"
+  if [[ "$PLACE" == local ]]; then
+    echo 'next: make start, then open the login link it prints in a browser on this machine'
+  else
+    echo 'next: make start, then add the LocalForward line it prints to ~/.ssh/config on your laptop'
+  fi
+  echo 'a server that runs already takes the new settings with make restart'
+}
+
+# .env is read with the settings given to this command on top, so make config ROOT=~/code offers
+# ~/code.
+cmd_config() {
+  if [[ -L "$ENV_FILE" ]]; then
+    die ".env is a symbolic link, config does not replace it; edit $ENV_FILE by hand"
+  fi
+  if [[ ! -e "$ENV_FILE" ]]; then
+    create_env_file
+    echo "created $ENV_FILE"
+  fi
+  load_config
+  configure
 }
 
 # Which setting an option names, so that a typo is an error and nothing is assigned by guess.
@@ -1137,12 +1433,12 @@ main() {
       usage
       ;;
     init)
-      if [[ "$#" -gt 0 ]]; then
-        die 'init takes no argument'
+      if [[ "$#" -gt 1 ]] || [[ "$#" -eq 1 && "$1" != --ask ]]; then
+        die 'init takes no argument other than --ask'
       fi
-      cmd_init
+      cmd_init "$@"
       ;;
-    start | stop | restart | status | url | logs | attach | serve | doctor)
+    start | stop | restart | status | url | logs | attach | serve | doctor | config)
       parse_options "$@"
       if [[ -n "$CHECK" && "$command" != status ]]; then
         die '--check only applies to status'
