@@ -275,6 +275,8 @@ Host devbox-pitwall
 
 Remove the `LocalForward` from your shell entry: every shell would try to bind the laptop port again and, with `ExitOnForwardFailure`, fail.
 
+If your shell entry forwards other sockets that Claude Code relies on, such as a `RemoteForward` for a browser opener, a proxy or a local service, copy those lines to this entry too. The tunnel is the connection that stays open, so the forwards it carries keep working after your shells close. Only forwards to a fixed address carry over this way. `ForwardAgent` makes a new socket for each connection, and the server keeps the `SSH_AUTH_SOCK` of the shell that ran `make start`.
+
 - **In a pane you never look at:** run `ssh devbox-pitwall` in a terminal pane or tmux window you keep open. `SessionType none` opens no shell, like `ssh -N` (OpenSSH 8.7 or newer), so the pane holds only the tunnel and its messages. Ctrl-C closes it.
 - **In the background:** `ssh -f devbox-pitwall` connects, then detaches. To close it, end the process that holds the laptop port:
 
