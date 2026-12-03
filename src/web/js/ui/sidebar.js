@@ -346,7 +346,6 @@ export function createSidebar({
         make('span', { class: 'row-title' }, revealInvisible(item.title)),
         item.archived ? make('span', { class: 'chip' }, 'archived') : null,
         item.recentlyActive ? make('span', { class: 'chip chip-warn' }, 'recently active') : null,
-        item.gitBranch ? make('span', { class: 'chip' }, revealInvisible(item.gitBranch)) : null,
         make('span', { class: 'row-meta' }, relativeTime(item.lastModified, now)),
       ),
       trigger,
@@ -382,7 +381,6 @@ export function createSidebar({
       item.title,
       relativeTime(item.lastModified, now),
       item.recentlyActive,
-      item.gitBranch,
       item.archived,
       item.id === selected,
     ].join('|');

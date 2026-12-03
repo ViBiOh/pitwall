@@ -79,6 +79,24 @@ test('subagent stream events are ignored and subagent blocks keep their parent',
   assert.equal(list[0].parentToolUseId, 'tool-1');
 });
 
+test('only main thread assistant messages report the turn as working', () => {
+  const working = (/** @type {any[]} */ messages) =>
+    run(messages).filter((out) => out.kind === 'working').length;
+  const cases = {
+    'main thread text': [[assistantText({ messageId: 'm', text: 'x' })], 1],
+    'main thread thinking': [[assistantThinking({ messageId: 'm', thinking: 'x' })], 1],
+    'main thread tool use': [
+      [assistantToolUse({ messageId: 'm', toolUseId: 't', name: 'Bash', input: {} })],
+      1,
+    ],
+    'subagent text': [[assistantText({ messageId: 'm', text: 'x', parent: 'tool-1' })], 0],
+    'stream deltas only': [streamText({ messageId: 'm', chunks: ['x'] }), 0],
+  };
+  for (const [name, [messages, expected]] of Object.entries(cases)) {
+    assert.equal(working(/** @type {any[]} */ (messages)), expected, name);
+  }
+});
+
 test('tool_use and tool_result pair up by id', () => {
   const list = events(
     run([

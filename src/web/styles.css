@@ -1792,6 +1792,8 @@ textarea:disabled {
 .thumb {
   position: relative;
   display: grid;
+  /* An auto track would grow to a tall image's natural height and overflow the thumb */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   width: 64px;
   height: 64px;

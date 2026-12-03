@@ -220,6 +220,28 @@ test('queued turns keep the session running and session_state_changed overrides'
   assert.equal(summaryOf(session).status, 'running');
 });
 
+test('main thread output marks a turn Claude Code started without a state change', async () => {
+  const { manager, queries } = setup();
+  const session = await manager.create({ prompt: 'a' });
+  const [query] = queries;
+  session.send('queued while the turn ends');
+  query.emit(result({ queued: 0 }));
+  await settle();
+  assert.equal(summaryOf(session).status, 'idle');
+
+  query.emit(assistantText({ messageId: 'sub', parent: 'tool-1', text: 'subagent' }));
+  await settle();
+  assert.equal(summaryOf(session).status, 'idle');
+
+  query.emit(assistantToolUse({ messageId: 'main', toolUseId: 'tool-2', name: 'Bash', input: {} }));
+  await settle();
+  assert.equal(summaryOf(session).status, 'running');
+
+  query.emit(result({ queued: 0 }));
+  await settle();
+  assert.equal(summaryOf(session).status, 'idle');
+});
+
 test('lastActivityAt moves on send, turn end and permission events only', async () => {
   const { manager, queries } = setup();
   const session = await manager.create({});

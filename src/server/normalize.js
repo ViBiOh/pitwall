@@ -40,7 +40,8 @@ import { clipTaskText, createTaskTracker } from './tasks.js';
  *   | {kind: 'tasks', tasks: import('../protocol.js').BackgroundTask[]}
  *   | {kind: 'meta', sdkSessionId?: string, model?: string, permissionMode?: string}
  *   | {kind: 'turn', ok: boolean, queuedTurnCount: number | null, costUsd: number | null}
- *   | {kind: 'state', state: string}} Output
+ *   | {kind: 'state', state: string}
+ *   | {kind: 'working'}} Output
  */
 
 const API_ERRORS = new Map([
@@ -193,6 +194,11 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
     }
     if (msg.error) {
       out.push(notice('error', API_ERRORS.get(msg.error) ?? `API error: ${msg.error}`));
+    }
+    // Claude Code can run a turn without reporting session_state_changed, as when it takes a
+    // message queued while the previous turn was ending, so the main thread speaking proves it
+    if (parentToolUseId === null) {
+      out.push({ kind: 'working' });
     }
     for (const [index, block] of blocksOf(msg.message).entries()) {
       if (block.type === 'text') {

@@ -494,6 +494,12 @@ export class LiveSession {
         void this.#measureContext();
         void this.#refreshBranch();
         break;
+      case 'working':
+        if (!this.#turnActive) {
+          this.#turnActive = true;
+          this.#onChange();
+        }
+        break;
       case 'state':
         this.#turnActive = output.state !== 'idle';
         if (output.state === 'idle') {
