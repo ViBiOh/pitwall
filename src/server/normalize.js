@@ -1,6 +1,5 @@
 import { MILLIS_PER_SECOND } from './constants.js';
 import { imageMeta, isImageMediaType } from './images.js';
-import { createPlanTracker } from './plan.js';
 import { clipTaskText, createTaskTracker } from './tasks.js';
 
 /** @typedef {import('./sdk.js').SDKMessage} SDKMessage */
@@ -39,7 +38,6 @@ import { clipTaskText, createTaskTracker } from './tasks.js';
  * @typedef {{kind: 'event', event: EventInput}
  *   | {kind: 'progress', data: ProgressData}
  *   | {kind: 'tasks', tasks: import('../protocol.js').BackgroundTask[]}
- *   | {kind: 'plan', items: import('../protocol.js').PlanItem[]}
  *   | {kind: 'meta', sdkSessionId?: string, model?: string, permissionMode?: string}
  *   | {kind: 'turn', ok: boolean, queuedTurnCount: number | null, costUsd: number | null}
  *   | {kind: 'state', state: string}} Output
@@ -134,11 +132,10 @@ function isPatch(value) {
 const noticeLevel = (priority) => (priority === 'low' || priority === 'medium' ? 'info' : 'warn');
 
 /**
- * @param {{mode: 'live' | 'history', now?: () => number, onIgnored?: (what: string) => void, plan?: import('./plan.js').PlanState}} options
+ * @param {{mode: 'live' | 'history', now?: () => number, onIgnored?: (what: string) => void}} options
  */
-export function createNormalizer({ mode, now = Date.now, onIgnored = () => {}, plan: planSeed }) {
+export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} }) {
   const tasks = createTaskTracker({ now });
-  const plan = createPlanTracker(planSeed);
   /** @type {Map<string, string[]>} */
   const blockQueues = new Map();
   let currentMessageId = '';
@@ -217,9 +214,6 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {}, p
           }),
         );
       } else if (block.type === 'tool_use') {
-        if (!parentToolUseId) {
-          plan.use({ toolUseId: block.id ?? '', name: block.name ?? '', input: block.input });
-        }
         out.push(
           asEvent({
             type: 'tool_use',
@@ -246,8 +240,7 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {}, p
       const structured = results.length === 1 ? msg.tool_use_result : undefined;
       const patch = /** @type {{structuredPatch?: unknown} | undefined} */ (structured)
         ?.structuredPatch;
-      /** @type {Output[]} */
-      const out = results.map((block) =>
+      return results.map((block) =>
         asEvent({
           type: 'tool_result',
           toolUseId: block.tool_use_id,
@@ -257,18 +250,6 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {}, p
           patch: isPatch(patch) ? patch : null,
         }),
       );
-      for (const block of results) {
-        const items = plan.finish({
-          toolUseId: block.tool_use_id ?? '',
-          isError: !!block.is_error,
-          text: joinText(block.content),
-          structured,
-        });
-        if (items) {
-          out.push({ kind: 'plan', items });
-        }
-      }
-      return out;
     }
     const text = joinText(content, { omitImages: true });
     const images = imagesOf(blocksOf(msg.message));
@@ -425,8 +406,6 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {}, p
   }
 
   return {
-    plan: plan.state,
-
     /**
      * @param {SDKMessage | ApiMessage} msg
      * @returns {Output[]}

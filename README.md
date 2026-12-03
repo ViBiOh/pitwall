@@ -6,7 +6,7 @@ pitwall runs on a remote host (a dev box, a VM, a server) next to your code, and
 
 - Several sessions at once, across the projects under one root, with resume, archive and cleanup of past sessions.
 - Approvals in the page: allow once, deny with feedback, or allow for the session. Questions and plans have their own cards.
-- A plan strip with each session's task list, a panel for its MCP servers (status, reconnect, enable, sign in), background tasks and images in messages.
+- A panel for each session's MCP servers (status, reconnect, enable, sign in), background tasks and images in messages.
 - No build step, no database, no account: one Node process and files in your state directory.
 
 ## How it works
@@ -123,7 +123,6 @@ Using the page:
 
 - **Sessions:** start one with New session, or resume a past session of a project from the sidebar. Sessions keep running when the tab is closed, until the server stops.
 - **Cleanup:** a past session can be archived (hidden, kept on disk) or deleted for good, one by one or in bulk by age and project. Bulk cleanup shows a count first and skips sessions that are open here or modified in the last 2 minutes, since they may be open in a terminal. Deleting one of those asks you to confirm. A delete removes the transcript from the Claude Code projects directory.
-- **Plan:** the strip above the composer shows the session's task list (from `TodoWrite` and the task tools) with its progress, and the sidebar shows `done/total` for each live session. It stays hidden when your Claude Code build does not offer those tools.
 - **Modes:** the mode selector shows the mode in effect, as reported by Claude Code.
 - **Model and context:** the model selector shows the model of the session and switches it among those Claude Code offers. The bar next to the cost fills with the context in use; hover it for the percentage and token counts. When autocompact is off in Claude Code, a Compact button appears next to it once the bar turns yellow (70%), and asks before it compacts.
 - **Images:** paste, drop or attach up to 4 images per message.

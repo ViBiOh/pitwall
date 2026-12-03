@@ -208,34 +208,6 @@ describe('sessions in the app', () => {
     { type: 'route/changed', route: { view: 'session', id: 's1' } },
   ];
 
-  it('shows the plan of the open session right above the message box', async () => {
-    await send(...openLive, {
-      type: 'stream/plan',
-      sessionId: 's1',
-      items: [{ id: '1', content: 'Write', activeForm: 'Writing', status: 'in_progress' }],
-    });
-    const strip = one(root, '.plan-strip');
-    assert.equal(strip.hidden, false);
-    const siblings = strip.parentNode.childNodes;
-    assert.equal(siblings[siblings.indexOf(strip) + 1], one(root, '.composer'));
-  });
-
-  it('hides the plan strip for a session without a plan', async () => {
-    await send(...openLive);
-    assert.equal(one(root, '.plan-strip').hidden, true);
-  });
-
-  it('shows the plan progress on the row of the live session', async () => {
-    await send(
-      {
-        type: 'stream/sessions',
-        sessions: [{ ...LIVE, plan: { done: 3, total: 7, current: null } }],
-      },
-      { type: 'route/changed', route: { view: 'home' } },
-    );
-    assert.match(one(root, '.plan-badge').textContent, /^3\/7/);
-  });
-
   it('opens the next and the previous session in the order the sidebar lists them', async () => {
     await send(...openLive);
     calls.length = 0;

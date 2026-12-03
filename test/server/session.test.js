@@ -27,7 +27,6 @@ import {
   sessionState,
   streamText,
   system,
-  toolResult,
 } from '../helpers/sdk-fixtures.js';
 import { settle } from '../helpers/wait.js';
 
@@ -933,82 +932,6 @@ test('the sandbox of Claude Code may not read the state directory or a socket ou
     assert.deepEqual(sandbox, { filesystem: { denyRead: denied } }, name);
     assert.equal('enabled' in sandbox, false, name);
   }
-});
-
-/** @param {string} name @param {object} input @param {string} toolUseId */
-const toolCall = (name, input, toolUseId) =>
-  assistantToolUse({ messageId: `m-${toolUseId}`, toolUseId, name, input });
-
-test('the plan follows TodoWrite and reaches the summary and the listeners', async () => {
-  const { manager, queries } = setup();
-  const session = await manager.create({});
-  assert.equal(summaryOf(session).plan, null);
-  /** @type {object[][]} */
-  const seen = [];
-  const unsubscribe = session.onPlan((items) => seen.push(items));
-  const todos = [
-    { content: 'Write tests', status: 'completed', activeForm: 'Writing tests' },
-    { content: 'Fix bug', status: 'in_progress', activeForm: 'Fixing the bug' },
-    { content: 'Ship', status: 'pending', activeForm: 'Shipping' },
-  ];
-  queries[0].emit(toolCall('TodoWrite', { todos }, 't1'), toolResult({ toolUseId: 't1' }));
-  await settle();
-  assert.deepEqual(summaryOf(session).plan, { done: 1, total: 3, current: 'Fixing the bug' });
-  assert.deepEqual(
-    session.plan.map((item) => item.status),
-    ['completed', 'in_progress', 'pending'],
-  );
-  assert.equal(seen.length, 1);
-
-  queries[0].emit(toolCall('TodoWrite', { todos }, 't2'), toolResult({ toolUseId: 't2' }));
-  await settle();
-  assert.equal(seen.length, 1, 'an identical plan is not announced again');
-
-  unsubscribe();
-  queries[0].emit(toolCall('TodoWrite', { todos: [] }, 't3'), toolResult({ toolUseId: 't3' }));
-  await settle();
-  assert.equal(summaryOf(session).plan, null);
-  assert.equal(seen.length, 1);
-});
-
-test('a resumed session goes on with the plan rebuilt from its transcript', async () => {
-  const pastId = '22222222-2222-4222-8222-222222222222';
-  const created = (/** @type {string} */ toolUseId, /** @type {string} */ subject) => [
-    toolCall('TaskCreate', { subject, description: subject }, toolUseId),
-    toolResult({
-      toolUseId,
-      text: `Task #${toolUseId.slice(-1)} created successfully: ${subject}`,
-    }),
-  ];
-  const { manager, queries } = setup({
-    agentOptions: {
-      past: [{ sessionId: pastId, summary: 'old', lastModified: 1, cwd: WORK_DIR }],
-      messages: { [pastId]: [...created('t1', 'Design'), ...created('t2', 'Build')] },
-    },
-  });
-  const session = await manager.create({ resume: pastId });
-  assert.deepEqual(summaryOf(session).plan, { done: 0, total: 2, current: null });
-  queries[0].emit(
-    toolCall('TaskUpdate', { taskId: '1', status: 'completed' }, 't3'),
-    toolResult({
-      toolUseId: 't3',
-      structured: { success: true, taskId: '1', updatedFields: ['status'] },
-    }),
-    toolCall('TaskUpdate', { taskId: '2', status: 'in_progress', activeForm: 'Building' }, 't4'),
-    toolResult({
-      toolUseId: 't4',
-      structured: { success: true, taskId: '2', updatedFields: ['status'] },
-    }),
-  );
-  await settle();
-  assert.deepEqual(summaryOf(session).plan, { done: 1, total: 2, current: 'Building' });
-  assert.deepEqual(
-    session.plan.map((item) => [item.id, item.content, item.status]),
-    [
-      ['1', 'Design', 'completed'],
-      ['2', 'Build', 'in_progress'],
-    ],
-  );
 });
 
 test('the MCP panel stops with the session, closed or failed', async () => {

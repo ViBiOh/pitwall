@@ -58,17 +58,6 @@ describe('describeTool', () => {
       'markdown',
     ],
     Task: ['Task', { description: 'Do it', prompt: 'look' }, 'Do it', 'markdown'],
-    TodoWrite: [
-      'TodoWrite',
-      {
-        todos: [
-          { content: 'a', status: 'pending' },
-          { content: 'b', status: 'completed' },
-        ],
-      },
-      '2 todos',
-      'todos',
-    ],
     AskUserQuestion: [
       'AskUserQuestion',
       { questions: [{ question: 'Which one?' }] },
@@ -117,22 +106,7 @@ describe('describeTool', () => {
     );
   });
 
-  it('falls back to pending for an unknown todo status', () => {
-    const { detail } = describeTool(
-      'TodoWrite',
-      { todos: [{ content: 'a', status: 'completed" onclick="x' }] },
-      CWD,
-    );
-    assert.equal(detail.kind === 'todos' && detail.items[0].status, 'pending');
-  });
-
-  it('reveals invisible characters in todos and the Bash description', () => {
-    const todos = describeTool(
-      'TodoWrite',
-      { todos: [{ content: 'a\u202Eb', status: 'pending' }] },
-      CWD,
-    );
-    assert.ok(todos.detail.kind === 'todos' && todos.detail.items[0].text.includes('U+202E'));
+  it('reveals invisible characters in the Bash description', () => {
     const bash = describeTool('Bash', { command: 'ls', description: 'x\u202Ey' }, CWD);
     assert.ok(bash.detail.kind === 'command' && bash.detail.description.includes('U+202E'));
   });
@@ -216,7 +190,6 @@ describe('describeTool', () => {
         { isolation: 'worktree' },
         { isolation: 'Isolation: worktree' },
       ],
-      TodoWrite: [['todos', 'extra'], { todos: [{ content: '«todos»', status: 'pending' }] }, {}],
       AskUserQuestion: [['questions', 'answers'], { questions: [{ question: '«questions»' }] }, {}],
       ExitPlanMode: [['plan', 'allowedPrompts'], {}, {}],
       mcp__github__create_issue: [['title', 'body', 'labels'], {}, {}],
@@ -325,14 +298,11 @@ describe('describeTool', () => {
       'Read',
       'Edit',
       'MultiEdit',
-      'TodoWrite',
       'AskUserQuestion',
       'Agent',
       'mcp__a__b',
     ]) {
-      assert.doesNotThrow(() =>
-        describeTool(tool, { command: 1, edits: 'x', todos: [null], questions: 7 }, CWD),
-      );
+      assert.doesNotThrow(() => describeTool(tool, { command: 1, edits: 'x', questions: 7 }, CWD));
     }
   });
 });

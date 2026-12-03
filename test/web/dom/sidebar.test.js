@@ -321,34 +321,6 @@ const rowOf = (/** @type {string} */ sessionId) =>
 const headings = () => all(sidebar.el, '.project-heading').map((node) => node.textContent);
 
 describe('live session rows', () => {
-  it('shows the plan progress as text a screen reader hears in full', () => {
-    sidebar.update(
-      stateWithSessions([summary({ id: 's1', plan: { done: 3, total: 7, current: 'Testing' } })]),
-      0,
-    );
-    const badge = one(rowOf('s1'), '.plan-badge');
-    assert.equal(badge.textContent, '3/73 of 7 plan steps done');
-    assert.equal(badge.getAttribute('title'), '3 of 7 plan steps done');
-    assert.equal(one(badge, '[aria-hidden="true"]').textContent, '3/7');
-  });
-
-  it('shows no badge without a plan, and follows the plan as it moves', () => {
-    sidebar.update(stateWithSessions([summary({ id: 's1' })]), 0);
-    assert.equal(rowOf('s1').querySelector('.plan-badge'), null);
-    sidebar.update(
-      stateWithSessions([summary({ id: 's1', plan: { done: 1, total: 2, current: null } })]),
-      0,
-    );
-    assert.match(one(rowOf('s1'), '.plan-badge').textContent, /^1\/2/);
-    sidebar.update(
-      stateWithSessions([summary({ id: 's1', plan: { done: 2, total: 2, current: null } })]),
-      0,
-    );
-    assert.match(one(rowOf('s1'), '.plan-badge').textContent, /^2\/2/);
-    sidebar.update(stateWithSessions([summary({ id: 's1' })]), 0);
-    assert.equal(rowOf('s1').querySelector('.plan-badge'), null);
-  });
-
   it('names the status dot in text', () => {
     sidebar.update(stateWithSessions([summary({ id: 's1', status: 'awaiting' })]), 0);
     assert.equal(one(one(rowOf('s1'), '.status-dot'), '.sr-only').textContent, 'awaiting');

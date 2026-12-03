@@ -583,10 +583,10 @@ test('a stream replays the MCP servers after the task list and before the models
   const { mcp, open, session } = await start(t);
   mcp.servers = [{ name: 'alpha', status: 'connected' }];
   const stream = await open({ path: `/api/stream?session=${session.id}` });
-  const frames = await stream.take(8);
+  const frames = await stream.take(7);
   assert.deepEqual(
     frames.map((frame) => frame.event ?? 'retry'),
-    ['retry', 'hello', 'sessions', 'reset', 'tasks', 'mcp', 'models', 'plan'],
+    ['retry', 'hello', 'sessions', 'reset', 'tasks', 'mcp', 'models'],
   );
   assert.equal(frames[5].id, undefined);
   assert.equal(frames[5].data.sessionId, session.id);

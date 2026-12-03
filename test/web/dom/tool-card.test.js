@@ -260,23 +260,3 @@ describe('tool card result', () => {
     assert.equal(body(second).querySelector('.link-button'), null);
   });
 });
-
-describe('tool card todos', () => {
-  const todos = [
-    { content: 'Write tests', status: 'completed', activeForm: 'Writing tests' },
-    { content: 'Fix bug', status: 'in_progress', activeForm: 'Fixing bug' },
-    { content: 'Ship', status: 'pending', activeForm: 'Shipping' },
-  ];
-
-  it('draws a real list with the shared marks and the status in text', () => {
-    const node = card(transcriptOf('t1', 'TodoWrite', { todos }));
-    open(node);
-    const rows = all(one(body(node), '.todos'), 'li');
-    assert.equal(one(body(node), '.todos').tagName, 'UL');
-    assert.deepEqual(
-      rows.map((row) => row.textContent),
-      ['☑Completed: Write tests', '◐In progress: Fix bug', '☐Pending: Ship'],
-    );
-    assert.ok(rows[1].classList.contains('todo-in_progress'));
-  });
-});

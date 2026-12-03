@@ -9,7 +9,6 @@ import { createCleanupDialog } from './cleanup-dialog.js';
 import { createDeleteDialog } from './delete-dialog.js';
 import { createLogin } from './login.js';
 import { createPicker } from './picker.js';
-import { createPlanStrip } from './plan-strip.js';
 import { createPinned } from './permission-card.js';
 import { createHelp } from './shortcuts.js';
 import { createSidebar } from './sidebar.js';
@@ -120,7 +119,6 @@ export function createApp({ store, actions, root }) {
     onNotice: actions.notify,
   });
   const banner = createConnectionBanner({ onRetry: actions.retryStream, onReload: actions.reload });
-  const plan = createPlanStrip();
   const activity = createActivityPanel({ onClose: () => actions.setActivity(false) });
   const help = createHelp({ onClose: () => actions.setHelp(false) });
   const picker = createPicker({
@@ -156,7 +154,6 @@ export function createApp({ store, actions, root }) {
     banner.el,
     transcript.el,
     pinned.el,
-    plan.el,
     composer.el,
   );
   const layout = make(
@@ -204,7 +201,6 @@ export function createApp({ store, actions, root }) {
     banner.update(state);
     transcript.update(state);
     pinned.update(state);
-    plan.update(state);
     layout.dataset.activity = activity.update(state) ? 'open' : 'closed';
     picker.update(state, state.ui.pickerOpen);
     composer.update(state);

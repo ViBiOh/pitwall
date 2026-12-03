@@ -1,6 +1,5 @@
 import { diffLines, diffStats, fromStructuredPatch, toHunks } from '../lib/diff.js';
 import { revealInvisible } from '../lib/format.js';
-import { planMark, planStatusText } from '../lib/plan.js';
 import { describeTool } from '../lib/tool-summary.js';
 import { COLLAPSED_RESULT_LINES, ICON_SMALL } from '../constants.js';
 import { isRowCapped, renderDiff } from './diff-view.js';
@@ -192,22 +191,6 @@ function detailNodes(detail, diffs) {
       return [keyValueView(detail.pairs)];
     case 'markdown':
       return [renderMd(detail.text)];
-    case 'todos':
-      return [
-        make(
-          'ul',
-          { class: 'todos' },
-          detail.items.map((todo) =>
-            make(
-              'li',
-              { class: `todo todo-${todo.status}` },
-              make('span', { class: 'todo-mark', 'aria-hidden': 'true' }, planMark(todo.status)),
-              make('span', { class: 'sr-only' }, `${planStatusText(todo.status)}: `),
-              todo.text,
-            ),
-          ),
-        ),
-      ];
     case 'question':
       return [
         make(

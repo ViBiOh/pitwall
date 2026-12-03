@@ -3,14 +3,7 @@ import { test } from 'node:test';
 import { startTestApp } from '../helpers/app.js';
 import { createFakeAgent } from '../helpers/fake-agent.js';
 import { LOCAL_HOST, openSse, openStalled, request } from '../helpers/http.js';
-import {
-  assistantText,
-  assistantToolUse,
-  backgroundTasks,
-  init,
-  system,
-  toolResult,
-} from '../helpers/sdk-fixtures.js';
+import { assistantText, backgroundTasks, init, system } from '../helpers/sdk-fixtures.js';
 import { makeTmpDir } from '../helpers/tmp.js';
 import { settle, waitFor } from '../helpers/wait.js';
 
@@ -177,10 +170,10 @@ test('a trace stream replays the whole ring after the task list on every connect
   await settle();
   const logId = await session.logId();
   const cases = {
-    'fresh connection': { headers: {}, frameCount: 14 },
+    'fresh connection': { headers: {}, frameCount: 13 },
     'valid Last-Event-ID': {
       headers: { 'Last-Event-ID': `${logId}-3` },
-      frameCount: 10,
+      frameCount: 9,
     },
   };
   for (const [name, { headers, frameCount }] of Object.entries(cases)) {
@@ -241,7 +234,7 @@ test('an id at the end of the log replays nothing', async (t) => {
     path: SESSION_QUERY(session.id),
     headers: { 'Last-Event-ID': `${logId}-2` },
   });
-  await stream.nextEvent('plan');
+  await stream.nextEvent('models');
   await settle();
   assert.deepEqual(stream.pending(), []);
 });
@@ -304,7 +297,7 @@ test('a malformed session id is a 400', async (t) => {
 test('progress is streamed but never logged, and closing the session sends session_gone', async (t) => {
   const { session, queries, open, call } = await start(t);
   const stream = await open({ path: SESSION_QUERY(session.id) });
-  await stream.nextEvent('plan');
+  await stream.nextEvent('models');
   queries[0].emit({ type: 'tool_progress', tool_use_id: 't', elapsed_time_seconds: 4 });
   const progress = await stream.nextEvent('progress');
   assert.deepEqual(progress.data, { toolUseId: 't', elapsedSeconds: 4 });
@@ -448,49 +441,6 @@ test('a pending approval survives log eviction and is replayed on reconnect', as
   });
   assert.equal(decided.status, 200);
   assert.equal((await asking).behavior, 'deny');
-});
-
-test('the plan is replayed on every connect and streamed as full snapshots, never numbered', async (t) => {
-  const { session, queries, open } = await start(t);
-  const stream = await open({ path: SESSION_QUERY(session.id) });
-  assert.deepEqual((await stream.nextEvent('plan')).data.items, []);
-  queries[0].emit(
-    assistantToolUse({
-      messageId: 'm1',
-      toolUseId: 'todo-1',
-      name: 'TodoWrite',
-      input: {
-        todos: [
-          { content: 'Write tests', status: 'in_progress', activeForm: 'Writing tests' },
-          { content: 'Ship', status: 'pending' },
-        ],
-      },
-    }),
-    toolResult({ toolUseId: 'todo-1', text: 'ok' }),
-  );
-  const live = await stream.nextEvent('plan');
-  const logId = await session.logId();
-  const expected = [
-    ['Write tests', 'in_progress', 'Writing tests'],
-    ['Ship', 'pending', null],
-  ];
-  const shape = (/** @type {any} */ frame) =>
-    frame.data.items.map((/** @type {any} */ item) => [item.content, item.status, item.activeForm]);
-  assert.equal(live.id, undefined);
-  assert.equal(live.data.sessionId, session.id);
-  assert.deepEqual(shape(live), expected);
-
-  const cases = {
-    'fresh connection': {},
-    'valid Last-Event-ID': { 'Last-Event-ID': `${logId}-1` },
-    'stale Last-Event-ID': { 'Last-Event-ID': 'garbage' },
-  };
-  for (const [name, headers] of Object.entries(cases)) {
-    const replayed = await open({ path: SESSION_QUERY(session.id), headers });
-    const frame = await replayed.nextEvent('plan');
-    assert.equal(frame.id, undefined, name);
-    assert.deepEqual(shape(frame), expected, name);
-  }
 });
 
 test('the MCP servers are replayed on connect and pushed to every stream when they change', async (t) => {

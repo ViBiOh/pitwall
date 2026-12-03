@@ -1,6 +1,5 @@
 import { HISTORY_CACHE_MAX, PROTOCOL_VERSION } from '../constants.js';
 import { sameServers } from './mcp.js';
-import { samePlan } from './plan.js';
 import { sameTasks } from './tasks.js';
 import { appendTrace } from './trace.js';
 import { applyEvents, applyProgress, applyReset, emptyTranscript } from './transcript.js';
@@ -13,7 +12,6 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
 /** @typedef {import('../../../protocol.js').ResetData} ResetData */
 /** @typedef {import('../../../protocol.js').ProgressData} ProgressData */
 /** @typedef {import('../../../protocol.js').BackgroundTask} BackgroundTask */
-/** @typedef {import('../../../protocol.js').PlanItem} PlanItem */
 /** @typedef {import('../../../protocol.js').McpServerView} McpServerView */
 /** @typedef {import('../../../protocol.js').ModelOption} ModelOption */
 /** @typedef {import('../../../protocol.js').TraceEntry} TraceEntry */
@@ -38,7 +36,6 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  * @property {Route} route
  * @property {Record<string, Transcript>} live
  * @property {Record<string, BackgroundTask[]>} tasks live background tasks of the sessions with any
- * @property {Record<string, PlanItem[]>} plan plan of the sessions that keep one
  * @property {Record<string, McpServerView[]>} mcp MCP servers of the sessions the stream has reported on
  * @property {Record<string, ModelOption[]>} models models Claude Code offers, for the sessions whose list arrived
  * @property {{sessionId: string|null, entries: TraceEntry[]}} trace activity of the session the stream follows, empty unless the panel is open
@@ -68,7 +65,6 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  *   | {type: 'stream/events', sessionId: string, entries: {event: SessionEvent, frameId: string}[]}
  *   | {type: 'stream/progress', sessionId: string, data: ProgressData}
  *   | {type: 'stream/tasks', sessionId: string, tasks: BackgroundTask[]}
- *   | {type: 'stream/plan', sessionId: string, items: PlanItem[]}
  *   | {type: 'stream/mcp', sessionId: string, servers: McpServerView[]}
  *   | {type: 'stream/models', sessionId: string, models: ModelOption[]}
  *   | {type: 'stream/trace', sessionId: string, entries: TraceEntry[]}
@@ -119,7 +115,6 @@ export const initialState = {
   route: { view: 'home' },
   live: {},
   tasks: {},
-  plan: {},
   mcp: {},
   models: {},
   trace: { sessionId: null, entries: [] },
@@ -252,7 +247,6 @@ export function reducer(state, action) {
           bootId: action.bootId,
           live: {},
           tasks: {},
-          plan: {},
           mcp: {},
           models: {},
           trace: emptyTrace,
@@ -271,7 +265,6 @@ export function reducer(state, action) {
         attention: attention.length === state.attention.length ? state.attention : attention,
         live: onlyIds(state.live, liveIds),
         tasks: onlyIds(state.tasks, liveIds),
-        plan: onlyIds(state.plan, liveIds),
         mcp: onlyIds(state.mcp, liveIds),
         models: onlyIds(state.models, liveIds),
         lastEventIds: onlyIds(state.lastEventIds, liveIds),
@@ -325,18 +318,6 @@ export function reducer(state, action) {
         ui: ended ? { ...state.ui, tasksOpen: false } : state.ui,
       };
     }
-    case 'stream/plan': {
-      if (samePlan(state.plan[action.sessionId] ?? [], action.items)) {
-        return state;
-      }
-      return {
-        ...state,
-        plan:
-          action.items.length === 0
-            ? without(state.plan, action.sessionId)
-            : { ...state.plan, [action.sessionId]: action.items },
-      };
-    }
     case 'stream/mcp': {
       const before = state.mcp[action.sessionId];
       if (before && sameServers(before, action.servers)) {
@@ -370,7 +351,6 @@ export function reducer(state, action) {
         ...state,
         live: without(state.live, action.sessionId),
         tasks: without(state.tasks, action.sessionId),
-        plan: without(state.plan, action.sessionId),
         mcp: without(state.mcp, action.sessionId),
         models: without(state.models, action.sessionId),
         trace: state.trace.sessionId === action.sessionId ? initialState.trace : state.trace,

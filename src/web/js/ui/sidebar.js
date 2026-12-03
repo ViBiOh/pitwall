@@ -1,6 +1,5 @@
 import { ICON_MEDIUM, ICON_SMALL } from '../constants.js';
 import { relativeTime, revealInvisible } from '../lib/format.js';
-import { planBadge } from '../lib/plan.js';
 import { projectName, projectOptions } from '../lib/projects.js';
 import { openCwd, serverProjects, sidebarGroups } from '../lib/selectors.js';
 import { backgroundLabel } from '../lib/tasks.js';
@@ -268,7 +267,6 @@ export function createSidebar({
    * @param {number} now
    */
   function liveRow(session, state, selected, now) {
-    const plan = planBadge(session.plan);
     return make(
       'li',
       null,
@@ -294,14 +292,6 @@ export function createSidebar({
               make('span', { class: 'sr-only' }, 'Needs attention'),
             )
           : null,
-        plan === null
-          ? null
-          : make(
-              'span',
-              { class: 'plan-badge', title: plan.title },
-              make('span', { 'aria-hidden': 'true' }, plan.text),
-              make('span', { class: 'sr-only' }, plan.title),
-            ),
         session.backgroundTasks > 0
           ? make(
               'span',
@@ -375,8 +365,6 @@ export function createSidebar({
       session.title,
       session.status,
       session.backgroundTasks,
-      session.plan?.done,
-      session.plan?.total,
       relativeTime(session.lastActivityAt, now),
       session.id === selected,
       state.attention.includes(session.id),

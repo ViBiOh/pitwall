@@ -30,7 +30,7 @@ function resumePoint(header, log) {
  * Replays the retained log, then forwards live frames, one write at a time and in order, waiting
  * for the socket to drain. Frames that pile up behind a slow client are bounded: past the limit
  * the stream is cut and the client replays from its last event id when it reconnects.
- * The tasks, MCP and plan snapshots and the trace ring follow the log replay on every connect.
+ * The tasks, MCP and models snapshots and the trace ring follow the log replay on every connect.
  * None is numbered, so they never move the client's last event id; the trace is sent only to
  * clients that ask.
  * @param {LiveSession} session
@@ -64,7 +64,6 @@ function follow(session, lastEventId, writer, { trace, onOverflow }) {
     { event: 'tasks', data: { sessionId, tasks: session.tasks } },
     { event: 'mcp', data: { sessionId, servers: session.mcp.servers() } },
     { event: 'models', data: { sessionId, models: session.models } },
-    { event: 'plan', data: { sessionId, items: session.plan } },
   );
   /** @param {import('../protocol.js').TraceEntry} entry */
   const traceFrame = (entry) => ({ event: 'trace', data: { sessionId, entry } });
@@ -127,7 +126,6 @@ function follow(session, lastEventId, writer, { trace, onOverflow }) {
     session.onTasks((tasks) => enqueue({ event: 'tasks', data: { sessionId, tasks } })),
     session.mcp.onChange((servers) => enqueue({ event: 'mcp', data: { sessionId, servers } })),
     session.mcp.watch(),
-    session.onPlan((items) => enqueue({ event: 'plan', data: { sessionId, items } })),
     session.onModels((models) => enqueue({ event: 'models', data: { sessionId, models } })),
     session.onGone(() => enqueue({ event: 'session_gone', data: { sessionId } })),
     ...(trace ? [session.trace.subscribe((entry) => enqueue(traceFrame(entry)))] : []),

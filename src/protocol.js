@@ -27,17 +27,6 @@
  * @property {string | null} lastProgress   latest one line status from Claude Code, clamped
  */
 
-/** @typedef {'pending'|'in_progress'|'completed'} PlanStatus */
-/**
- * One line of a session's plan, as Claude Code wrote it.
- * @typedef {object} PlanItem
- * @property {string} id             stable while the plan lives: the task id for the task tools, the position for TodoWrite
- * @property {string} content        clamped to PLAN_TEXT_MAX_CHARS
- * @property {string|null} activeForm   present continuous form shown while in progress, clamped; null when Claude Code gave none
- * @property {PlanStatus} status
- */
-/** @typedef {{done: number, total: number, current: string|null}} PlanSummary  current is the activeForm, else the content, of the first item in progress */
-
 /**
  * @typedef {object} SessionSummary
  * @property {string} id                 SDK session UUID (also the URL id)
@@ -55,7 +44,6 @@
  * @property {number} turns              completed turns
  * @property {number} pending            pending permission requests
  * @property {number} backgroundTasks    live background tasks (subagents, shells, monitors), at most MAX_TASKS
- * @property {PlanSummary|null} plan     progress of the plan the session keeps (TodoWrite or the task tools), null without one
  * @property {string|null} attention     what the oldest pending request is about: the tool name, never text written by the model; "Sign in to <server>" for a link and "Auto mode: <tool>" for a classifier review
  * @property {number|null} costUsd       latest cumulative total_cost_usd
  * @property {string|null} error         set when status is 'failed'
@@ -165,7 +153,6 @@
 /** @typedef {{sessionId: string}} SessionGoneData */
 /** @typedef {{toolUseId: string, elapsedSeconds: number}} ProgressData */
 /** @typedef {{sessionId: string, tasks: BackgroundTask[]}} TasksData  full snapshot, sent after every (re)connect replay and on every change */
-/** @typedef {{sessionId: string, items: PlanItem[]}} PlanData  full snapshot, sent after the tasks frame on every (re)connect replay and on every change; an empty list means no plan */
 /** @typedef {{sessionId: string, servers: McpServerView[]}} McpData  full snapshot, sent after the tasks frame on every (re)connect replay and on every change */
 /** @typedef {{sessionId: string, entry: TraceEntry}} TraceData  only with ?trace=1; the whole retained ring is replayed oldest first after the tasks frame on every connect, then live entries */
 

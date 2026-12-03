@@ -68,7 +68,6 @@ export function summary(overrides = {}) {
     turns: 0,
     pending: 0,
     backgroundTasks: 0,
-    plan: null,
     attention: null,
     costUsd: null,
     context: null,

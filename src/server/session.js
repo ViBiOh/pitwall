@@ -19,7 +19,6 @@ import { createMcpPanel } from './mcp.js';
 import { toContextUsage, toModelOptions } from './models.js';
 import { createNormalizer } from './normalize.js';
 import { createPermissionBroker } from './permission-broker.js';
-import { summarizePlan } from './plan.js';
 import { createScrubber } from './scrub.js';
 import { createTrace } from './trace.js';
 
@@ -32,7 +31,6 @@ import { createTrace } from './trace.js';
 /** @typedef {import('../protocol.js').SessionEvent} SessionEvent */
 /** @typedef {import('../protocol.js').ImageAttachment} ImageAttachment */
 /** @typedef {import('../protocol.js').BackgroundTask} BackgroundTask */
-/** @typedef {import('../protocol.js').PlanItem} PlanItem */
 /** @typedef {import('../protocol.js').ModelOption} ModelOption */
 /** @typedef {import('../protocol.js').ContextUsage} ContextUsage */
 
@@ -59,10 +57,6 @@ export class LiveSession {
   #taskListeners = new Set();
   /** @type {BackgroundTask[]} */
   #tasks = [];
-  /** @type {Set<(items: PlanItem[]) => void>} */
-  #planListeners = new Set();
-  /** @type {PlanItem[]} */
-  #plan = [];
   /** @type {Set<(models: ModelOption[]) => void>} */
   #modelListeners = new Set();
   /** @type {ModelOption[]} */
@@ -120,7 +114,7 @@ export class LiveSession {
    * @param {string | null} deps.resumedFromBranch branch the transcript recorded last, null for a new session
    * @param {(cwd: string) => Promise<string | null>} deps.readBranch
    * @param {string | null} deps.title
-   * @param {{events: SessionEvent[], trimmed: boolean, plan: import('./plan.js').PlanState} | null} deps.prefill
+   * @param {{events: SessionEvent[], trimmed: boolean} | null} deps.prefill
    * @param {string | null} deps.prompt
    * @param {ImageAttachment[]} deps.images
    */
@@ -148,11 +142,9 @@ export class LiveSession {
     this.cwd = cwd;
     this.trace = createTrace({ now, secrets });
     this.#scrub = createScrubber(secrets);
-    this.#plan = prefill?.plan.items ?? [];
     this.#normalizer = createNormalizer({
       mode: 'live',
       now,
-      plan: prefill?.plan,
       onIgnored: (what) =>
         log.debug(`session ${sessionId.slice(0, SHORT_ID_CHARS)} ignored ${what}`),
     });
@@ -246,7 +238,6 @@ export class LiveSession {
       turns: this.#turns,
       pending: this.broker.pendingCount(),
       backgroundTasks: this.#tasks.length,
-      plan: summarizePlan(this.#plan),
       attention: this.broker.oldestPending(),
       costUsd: this.#costUsd,
       context: this.#context,
@@ -274,16 +265,6 @@ export class LiveSession {
   onTasks(listener) {
     this.#taskListeners.add(listener);
     return () => this.#taskListeners.delete(listener);
-  }
-
-  get plan() {
-    return this.#plan;
-  }
-
-  /** @param {(items: PlanItem[]) => void} listener */
-  onPlan(listener) {
-    this.#planListeners.add(listener);
-    return () => this.#planListeners.delete(listener);
   }
 
   get models() {
@@ -418,15 +399,6 @@ export class LiveSession {
     }
   }
 
-  /** @param {PlanItem[]} items */
-  #setPlan(items) {
-    this.#plan = items;
-    for (const listener of this.#planListeners) {
-      listener(items);
-    }
-    this.#onChange();
-  }
-
   #status() {
     if (this.#failed) {
       return 'failed';
@@ -498,9 +470,6 @@ export class LiveSession {
         break;
       case 'tasks':
         this.#setTasks(output.tasks);
-        break;
-      case 'plan':
-        this.#setPlan(output.items);
         break;
       case 'meta':
         this.#sdkSessionId = output.sdkSessionId ?? this.#sdkSessionId;

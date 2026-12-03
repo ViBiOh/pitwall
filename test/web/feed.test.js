@@ -171,13 +171,6 @@ describe('feed frames', () => {
       },
     ],
     [
-      'plan',
-      {
-        send: frame('plan', { sessionId: 's2', items: [] }),
-        want: { type: 'stream/plan', sessionId: 's2', items: [] },
-      },
-    ],
-    [
       'mcp',
       {
         send: frame('mcp', { sessionId: 's2', servers: [] }),

@@ -8,7 +8,6 @@ import { oneLine, relPath, revealInvisible } from './format.js';
  *   | {kind: 'diff', path: string, edits: DiffEdit[]}
  *   | {kind: 'pairs', pairs: [string, string][]}
  *   | {kind: 'markdown', text: string}
- *   | {kind: 'todos', items: {text: string, status: string}[]}
  *   | {kind: 'question', questions: string[]}
  *   | {kind: 'json', text: string}} ToolDetail
  */
@@ -23,8 +22,6 @@ import { oneLine, relPath, revealInvisible } from './format.js';
  * @property {[string, string][]} extras top level input keys that neither the detail nor a flag shows
  */
 /** @typedef {Omit<ToolDescription, 'flags'|'extras'> & {shown: string[]}} ToolBody */
-
-const TODO_STATUSES = new Set(['pending', 'in_progress', 'completed']);
 
 /**
  * @param {unknown} value
@@ -300,22 +297,6 @@ function describeBody(name, input, cwd) {
         detail: { kind: 'markdown', text: str(input.prompt) },
         shown: ['prompt'],
       };
-    case 'TodoWrite': {
-      const todos = records(input.todos);
-      return {
-        label: 'Todos',
-        summary: `${todos.length} todos`,
-        icon: 'list',
-        detail: {
-          kind: 'todos',
-          items: todos.map((todo) => ({
-            text: revealInvisible(str(todo.content) || str(todo.activeForm)),
-            status: TODO_STATUSES.has(str(todo.status)) ? str(todo.status) : 'pending',
-          })),
-        },
-        shown: ['todos'],
-      };
-    }
     case 'AskUserQuestion': {
       const questions = records(input.questions).map((item) => revealInvisible(str(item.question)));
       return {

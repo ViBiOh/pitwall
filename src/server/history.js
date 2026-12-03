@@ -21,7 +21,7 @@ import { createNormalizer } from './normalize.js';
 /** @typedef {import('../protocol.js').PastSession} PastSession */
 /** @typedef {import('../protocol.js').ArchivedFilter} ArchivedFilter */
 /** @typedef {Awaited<ReturnType<Agent['listSessions']>>[number]} SessionInfo */
-/** @typedef {{events: import('../protocol.js').SessionEvent[], trimmed: boolean, plan: import('./plan.js').PlanState}} HistoryEvents */
+/** @typedef {{events: import('../protocol.js').SessionEvent[], trimmed: boolean}} HistoryEvents */
 
 /**
  * @param {SessionInfo} info
@@ -133,7 +133,6 @@ export function createHistory({ agent, root, now = Date.now }) {
       return {
         events: log.all(),
         trimmed: messages.length > HISTORY_MAX_MESSAGES || log.evictedThrough > 0,
-        plan: normalizer.plan(),
       };
     } finally {
       release();

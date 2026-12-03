@@ -188,9 +188,6 @@ export function createFeed({
         case 'tasks':
           dispatch({ type: 'stream/tasks', sessionId: data.sessionId, tasks: data.tasks });
           break;
-        case 'plan':
-          dispatch({ type: 'stream/plan', sessionId: data.sessionId, items: data.items });
-          break;
         case 'mcp':
           dispatch({ type: 'stream/mcp', sessionId: data.sessionId, servers: data.servers });
           break;
