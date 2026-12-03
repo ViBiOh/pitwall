@@ -301,6 +301,20 @@ describe('transcript view updates', () => {
     assert.equal(scroller().scrollTop, 1000);
   });
 
+  it('brings a reader who scrolled up to the bottom when a message is sent', () => {
+    Object.defineProperty(scroller(), 'scrollHeight', { value: 1000, configurable: true });
+    const state = withEvents([event('user', { uuid: 'u1', text: 'first' }), ...notices(3)]);
+    view.update(state);
+    scroller().scrollTop = 0;
+    scroller().dispatchEvent(/** @type {any} */ ({ type: 'scroll' }));
+    view.update(withEvents(notices(1), state));
+    assert.equal(scroller().scrollTop, 0);
+
+    view.update(withEvents([event('user', { uuid: 'u2', text: 'second' })], state));
+    assert.equal(scroller().scrollTop, 1000);
+    assert.equal(pill().hidden, true);
+  });
+
   it('keeps a reader who is at the bottom there, with no pill', () => {
     const state = withEvents(notices(3));
     view.update(state);

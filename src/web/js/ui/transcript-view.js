@@ -137,6 +137,8 @@ export function createTranscriptView({ actions }) {
   let workingKey = '';
   // Whether the reader sat at the bottom before the last change, tracked from scroll events so that an update never has to measure first.
   let stick = true;
+  /** @type {string|undefined} */
+  let lastUserKey;
   let windowStart = 0;
   /** @type {string|null} */
   let windowKey = null;
@@ -157,6 +159,13 @@ export function createTranscriptView({ actions }) {
     scroller.scrollTop = scroller.scrollHeight;
     stick = true;
     pill.hidden = true;
+    // Items off screen are laid out at an estimated height until they render, so the bottom moves
+    // once the frame settles
+    requestAnimationFrame(() => {
+      if (stick) {
+        scroller.scrollTop = scroller.scrollHeight;
+      }
+    });
   };
   scroller.addEventListener('scroll', () => {
     stick = nearBottom();
@@ -397,6 +406,13 @@ export function createTranscriptView({ actions }) {
     const lastTurn = transcript.order.findLast(
       (itemKey) => transcript.items[itemKey].kind === 'turn',
     );
+    const userKey = transcript.order.findLast(
+      (itemKey) => transcript.items[itemKey].kind === 'user',
+    );
+    if (userKey !== lastUserKey) {
+      lastUserKey = userKey;
+      stick = true;
+    }
     const background = summary?.status === 'background' ? summary.backgroundTasks : 0;
     /** @param {string} itemKey */
     const backgroundOf = (itemKey) => (itemKey === lastTurn ? background : 0);
