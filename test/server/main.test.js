@@ -323,7 +323,10 @@ test('--port serves on 127.0.0.1 and nothing listens after the stop', async (t) 
 
   const lines = ctx.stdout.text().trimEnd().split('\n');
   assert.equal(lines[2], `listening on 127.0.0.1:${port}`);
-  assert.equal(lines[3], `laptop ~/.ssh/config:  LocalForward 127.0.0.1:${port} 127.0.0.1:${port}`);
+  assert.equal(
+    lines[3],
+    `laptop ~/.ssh/config, only for a browser on another machine:  LocalForward 127.0.0.1:${port} 127.0.0.1:${port}`,
+  );
   assert.equal(
     lines[4],
     `login link: run \`node bin/pitwall.js url --url-port=${port}\` (or \`make url\`)`,

@@ -53,12 +53,18 @@ const sshConfigWord = (text) =>
 
 /**
  * Neither the token nor a login code is printed here: the banner ends up in terminal scrollback,
- * which other processes of the same user can read.
+ * which other processes of the same user can read. A port serves a browser on this machine as
+ * well as a forwarded one, so the forward is offered as optional there. scripts/pitwall.sh relays
+ * the line that starts with "laptop ".
  * @param {AppConfig} config
  * @param {string} version
  */
 function bannerLines(config, version) {
   const target = config.socketPath ?? `${LOOPBACK_HOST}:${config.port}`;
+  const forwardLabel =
+    config.socketPath === null
+      ? 'laptop ~/.ssh/config, only for a browser on another machine:'
+      : 'laptop ~/.ssh/config:';
   const urlFlags = [
     ...(config.instance === null ? [] : [`--instance=${config.instance}`]),
     ...(config.urlPort === DEFAULT_URL_PORT ? [] : [`--url-port=${config.urlPort}`]),
@@ -67,7 +73,7 @@ function bannerLines(config, version) {
     `pitwall ${version} · ${config.name}`,
     `root ${config.root} · default directory ${config.cwd} · permission mode ${config.permissionMode}`,
     `listening on ${target}`,
-    `laptop ~/.ssh/config:  LocalForward ${LOOPBACK_HOST}:${config.urlPort} ${sshConfigWord(target)}`,
+    `${forwardLabel}  LocalForward ${LOOPBACK_HOST}:${config.urlPort} ${sshConfigWord(target)}`,
     `${LOGIN_LINK_MARKER} run \`${['node bin/pitwall.js url', ...urlFlags].join(' ')}\` (or \`make url\`)`,
   ];
 }
