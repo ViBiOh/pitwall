@@ -200,6 +200,8 @@ Host buildbox
 
 Open `http://127.0.0.1:33044` and `http://127.0.0.1:33045` in your browser: each origin keeps its own token, so the two never meet.
 
+The laptop can run a server of its own next to them, for sessions on its own files. Answer `local` to `make config` on the laptop: the server then listens on `127.0.0.1` instead of a socket, and its browser opens it without SSH. `make config` offers port 33063 for it, so the remote host keeps the default 33044 and its forward, with nothing to change there. Each one is a tab, with its host name in the title and the sidebar, so one browser drives the laptop and the remote host side by side. MCP sign in is simpler on the laptop server: the browser and Claude Code are on the same machine, so the callback reaches Claude Code with nothing to paste.
+
 A second server on the same host is another `SESSION` (for example `make start SESSION=work`, then `make stop SESSION=work`, with the same value on every command). It gets its own tmux server and a state directory of its own (`instances/<SESSION>` under the default one), so its socket, token and log never mix with the first. `make start` prints the exact `LocalForward` line for each. The name `default` is reserved: it is what tmux calls its own server.
 
 ## Security model

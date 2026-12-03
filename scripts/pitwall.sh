@@ -9,7 +9,7 @@ DEFAULT_SESSION=pitwall
 RESERVED_SESSION=default
 SESSION_PATTERN='^[A-Za-z0-9_-]{1,32}$'
 MIN_NODE_MAJOR=26
-DEFAULT_PORT=33044
+LOCAL_PORT=33063
 LISTEN_FLAGS=(--port --url-port --socket)
 LOGIN_MARKER='login link:'
 TMUX_LABEL_PREFIX=pw-
@@ -1272,7 +1272,7 @@ ask_place() {
     return 0
   fi
   while true; do
-    ask 'Port of the page on 127.0.0.1' "${current:-$DEFAULT_PORT}"
+    ask 'Port of the page on 127.0.0.1' "${current:-$LOCAL_PORT}"
     if is_port "$ANSWER"; then
       break
     fi

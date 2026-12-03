@@ -1647,7 +1647,11 @@ test('the script keeps its constants in step with the server', { skip }, async (
   assert.equal(constant('STATE_INSTANCES_DIR'), INSTANCES_DIR_NAME);
   const packageJson = JSON.parse(await readFile(join(REPO, 'package.json'), 'utf8'));
   assert.equal(`>=${constant('MIN_NODE_MAJOR')}`, packageJson.engines.node);
-  assert.equal(constant('DEFAULT_PORT'), String(DEFAULT_URL_PORT));
+  assert.notEqual(
+    constant('LOCAL_PORT'),
+    String(DEFAULT_URL_PORT),
+    'a local server leaves the forward its port',
+  );
 });
 
 test(
@@ -1789,7 +1793,7 @@ const CONFIG_CASES = {
   'a new .env takes each answer under its example': {
     before: null,
     input: lines(NARROW_ROOT, `${APP_DIR} ${API_DIR}`, 'local', ''),
-    after: `#ROOT=~/code\nROOT=${NARROW_ROOT}\nPROJECTS=${APP_DIR} ${API_DIR}\nARGS=--port=33044\n`,
+    after: `#ROOT=~/code\nROOT=${NARROW_ROOT}\nPROJECTS=${APP_DIR} ${API_DIR}\nARGS=--port=33063\n`,
     tail: LOCAL_NEXT,
   },
   'Enter keeps every value, and the other lines stay': {
@@ -1888,7 +1892,7 @@ test('config puts each answer right under its commented example', { skip }, asyn
     assert.equal(status, 0);
     assert.equal(
       await readFile(ENV_FILE, 'utf8'),
-      `#ROOT=~/code\nROOT=${NARROW_ROOT}\n\n#PROJECTS=~/a\nPROJECTS=${APP_DIR}\n\n#ARGS=--x\nARGS=--port=33044\n`,
+      `#ROOT=~/code\nROOT=${NARROW_ROOT}\n\n#PROJECTS=~/a\nPROJECTS=${APP_DIR}\n\n#ARGS=--x\nARGS=--port=33063\n`,
     );
   } finally {
     await rm(EXAMPLE_FILE, { force: true });
