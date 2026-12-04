@@ -36,6 +36,7 @@ export const USAGE = `Usage: pitwall [options]
   --rotate-token           generate a new access token
   --env-deny <names>       comma separated variables that Claude Code never gets (repeatable)
   --no-host-browser        never open MCP sign in pages with the host's browser opener ($BROWSER, xdg-open, open)
+  --no-restore             start without resuming the sessions that were live when the server last stopped
   --claude-path <path>     Claude Code executable (default: SDK bundled binary)
   --debug                  log Claude Code stderr
   -h, --help   -v, --version
@@ -61,6 +62,7 @@ export const USAGE = `Usage: pitwall [options]
  * @property {boolean} allowBypass
  * @property {boolean} rotateToken
  * @property {boolean} hostBrowser       MCP sign in pages open with the host's browser opener
+ * @property {boolean} restore           the sessions live at the last stop are resumed on start
  * @property {string[]} envDeny           variables left out of the environment of Claude Code, besides the ones that are always stripped
  * @property {string | null} claudePath
  * @property {boolean} debug
@@ -85,6 +87,7 @@ const OPTIONS = /** @type {const} */ ({
   'allow-bypass': { type: 'boolean' },
   'rotate-token': { type: 'boolean' },
   'no-host-browser': { type: 'boolean' },
+  'no-restore': { type: 'boolean' },
   'env-deny': { type: 'string', multiple: true },
   'claude-path': { type: 'string' },
   debug: { type: 'boolean' },
@@ -281,6 +284,7 @@ function buildConfig(values, env) {
     allowBypass,
     rotateToken: !!values['rotate-token'],
     hostBrowser: !values['no-host-browser'],
+    restore: !values['no-restore'],
     envDeny: parseEnvDeny(values['env-deny']),
     claudePath: values['claude-path'] ?? null,
     debug: !!values.debug,

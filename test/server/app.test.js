@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readFile, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { createApp } from '../../src/server/app.js';
 import { MAX_BODY_BYTES, MAX_CONCURRENT_LARGE_BODIES } from '../../src/server/constants.js';
+import { LIVE_LIST_FILE } from '../../src/server/live-list.js';
 import { loadStatic } from '../../src/server/static.js';
 import { SECURITY_HEADERS } from '../../src/server/security.js';
-import { makeCompressibleWebRoot, startTestApp } from '../helpers/app.js';
+import { createRecordingLogger, makeCompressibleWebRoot, startTestApp } from '../helpers/app.js';
 import { createFakeAgent } from '../helpers/fake-agent.js';
 import { holdOpen, LOCAL_HOST, openSse, rawExchange, request } from '../helpers/http.js';
 import { imageBytes } from '../helpers/images.js';
@@ -839,6 +843,71 @@ test('routes: the skills of a live session', async (t) => {
     ],
   });
   assert.equal((await call({ path: `/api/sessions/${UUID}/skills` })).status, 404);
+});
+
+test('restart: the live sessions are resumed with their mode, unless restore is off', async (t) => {
+  const sessionId = '00000000-0000-4000-8000-000000000000';
+  const { app, call, config, agent, queries } = await start(t, {
+    agentOptions: (root) => ({
+      past: [{ sessionId, summary: 'kept', lastModified: 1, cwd: root }],
+    }),
+  });
+  await app.restore(true);
+  assert.equal(
+    (await call({ method: 'POST', path: '/api/sessions', json: { resume: sessionId } })).status,
+    201,
+  );
+  const mode = await call({
+    method: 'POST',
+    path: `/api/sessions/${sessionId}/mode`,
+    json: { permissionMode: 'plan' },
+  });
+  assert.equal(mode.status, 200);
+  await app.close();
+  const file = join(config.stateDir, LIVE_LIST_FILE);
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [
+    { id: sessionId, permissionMode: 'plan', model: null, costUsd: null },
+  ]);
+
+  await writeFile(
+    file,
+    JSON.stringify([
+      { id: sessionId, permissionMode: 'plan', model: null, costUsd: null },
+      { id: UUID, permissionMode: 'default', model: null },
+    ]),
+  );
+  /** @param {boolean} restore */
+  async function restart(restore) {
+    const { log, lines } = createRecordingLogger();
+    const next = createApp({
+      config: /** @type {any} */ (config),
+      agent,
+      env: {},
+      version: '0.0.0-test',
+      token: 'unused',
+      files: new Map(),
+      log,
+    });
+    await next.restore(restore);
+    await next.close();
+    return lines;
+  }
+
+  const restarted = await restart(true);
+  assert.ok(
+    restarted.some((line) => line.startsWith(`warn session ${UUID.slice(0, 8)} not restored`)),
+  );
+  assert.ok(restarted.includes('info restored 1 of 2 live sessions'));
+  assert.equal(queries.length, 2);
+  assert.equal(queries[1].options.resume, sessionId);
+  assert.equal(queries[1].options.permissionMode, 'plan');
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [
+    { id: sessionId, permissionMode: 'plan', model: null, costUsd: null },
+  ]);
+
+  assert.deepEqual(await restart(false), []);
+  assert.equal(queries.length, 2);
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), []);
 });
 
 test('routes: archive, delete and the archived filter', async (t) => {

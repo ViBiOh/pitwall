@@ -397,6 +397,31 @@ test('a refused mode is a 409 mode_rejected', async () => {
   assert.equal(summaryOf(session).permissionMode, 'default');
 });
 
+test('a resumed session loads the models and measures the context before any message', async () => {
+  const pastId = '11111111-1111-4111-8111-111111111111';
+  const { manager, queries } = setup({
+    agentOptions: { past: [{ sessionId: pastId, summary: 'old', lastModified: 1, cwd: WORK_DIR }] },
+  });
+  const session = await manager.create({ resume: pastId });
+  await settle();
+  assert.equal(queries[0].calls.supportedModels, 1);
+  assert.equal(queries[0].calls.contextUsage, 1);
+  assert.equal(summaryOf(session).context?.percentage, 12);
+  queries[0].emit(init());
+  await settle();
+  assert.equal(queries[0].calls.supportedModels, 1);
+});
+
+test('the cost spent before a restart stays, and the new spend adds to it', async () => {
+  const { manager, queries } = setup();
+  const session = await manager.create({ costUsd: 1.25 });
+  assert.equal(summaryOf(session).costUsd, 1.25);
+  queries[0].emit(result({ costUsd: 0.5 }));
+  await settle();
+  assert.equal(summaryOf(session).costUsd, 1.75);
+  assert.equal(session.liveEntry().costUsd, 1.75);
+});
+
 test('the first init loads the models once and measures the context', async () => {
   const { manager, queries } = setup();
   const session = await manager.create({});
@@ -461,6 +486,53 @@ test('a failed measure or model list keeps what was known and lands in the trace
       ['model list failed', 'no list'],
     ],
   );
+});
+
+test('a model asked for at the start is picked once Claude Code offers it', async () => {
+  const cases = {
+    'an offered model': { model: 'sonnet', picked: ['sonnet'] },
+    'a model no longer offered': { model: 'haiku', picked: [] },
+    'no model': { model: null, picked: [] },
+  };
+  for (const [name, { model, picked }] of Object.entries(cases)) {
+    const { manager, queries } = setup();
+    await manager.create({ model });
+    queries[0].emit(init());
+    await settle();
+    assert.deepEqual(queries[0].calls.setModel, picked, name);
+  }
+});
+
+test('the sessions to resume after a restart follow every change, but not the stop', async () => {
+  /** @type {import('../../src/server/live-list.js').LiveEntry[][]} */
+  const saved = [];
+  const { manager, queries } = setupManager({ onLive: (entries) => saved.push(entries) });
+  const kept = await manager.create({});
+  const failing = await manager.create({});
+  assert.deepEqual(
+    saved
+      .at(-1)
+      ?.map((entry) => entry.id)
+      .sort(),
+    [kept.id, failing.id].sort(),
+  );
+
+  await kept.setMode('plan');
+  assert.deepEqual(
+    saved.at(-1)?.find((entry) => entry.id === kept.id),
+    { id: kept.id, permissionMode: 'plan', model: null, costUsd: null },
+  );
+
+  queries[1].fail(new Error('process died'));
+  await settle();
+  assert.deepEqual(
+    saved.at(-1)?.map((entry) => entry.id),
+    [kept.id],
+  );
+
+  const before = saved.length;
+  manager.closeAll();
+  assert.equal(saved.length, before);
 });
 
 test('setModel switches to an offered model and measures the new window', async () => {

@@ -251,6 +251,9 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
     await app.close();
     throw err;
   }
+  app
+    .restore(config.restore)
+    .catch((err) => log.error(`restore failed: ${err instanceof Error ? err.message : err}`));
 
   const stop = async () => {
     await app.close();

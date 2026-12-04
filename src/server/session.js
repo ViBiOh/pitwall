@@ -93,8 +93,11 @@ export class LiveSession {
   #sdkSessionId = null;
   /** @type {string | null} */
   #model = null;
+  /** @type {string | null} */
+  #wantedModel;
   /** @type {number | null} */
   #costUsd = null;
+  #costBefore = 0;
   /** @type {ContextUsage | null} */
   #context = null;
   /** @type {string | null} */
@@ -120,6 +123,8 @@ export class LiveSession {
    * @param {{events: SessionEvent[], trimmed: boolean} | null} deps.prefill
    * @param {string | null} deps.prompt
    * @param {ImageAttachment[]} deps.images
+   * @param {string | null} [deps.model] picked once Claude Code offers it, as after a restart
+   * @param {number | null} [deps.costUsd] spent before a restart, which a new Claude Code process does not count
    */
   constructor({
     sessionId,
@@ -140,6 +145,8 @@ export class LiveSession {
     prefill,
     prompt,
     images,
+    model = null,
+    costUsd = null,
   }) {
     this.id = sessionId;
     this.cwd = cwd;
@@ -155,6 +162,9 @@ export class LiveSession {
     this.#now = now;
     this.#onChange = onChange;
     this.#mode = permissionMode;
+    this.#wantedModel = model;
+    this.#costUsd = costUsd;
+    this.#costBefore = costUsd ?? 0;
     this.#readBranch = readBranch;
     this.#resumedFromBranch = resumedFromBranch;
     this.#title = title ?? 'New session';
@@ -205,6 +215,10 @@ export class LiveSession {
     }
     if (resume) {
       this.#log.append({ type: 'notice', level: 'info', text: 'Resumed session' });
+      // Claude Code reports system/init only with the first message, and a resumed session may get none for a while
+      this.#modelsRequested = true;
+      void this.#loadModels();
+      void this.#measureContext();
     }
     if (prompt || images.length > 0) {
       this.send(prompt ?? '', images);
@@ -375,6 +389,16 @@ export class LiveSession {
     this.#onChange();
   }
 
+  /** @returns {import('./live-list.js').LiveEntry} */
+  liveEntry() {
+    return {
+      id: this.#sdkSessionId ?? this.id,
+      permissionMode: this.#mode,
+      model: this.#model,
+      costUsd: this.#costUsd,
+    };
+  }
+
   /** @returns {Promise<Skill[]>} */
   async skills() {
     return toSkills(await this.#query.supportedCommands());
@@ -512,7 +536,7 @@ export class LiveSession {
         break;
       case 'turn':
         this.#turns += 1;
-        this.#costUsd = output.costUsd ?? this.#costUsd;
+        this.#costUsd = output.costUsd === null ? this.#costUsd : this.#costBefore + output.costUsd;
         this.#turnActive = (output.queuedTurnCount ?? 0) > 0;
         this.#unstarted = 0;
         this.#dropAnswered(output.queuedTurnCount);
@@ -549,6 +573,7 @@ export class LiveSession {
       infos = await this.#query.supportedModels();
     } catch (err) {
       this.#traceFailure('model list failed', err);
+      this.#modelsRequested = false;
       return;
     }
     if (this.#closing || this.#failed) {
@@ -557,6 +582,15 @@ export class LiveSession {
     this.#models = toModelOptions(infos);
     for (const listener of this.#modelListeners) {
       listener(this.#models);
+    }
+    const wanted = this.#wantedModel;
+    this.#wantedModel = null;
+    if (
+      wanted !== null &&
+      wanted !== this.#model &&
+      this.#models.some(({ value }) => value === wanted)
+    ) {
+      this.setModel(wanted).catch((err) => this.#traceFailure('model restore failed', err));
     }
   }
 

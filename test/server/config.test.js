@@ -57,6 +57,7 @@ test('defaults', async (t) => {
     allowBypass: false,
     rotateToken: false,
     hostBrowser: true,
+    restore: true,
     envDeny: [],
     claudePath: null,
     debug: false,
@@ -253,6 +254,7 @@ test('flags map onto the config', async (t) => {
     '--permission-mode',
     'plan',
     '--no-host-browser',
+    '--no-restore',
   ]);
   assert.deepEqual(
     [
@@ -262,8 +264,9 @@ test('flags map onto the config', async (t) => {
       config.debug,
       config.permissionMode,
       config.hostBrowser,
+      config.restore,
     ],
-    ['/tmp/x.sock', true, '/bin/c', true, 'plan', false],
+    ['/tmp/x.sock', true, '/bin/c', true, 'plan', false, false],
   );
 });
 

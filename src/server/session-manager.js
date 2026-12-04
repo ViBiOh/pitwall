@@ -22,6 +22,7 @@ import { LiveSession } from './session.js';
  * @param {() => number} [deps.now]
  * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens MCP sign in pages on the host
  * @param {(cwd: string) => Promise<string | null>} [deps.readBranch]
+ * @param {(entries: import('./live-list.js').LiveEntry[]) => void} [deps.onLive] told of the sessions to resume after a restart
  */
 export function createSessionManager({
   agent,
@@ -34,6 +35,7 @@ export function createSessionManager({
   now = Date.now,
   openUrl = null,
   readBranch = readGitBranch,
+  onLive = () => {},
 }) {
   /** @type {Map<string, LiveSession>} */
   const sessions = new Map();
@@ -54,6 +56,22 @@ export function createSessionManager({
 
   function snapshot() {
     return { sessions: list(), historyRevision };
+  }
+
+  // Stopping the server closes every session, and that must not empty the list
+  function saveLive() {
+    if (!closed) {
+      onLive(
+        [...sessions.values()]
+          .filter((session) => !session.failed)
+          .map((session) => session.liveEntry()),
+      );
+    }
+  }
+
+  function changed() {
+    notify();
+    saveLive();
   }
 
   function notify() {
@@ -120,7 +138,7 @@ export function createSessionManager({
     sessions.get(sessionId)?.close();
     sessions.delete(sessionId);
     history.invalidateProjects();
-    notify();
+    changed();
   }
 
   return {
@@ -131,8 +149,8 @@ export function createSessionManager({
 
     ids: () => new Set(sessions.keys()),
 
-    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], cwd?: string}} request */
-    async create({ permissionMode, resume, prompt, images, cwd }) {
+    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], cwd?: string, model?: string | null, costUsd?: number | null}} request  model is picked once Claude Code offers it, costUsd was spent before a restart */
+    async create({ permissionMode, resume, prompt, images, cwd, model = null, costUsd = null }) {
       assertOpen();
       assertStartable(resume);
       const release = resume ? claim(resume) : () => {};
@@ -180,7 +198,7 @@ export function createSessionManager({
           secrets,
           log,
           now,
-          onChange: notify,
+          onChange: changed,
           openUrl,
           permissionMode: permissionMode ?? config.permissionMode,
           resume: resume !== undefined,
@@ -190,13 +208,15 @@ export function createSessionManager({
           prefill,
           prompt: prompt ?? null,
           images: images ?? [],
+          model,
+          costUsd,
         });
         sessions.set(sessionId, session);
         history.invalidateProjects();
         log.info(
           `session ${sessionId.slice(0, SHORT_ID_CHARS)} created (mode=${session.summary().permissionMode})`,
         );
-        notify();
+        changed();
         return session;
       } finally {
         release();

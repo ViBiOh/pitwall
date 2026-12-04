@@ -20,12 +20,14 @@ await mkdir(WORK_DIR);
  * @param {Record<string, string | undefined>} [options.env]
  * @param {Parameters<typeof createFakeAgent>[0]} [options.agentOptions]
  * @param {(cwd: string) => Promise<string | null>} [options.readBranch]
+ * @param {(entries: import('../../src/server/live-list.js').LiveEntry[]) => void} [options.onLive]
  */
 export function setupManager({
   config = {},
   env = {},
   agentOptions,
   readBranch = async () => null,
+  onLive,
 } = {}) {
   const fake = createFakeAgent(agentOptions);
   const { log, lines } = createRecordingLogger();
@@ -54,6 +56,7 @@ export function setupManager({
     log,
     now,
     readBranch,
+    onLive,
   });
   return { ...fake, manager, history, root, lines, now };
 }
