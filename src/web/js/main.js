@@ -709,7 +709,7 @@ function syncChrome() {
     chromeOf({
       attention: state.attention.length,
       busy: busy.length,
-      name: state.info?.name ?? 'pitwall',
+      name: currentTheme(state).productName ?? state.info?.name ?? 'pitwall',
       sessionTitle,
     }),
   );

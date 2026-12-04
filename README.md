@@ -134,7 +134,7 @@ Using the page:
 - **Background work:** a session with background tasks (subagents, shells, monitors) shows as running in the background while idle. The progress lines of subagents come from extra model calls that Claude Code makes (`agentProgressSummaries`), which count against your usage.
 - **Approvals:** requests appear in a card above the composer.
 - **Notifications:** the bell asks for browser notification permission. The tab title and favicon also flag sessions that need you.
-- **Themes:** the picker at the bottom of the sidebar, next to the connection status, switches between Default (follows the system light or dark setting), JARVIS (a dark cyan HUD), Christmas (falling snow) and Halloween (pumpkins and bats). The choice is kept in this browser and follows other open tabs. Animations stop when the system asks for reduced motion. To add a theme, see CONTRIBUTING.md.
+- **Themes:** the picker at the bottom of the sidebar, next to the connection status, switches between Default (follows the system light or dark setting), JARVIS (a dark cyan HUD), Christmas (falling snow) and Halloween (pumpkins and bats). A theme with a name of its own (JARVIS, Santa) also shows it in the tab title instead of the host name. The choice is kept in this browser and follows other open tabs. Animations stop when the system asks for reduced motion. To add a theme, see CONTRIBUTING.md.
 
 | Keys              | Action                                          |
 | ----------------- | ----------------------------------------------- |
