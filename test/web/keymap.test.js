@@ -132,6 +132,26 @@ describe('resolveKey', () => {
       {},
       { command: 'nextSession', prevent: true },
     ],
+    'Alt+K opens the switcher outside a text field': [
+      { code: 'KeyK', altKey: true },
+      {},
+      { command: 'quickSwitch', prevent: true },
+    ],
+    'Alt+K opens the switcher from a message being written': [
+      { key: 'k', code: 'KeyK', altKey: true },
+      { inComposer: true, inEditable: true },
+      { command: 'quickSwitch', prevent: true },
+    ],
+    'Option+K opens the switcher from a message being written on macOS': [
+      { key: '˚', code: 'KeyK', altKey: true },
+      { inComposer: true, inEditable: true },
+      { command: 'quickSwitch', prevent: true },
+    ],
+    'Option+K types its character in another text field on macOS': [
+      { key: '˚', code: 'KeyK', altKey: true },
+      { inEditable: true },
+      null,
+    ],
     'Alt with an unknown key does nothing': [
       { code: 'KeyZ', altKey: true },
       { pending: PENDING },

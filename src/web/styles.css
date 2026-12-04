@@ -2180,6 +2180,68 @@ button.image-chip:hover {
 }
 
 /* Picker */
+.switcher {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(560px, 100%);
+  max-height: calc(100dvh - 2 * var(--space-4));
+}
+
+.switcher-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.switcher-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.switcher-option:hover,
+.switcher-option[aria-selected='true'] {
+  background: var(--bg-hover);
+}
+
+.switcher-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--weight-medium);
+}
+
+.switcher-project {
+  grid-column: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.switcher-meta,
+.switcher-status {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
+.switcher-empty,
+.switcher-more {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
 .picker {
   display: flex;
   flex-direction: column;

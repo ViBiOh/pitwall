@@ -938,6 +938,12 @@ describe('store reducer', () => {
     assert.equal(next.lastEventIds.s1, 'x-2');
   });
 
+  it('opens and closes the switcher', () => {
+    const open = run([{ type: 'ui/switcher', open: true }]);
+    assert.equal(open.ui.switcherOpen, true);
+    assert.equal(run([{ type: 'ui/switcher', open: false }], open).ui.switcherOpen, false);
+  });
+
   it('counts the wake calls so a call in a row is a new one, and clears them', () => {
     const first = run([{ type: 'ui/wake', reply: 'Right away, sir.' }]);
     assert.deepEqual(first.ui.wake, { reply: 'Right away, sir.', count: 1 });

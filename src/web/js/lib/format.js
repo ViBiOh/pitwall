@@ -313,3 +313,12 @@ export const MODE_HINTS = {
   dontAsk: 'Never asks: anything not already allowed is denied',
   bypassPermissions: 'Skips every permission check, use with care',
 };
+
+/** @type {Record<import('../../../protocol.js').SessionStatus, string>} */
+export const STATUS_LABELS = {
+  idle: 'Idle',
+  running: 'Running',
+  awaiting: 'Needs you',
+  background: 'Idle',
+  failed: 'Failed',
+};

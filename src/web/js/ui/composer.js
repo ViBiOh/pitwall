@@ -1,6 +1,7 @@
 import { COMPOSER_MAX_HEIGHT_RATIO, ICON_LARGE, ICON_MEDIUM, ICON_SMALL } from '../constants.js';
 import { createAttachments } from '../lib/attachments.js';
 import { commandQuery, completeCommand, matchCommands, shellCommandOf } from '../lib/commands.js';
+import { promptHistory, recallStep } from '../lib/recall.js';
 import { createAttachmentTray } from './attachment-tray.js';
 import { createCommandMenu } from './command-menu.js';
 import { make, setCss } from './dom.js';
@@ -11,6 +12,17 @@ import { installImageInput } from './image-input.js';
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').ImageAttachment} ImageAttachment */
 /** @typedef {import('../../../protocol.js').Skill} Skill */
+/** @typedef {import('../lib/transcript.js').Transcript} Transcript */
+
+/**
+ * @param {AppState} state
+ * @param {string} sessionId
+ * @returns {Transcript|null} what the transcript view shows: the live transcript, else the history one
+ */
+function transcriptOf(state, sessionId) {
+  const past = state.history[sessionId];
+  return state.live[sessionId] ?? (past && 'order' in past ? past : null);
+}
 
 /**
  * @param {boolean} failed
@@ -141,6 +153,10 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
   const requested = new Set();
   /** @type {Map<string, string>} */
   const skillProblems = new Map();
+  /** @type {Transcript|null} */
+  let transcript = null;
+  /** @type {{history: string[], position: number}|null} the prompts being stepped through, null while the box holds what was typed */
+  let recall = null;
 
   let measuredLength = 0;
   /** @type {string|null} */
@@ -244,6 +260,49 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       event.stopPropagation();
       pickCommand(name);
     }
+  }
+
+  /**
+   * Up and Down step through the prompts sent before, like a shell, as long as the box is empty or
+   * holds a recalled prompt nobody edited, and the caret sits on the line the key leaves.
+   * @param {KeyboardEvent} event
+   */
+  function recallPrompt(event) {
+    if (
+      event.defaultPrevented ||
+      (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') ||
+      event.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      textarea.disabled
+    ) {
+      return;
+    }
+    const older = event.key === 'ArrowUp';
+    if (recall === null && (!older || textarea.value !== '')) {
+      return;
+    }
+    const { value, selectionStart, selectionEnd } = textarea;
+    const onEdge = older
+      ? !value.slice(0, selectionStart).includes('\n')
+      : !value.slice(selectionEnd).includes('\n');
+    if (!onEdge) {
+      return;
+    }
+    const current = recall ?? { history: promptHistory(transcript), position: -1 };
+    const step = recallStep(current.history, current.position, older ? 1 : -1);
+    if (step === null) {
+      return;
+    }
+    event.preventDefault();
+    recall = step.position === -1 ? null : { history: current.history, position: step.position };
+    textarea.value = step.text;
+    textarea.setSelectionRange(step.text.length, step.text.length);
+    autosize();
+    syncSend();
+    onDraft(draftKey, step.text);
   }
 
   /** @param {AppState} state */
@@ -350,6 +409,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
         queued.map((item) => item.key),
       );
       if (sentKey === draftKey && textarea.value.trim() === typed) {
+        recall = null;
         textarea.value = '';
         onDraft(draftKey, '');
         autosize();
@@ -373,12 +433,14 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     submit();
   });
   textarea.addEventListener('input', () => {
+    recall = null;
     autosize();
     syncSend();
     onDraft(draftKey, textarea.value);
     syncCommands();
   });
   textarea.addEventListener('keydown', steerCommands);
+  textarea.addEventListener('keydown', recallPrompt);
   textarea.addEventListener('keyup', (event) => {
     if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
       syncCommands();
@@ -445,7 +507,9 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       const nextSkills = commandsLive ? state.skills[key] : undefined;
       const skillsChanged = nextSkills !== skills;
       skills = nextSkills;
+      transcript = route.view === 'session' ? transcriptOf(state, route.id) : null;
       if (key !== draftKey) {
+        recall = null;
         attachments.release(draftKey);
         draftKey = key;
         textarea.value = state.drafts[key] ?? '';
@@ -458,7 +522,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       }
       textarea.disabled = failed;
       attach.disabled = failed;
-      attachable = !failed && !state.ui.helpOpen && !state.ui.pickerOpen;
+      attachable = !failed && !state.ui.helpOpen && !state.ui.pickerOpen && !state.ui.switcherOpen;
       textarea.placeholder = placeholderOf(failed, isHistory);
 
       stop.hidden = summary?.status !== 'running' && summary?.status !== 'awaiting';
@@ -470,7 +534,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
         warning.textContent = warn ? 'This session may be open in a terminal.' : '';
       }
       syncSend();
-      if (wantsFocus && !textarea.disabled && !state.ui.pickerOpen) {
+      if (wantsFocus && !textarea.disabled && !state.ui.pickerOpen && !state.ui.switcherOpen) {
         wantsFocus = false;
         textarea.focus();
       }

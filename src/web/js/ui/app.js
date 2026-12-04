@@ -15,6 +15,7 @@ import { createHelp } from './shortcuts.js';
 import { createSidebar } from './sidebar.js';
 import { setCopyFailureHandler } from './copy-button.js';
 import { createToast } from './toast.js';
+import { createSwitcher } from './switcher.js';
 import { createWakeOverlay } from './wake-overlay.js';
 import { createTranscriptView } from './transcript-view.js';
 
@@ -64,6 +65,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(open: boolean) => void} setDrawer
  * @property {(open: boolean) => void} setHelp
  * @property {(open: boolean) => void} setPicker
+ * @property {(open: boolean) => void} setSwitcher
  * @property {(open: boolean) => void} setTasks
  * @property {(open: boolean) => void} setMcp
  * @property {(open: boolean) => void} setSkills
@@ -158,6 +160,14 @@ export function createApp({ store, actions, root }) {
     },
     onMode: actions.setDraftMode,
   });
+  const switcher = createSwitcher({
+    onClose: () => actions.setSwitcher(false),
+    onOpen: (sessionId) => {
+      actions.setSwitcher(false);
+      actions.openSession(sessionId);
+      composer.focusWhenReady();
+    },
+  });
   const deleteDialog = createDeleteDialog({
     onCancel: actions.closeDialog,
     onConfirm: actions.deleteSession,
@@ -197,6 +207,7 @@ export function createApp({ store, actions, root }) {
     activity.el,
     help.el,
     picker.el,
+    switcher.el,
     deleteDialog.el,
     cleanupDialog.el,
     imageViewer.el,
@@ -237,6 +248,7 @@ export function createApp({ store, actions, root }) {
     pinned.update(state);
     layout.dataset.activity = activity.update(state) ? 'open' : 'closed';
     picker.update(state, state.ui.pickerOpen);
+    switcher.update(state, state.ui.switcherOpen);
     composer.update(state);
     help.update(state.ui.helpOpen);
     deleteDialog.update(state.ui.dialog);
@@ -244,7 +256,8 @@ export function createApp({ store, actions, root }) {
     imageViewer.update(state.ui.dialog);
     toast.update(state.ui);
     wakeOverlay.update(state.ui.wake);
-    const modal = state.ui.dialog !== null || state.ui.pickerOpen || state.ui.helpOpen;
+    const modal =
+      state.ui.dialog !== null || state.ui.pickerOpen || state.ui.switcherOpen || state.ui.helpOpen;
     for (const behind of [sidebar.el, main, activity.el]) {
       behind.inert = modal;
     }
@@ -317,6 +330,7 @@ export function createApp({ store, actions, root }) {
           state.ui.helpOpen ||
           state.ui.drawerOpen ||
           state.ui.pickerOpen ||
+          state.ui.switcherOpen ||
           state.ui.dialog !== null ||
           state.ui.tasksOpen ||
           state.ui.mcpOpen ||
@@ -347,6 +361,8 @@ export function createApp({ store, actions, root }) {
             actions.setActivity(false);
           } else if (state.ui.pickerOpen) {
             actions.setPicker(false);
+          } else if (state.ui.switcherOpen) {
+            actions.setSwitcher(false);
           } else if (state.ui.helpOpen) {
             actions.setHelp(false);
           } else if (state.ui.tasksOpen) {
@@ -387,6 +403,10 @@ export function createApp({ store, actions, root }) {
           break;
         case 'nextSession':
           moveSelection(1);
+          break;
+        case 'quickSwitch':
+          actions.setPicker(false);
+          actions.setSwitcher(!state.ui.switcherOpen);
           break;
         case 'focusComposer':
           composer.focus();

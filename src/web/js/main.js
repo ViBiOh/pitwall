@@ -590,6 +590,7 @@ const actions = {
     dispatch({ type: 'ui/activity', open });
     syncStream();
   },
+  setSwitcher: (open) => dispatch({ type: 'ui/switcher', open }),
   setPicker(open) {
     dispatch({ type: 'ui/picker', open });
     if (open) {

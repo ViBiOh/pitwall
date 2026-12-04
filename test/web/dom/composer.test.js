@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
-import { summary } from '../helpers/events.js';
+import { event, summary } from '../helpers/events.js';
 import { waitFor } from '../../helpers/wait.js';
 import { LIMITS } from '../helpers/limits.js';
 import { all, fakeEvent, installDom, one, trackObjectUrls } from './dom.js';
@@ -584,4 +584,115 @@ describe('slash commands', () => {
       assert.deepEqual(skillLoads, []);
     });
   }
+});
+
+describe('earlier messages', () => {
+  /** @param {string[]} texts prompts of session s1, oldest first */
+  const withPrompts = (texts) =>
+    sessionState([
+      {
+        type: 'stream/events',
+        sessionId: 's1',
+        entries: texts.map((text, index) => ({
+          event: event('user', { uuid: `u${index}`, text }),
+          frameId: `log-${index}`,
+        })),
+      },
+    ]);
+
+  /** @param {string} key @param {Record<string, unknown>} [extra] */
+  function press(key, extra = {}) {
+    const keydown = fakeEvent('keydown', { key, ...extra });
+    textarea().dispatchEvent(keydown);
+    return keydown.defaultPrevented;
+  }
+
+  it('steps back with Up and forward with Down, ending on an empty box', () => {
+    show(withPrompts(['first', 'second', 'second', 'third']));
+    const seen = [
+      'ArrowUp',
+      'ArrowUp',
+      'ArrowUp',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowDown',
+      'ArrowDown',
+    ].map((key) => [press(key), textarea().value]);
+    assert.deepEqual(seen, [
+      [true, 'third'],
+      [true, 'second'],
+      [true, 'first'],
+      [false, 'first'],
+      [true, 'second'],
+      [true, 'third'],
+      [true, ''],
+    ]);
+    assert.equal(press('ArrowDown'), false);
+    assert.deepEqual(drafts.at(-1), ['s1', '']);
+  });
+
+  it('puts the caret at the end of the recalled message and keeps it as the draft', () => {
+    show(withPrompts(['run the tests']));
+    press('ArrowUp');
+    assert.equal(textarea().selectionStart, 'run the tests'.length);
+    assert.deepEqual(drafts.at(-1), ['s1', 'run the tests']);
+  });
+
+  it('leaves the arrows to the caret once a recalled message is edited', () => {
+    show(withPrompts(['first', 'second']));
+    press('ArrowUp');
+    type('second, but better');
+    assert.equal(press('ArrowUp'), false);
+    assert.equal(textarea().value, 'second, but better');
+  });
+
+  it('never replaces what was typed', () => {
+    show(withPrompts(['first']));
+    type('a new idea');
+    assert.equal(press('ArrowUp'), false);
+    assert.equal(textarea().value, 'a new idea');
+  });
+
+  it('steps only from the line the key leaves in a recalled message of several lines', () => {
+    show(withPrompts(['older', 'line one\nline two']));
+    press('ArrowUp');
+    textarea().setSelectionRange(textarea().value.length, textarea().value.length);
+    assert.equal(press('ArrowUp'), false);
+    textarea().setSelectionRange(0, 0);
+    assert.equal(press('ArrowUp'), true);
+    assert.equal(textarea().value, 'older');
+  });
+
+  /** @type {Record<string, Record<string, unknown>>} */
+  const ignored = {
+    'with Shift': { shiftKey: true },
+    'with Alt, which goes to another session': { altKey: true },
+    'while composing': { isComposing: true },
+  };
+  for (const [name, extra] of Object.entries(ignored)) {
+    it(`does nothing ${name}`, () => {
+      show(withPrompts(['first']));
+      assert.equal(press('ArrowUp', extra), false);
+      assert.equal(textarea().value, '');
+    });
+  }
+
+  it('has nothing to recall in a new session', () => {
+    show(draftState());
+    assert.equal(press('ArrowUp'), false);
+    assert.equal(textarea().value, '');
+  });
+
+  it('starts over in another session', () => {
+    show(withPrompts(['first', 'second']));
+    press('ArrowUp');
+    press('ArrowUp');
+    show(
+      run([{ type: 'route/changed', route: { view: 'draft' } }], withPrompts(['first', 'second'])),
+    );
+    show(withPrompts(['first', 'second']));
+    textarea().value = '';
+    press('ArrowUp');
+    assert.equal(textarea().value, 'second');
+  });
 });

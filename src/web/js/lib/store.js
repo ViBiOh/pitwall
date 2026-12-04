@@ -52,7 +52,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  * @property {string[]} attention
  * @property {'off'|'on'|'denied'|'unsupported'} notify
  * @property {string} theme   the id of a theme, which the server may not have
- * @property {{drawerOpen: boolean, helpOpen: boolean, pickerOpen: boolean, tasksOpen: boolean, mcpOpen: boolean, skillsOpen: boolean, terminalOpen: boolean, compactOpen: boolean, activityOpen: boolean, dialog: Dialog|null, toast: string|null, undoId: string|null, forceId: string|null, renameId: string|null, wake: {reply: string, count: number}|null}} ui  wake is the answer of a theme to a prompt that called its wake word, count tells two calls in a row apart, undoId is the session the toast offers to unarchive, forceId the one it offers to archive anyway, renameId the session whose title is being edited
+ * @property {{drawerOpen: boolean, helpOpen: boolean, pickerOpen: boolean, switcherOpen: boolean, tasksOpen: boolean, mcpOpen: boolean, skillsOpen: boolean, terminalOpen: boolean, compactOpen: boolean, activityOpen: boolean, dialog: Dialog|null, toast: string|null, undoId: string|null, forceId: string|null, renameId: string|null, wake: {reply: string, count: number}|null}} ui  wake is the answer of a theme to a prompt that called its wake word, count tells two calls in a row apart, undoId is the session the toast offers to unarchive, forceId the one it offers to archive anyway, renameId the session whose title is being edited
  */
 /**
  * @typedef {{type: 'boot/login', error: string|null}
@@ -95,6 +95,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  *   | {type: 'ui/drawer', open: boolean}
  *   | {type: 'ui/help', open: boolean}
  *   | {type: 'ui/picker', open: boolean}
+ *   | {type: 'ui/switcher', open: boolean}
  *   | {type: 'ui/tasks', open: boolean}
  *   | {type: 'ui/mcp', open: boolean}
  *   | {type: 'ui/skills', open: boolean}
@@ -142,6 +143,7 @@ export const initialState = {
     drawerOpen: false,
     helpOpen: false,
     pickerOpen: false,
+    switcherOpen: false,
     tasksOpen: false,
     mcpOpen: false,
     skillsOpen: false,
@@ -480,6 +482,8 @@ export function reducer(state, action) {
       return { ...state, ui: { ...state.ui, helpOpen: action.open } };
     case 'ui/picker':
       return { ...state, ui: { ...state.ui, pickerOpen: action.open } };
+    case 'ui/switcher':
+      return { ...state, ui: { ...state.ui, switcherOpen: action.open } };
     case 'ui/tasks':
       return { ...state, ui: { ...state.ui, tasksOpen: action.open } };
     case 'ui/mcp':

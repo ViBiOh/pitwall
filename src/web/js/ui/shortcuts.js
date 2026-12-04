@@ -28,6 +28,8 @@ const SHORTCUTS = [
   [PASTE, 'Paste a screenshot or image into the message'],
   [`${ALT}L`, 'Show or hide the activity panel (in the message box: when it is empty)'],
   [`${ALT}↑ / ${ALT}↓`, 'Previous or next session'],
+  [`${ALT}K`, 'Go to any session by title or project'],
+  ['↑ / ↓', 'In an empty message box: your earlier messages in this session'],
   ['/', 'Focus the message box'],
   ['?', 'Show this panel'],
 ];

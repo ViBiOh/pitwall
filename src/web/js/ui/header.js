@@ -8,6 +8,7 @@ import {
   TITLE_MAX_CHARS,
 } from '../constants.js';
 import {
+  STATUS_LABELS,
   contextLabel,
   contextLevel,
   cost,
@@ -33,14 +34,6 @@ import { createTitleEditor } from './title-editor.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
-
-const STATUS_LABELS = {
-  idle: 'Idle',
-  running: 'Running',
-  awaiting: 'Needs you',
-  background: 'Idle',
-  failed: 'Failed',
-};
 
 /**
  * @param {object} deps

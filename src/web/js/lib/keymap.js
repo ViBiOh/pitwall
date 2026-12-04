@@ -1,7 +1,7 @@
 import { IME_KEY_CODE, KEY_CODE_PREFIX } from '../constants.js';
 
 /**
- * @typedef {'send'|'newline'|'close'|'interrupt'|'allow'|'allowSession'|'deny'|'newSession'|'pickProject'|'activity'|'previousSession'|'nextSession'|'focusComposer'|'help'} Command
+ * @typedef {'send'|'newline'|'close'|'interrupt'|'allow'|'allowSession'|'deny'|'newSession'|'pickProject'|'activity'|'previousSession'|'nextSession'|'quickSwitch'|'focusComposer'|'help'} Command
  */
 /** @typedef {{key: string, code: string, keyCode?: number, altKey: boolean, ctrlKey: boolean, metaKey: boolean, shiftKey: boolean, isComposing: boolean, repeat?: boolean}} KeyInput */
 /**
@@ -18,6 +18,8 @@ import { IME_KEY_CODE, KEY_CODE_PREFIX } from '../constants.js';
 
 const APPROVAL_CODES = new Set(['KeyA', 'KeyS', 'KeyD']);
 const EMPTY_COMPOSER_CODES = new Set(['KeyN', 'KeyL']);
+// Taken before the key types anything, so the switcher costs no text
+const ALWAYS_YIELDED_CODES = new Set(['KeyK']);
 
 /**
  * On macOS the Option key produces characters, so an Alt chord typed into a
@@ -50,6 +52,9 @@ function composerYields(code, ctx) {
   if (APPROVAL_CODES.has(code)) {
     return ctx.pending !== null;
   }
+  if (ALWAYS_YIELDED_CODES.has(code)) {
+    return true;
+  }
   return EMPTY_COMPOSER_CODES.has(code) && ctx.composerEmpty;
 }
 
@@ -57,6 +62,7 @@ function composerYields(code, ctx) {
 const ALT_COMMANDS = {
   KeyN: 'newSession',
   KeyL: 'activity',
+  KeyK: 'quickSwitch',
   ArrowUp: 'previousSession',
   ArrowDown: 'nextSession',
 };
