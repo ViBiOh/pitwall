@@ -405,18 +405,27 @@ describe('store reducer', () => {
   });
 
   describe('sign out', () => {
-    it('forgets everything but the server name and the drafts', () => {
+    it('forgets everything but the server name, the drafts and the theme', () => {
       const before = run([
         { type: 'info/loaded', info, preferredMode: null },
         { type: 'name/restored', name: 'devbox' },
         { type: 'stream/sessions', sessions: [summary()] },
         { type: 'draft/changed', key: 's1', text: 'hello' },
+        { type: 'theme/changed', theme: 'christmas' },
         { type: 'boot/ready' },
       ]);
       const next = run([{ type: 'app/reset', error: 'bye' }], before);
       assert.deepEqual(
-        [next.boot, next.loginError, next.lastName, next.drafts, next.sessions, next.info],
-        ['login', 'bye', 'devbox', { s1: 'hello' }, [], null],
+        [
+          next.boot,
+          next.loginError,
+          next.lastName,
+          next.drafts,
+          next.sessions,
+          next.info,
+          next.theme,
+        ],
+        ['login', 'bye', 'devbox', { s1: 'hello' }, [], null, 'christmas'],
       );
     });
   });
@@ -934,10 +943,11 @@ describe('store reducer', () => {
       { type: 'ui/toast', message: 'hi' },
       { type: 'notify/changed', value: 'on' },
       { type: 'draftMode/changed', mode: 'plan' },
+      { type: 'theme/changed', theme: 'jarvis' },
     ]);
     assert.deepEqual(
-      [next.ui.helpOpen, next.ui.toast, next.notify, next.draftMode],
-      [true, 'hi', 'on', 'plan'],
+      [next.ui.helpOpen, next.ui.toast, next.notify, next.draftMode, next.theme],
+      [true, 'hi', 'on', 'plan', 'jarvis'],
     );
   });
 

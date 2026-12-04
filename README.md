@@ -134,6 +134,7 @@ Using the page:
 - **Background work:** a session with background tasks (subagents, shells, monitors) shows as running in the background while idle. The progress lines of subagents come from extra model calls that Claude Code makes (`agentProgressSummaries`), which count against your usage.
 - **Approvals:** requests appear in a card above the composer.
 - **Notifications:** the bell asks for browser notification permission. The tab title and favicon also flag sessions that need you.
+- **Themes:** the picker at the bottom of the sidebar switches between Default (follows the system light or dark setting), JARVIS (a dark cyan HUD) and Christmas. The choice is kept in this browser and follows other open tabs.
 
 | Keys              | Action                                          |
 | ----------------- | ----------------------------------------------- |

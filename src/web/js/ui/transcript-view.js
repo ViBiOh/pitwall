@@ -10,10 +10,12 @@ import { imageChipLabel } from '../lib/images.js';
 import { splitLinks } from '../lib/markdown.js';
 import { openCwd } from '../lib/selectors.js';
 import { stillRunningLabel } from '../lib/tasks.js';
+import { GREETINGS } from '../lib/theme.js';
 import { make, reconcile, resetReconcile, setChildren } from './dom.js';
 import { icon } from './icons.js';
 import { renderMd } from './md.js';
 import { renderToolCard } from './tool-card.js';
+import { wordmark } from './wordmark.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../lib/transcript.js').Item} Item */
@@ -249,6 +251,7 @@ export function createTranscriptView({ actions }) {
     const recent = state.past.items.slice(0, HOME_RECENT);
     const now = Date.now();
     const key = [
+      state.theme,
       state.info?.defaultCwd ?? '',
       ...recent.map((past) => `${past.id}|${past.title}|${relativeTime(past.lastModified, now)}`),
     ].join('\n');
@@ -258,7 +261,10 @@ export function createTranscriptView({ actions }) {
     homeKey = key;
     setChildren(
       home,
-      make('h1', { class: 'wordmark' }, 'pitwall'),
+      wordmark(state.theme, 'wordmark', 'h1'),
+      GREETINGS[state.theme]
+        ? make('p', { class: 'theme-greeting' }, GREETINGS[state.theme])
+        : null,
       make('p', { class: 'cwd muted' }, state.info?.defaultCwd ?? ''),
       make(
         'button',

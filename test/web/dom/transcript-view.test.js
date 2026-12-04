@@ -102,6 +102,26 @@ describe('transcript view screens', () => {
     assert.deepEqual(calls, ['new', 'open p1']);
   });
 
+  const greetings = [
+    { theme: 'default', greeting: null },
+    { theme: 'jarvis', greeting: 'Hello sir, how may I help you today?' },
+    { theme: 'christmas', greeting: 'Ho ho ho! What shall we build today?' },
+  ];
+  for (const { theme, greeting } of greetings) {
+    it(`greets on the home view with the ${theme} theme`, () => {
+      view.update(
+        run(
+          [
+            { type: 'route/changed', route: { view: 'home' } },
+            { type: 'theme/changed', theme: /** @type {any} */ (theme) },
+          ],
+          sessionState(),
+        ),
+      );
+      assert.equal(view.el.querySelector('.theme-greeting')?.textContent ?? null, greeting);
+    });
+  }
+
   it('shows a prompt for the new session draft', () => {
     view.update(run([{ type: 'route/changed', route: { view: 'draft' } }], sessionState()));
     assert.match(working().textContent, /Start a new session below/);

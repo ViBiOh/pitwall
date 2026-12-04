@@ -59,6 +59,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(sessionId: string) => void} resume
  * @property {(sessionId: string) => void} closeSession
  * @property {() => void} toggleNotify
+ * @property {(theme: import('../lib/theme.js').Theme) => void} setTheme
  * @property {(open: boolean) => void} setDrawer
  * @property {(open: boolean) => void} setHelp
  * @property {(open: boolean) => void} setPicker
@@ -110,6 +111,7 @@ export function createApp({ store, actions, root }) {
     onRename: actions.startRename,
     onCleanup: actions.openCleanup,
     onSignOut: actions.signOut,
+    onTheme: actions.setTheme,
   });
   const header = createHeader({
     onMenu: () => actions.setDrawer(true),

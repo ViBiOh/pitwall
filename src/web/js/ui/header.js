@@ -18,6 +18,7 @@ import {
 import { mcpSummary } from '../lib/mcp.js';
 import { projectLabels, projectName } from '../lib/projects.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
+import { productName } from '../lib/theme.js';
 import { knownDirectories, newSessionCwd, openCwd } from '../lib/selectors.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
@@ -335,7 +336,7 @@ export function createHeader({
       sessionId = route.view === 'session' ? route.id : '';
       live = summary !== undefined && summary.status !== 'failed';
 
-      let heading = 'pitwall';
+      let heading = productName(state.theme);
       let pillText = '';
       let cwd = null;
       let named = false;

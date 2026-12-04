@@ -18,6 +18,7 @@ import { parseRoute } from './lib/route.js';
 import { cleanupCap, needsNewStream, newSessionCwd } from './lib/selectors.js';
 import { createSessionActions } from './lib/session-actions.js';
 import { createStore, initialState, reducer } from './lib/store.js';
+import { THEME_COLORS, THEME_KEY, parseTheme } from './lib/theme.js';
 import { transcriptFromEvents } from './lib/transcript.js';
 import { ApiError, createApi, explain } from './net/api.js';
 import { openStream } from './net/stream.js';
@@ -501,6 +502,10 @@ const actions = {
       toast(explain(err));
     }
   },
+  setTheme(theme) {
+    prefs.write(THEME_KEY, theme);
+    showTheme(theme);
+  },
   async toggleNotify() {
     dispatch({
       type: 'notify/changed',
@@ -642,8 +647,24 @@ function clearSeenAttention() {
   }
 }
 
+/** @param {import('./lib/theme.js').Theme} theme */
+function showTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+    if (meta instanceof HTMLMetaElement) {
+      meta.dataset.base ??= meta.content;
+      meta.content = THEME_COLORS[theme] ?? meta.dataset.base ?? meta.content;
+    }
+  }
+  dispatch({ type: 'theme/changed', theme });
+}
+
 /** @param {StorageEvent} event */
 function followOtherTabs(event) {
+  if (event.key === THEME_KEY) {
+    showTheme(parseTheme(event.newValue));
+    return;
+  }
   if (event.key !== null && event.key !== TOKEN_KEY) {
     return;
   }
@@ -687,6 +708,7 @@ function boot() {
     history.replaceState(null, '', location.pathname + location.search);
   }
   dispatch({ type: 'name/restored', name: prefs.read(NAME_KEY) });
+  showTheme(parseTheme(prefs.read(THEME_KEY)));
   app.start();
   installKeyboard({ getContext: app.keyContext, onCommand: app.handle });
   window.addEventListener('hashchange', syncRoute);

@@ -4,6 +4,7 @@
   "icon.svg",
   "index.html",
   "styles.css",
+  "tree.svg",
   "js/main.js",
   "js/constants.js",
   "js/lib/attachments.js",
@@ -35,6 +36,7 @@
   "js/lib/sse-parser.js",
   "js/lib/store.js",
   "js/lib/tasks.js",
+  "js/lib/theme.js",
   "js/lib/tool-summary.js",
   "js/lib/trace.js",
   "js/lib/transcript.js",
@@ -75,5 +77,6 @@
   "js/ui/toast.js",
   "js/ui/tool-card.js",
   "js/ui/transcript-view.js",
-  "js/ui/trap.js"
+  "js/ui/trap.js",
+  "js/ui/wordmark.js"
 ]

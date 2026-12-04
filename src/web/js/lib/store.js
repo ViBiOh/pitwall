@@ -51,6 +51,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  * @property {boolean} showArchived     list archived past sessions too
  * @property {string[]} attention
  * @property {'off'|'on'|'denied'|'unsupported'} notify
+ * @property {import('./theme.js').Theme} theme
  * @property {{drawerOpen: boolean, helpOpen: boolean, pickerOpen: boolean, tasksOpen: boolean, mcpOpen: boolean, skillsOpen: boolean, terminalOpen: boolean, compactOpen: boolean, activityOpen: boolean, dialog: Dialog|null, toast: string|null, undoId: string|null, forceId: string|null, renameId: string|null}} ui  undoId is the session the toast offers to unarchive, forceId the one it offers to archive anyway, renameId the session whose title is being edited
  */
 /**
@@ -90,6 +91,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  *   | {type: 'attention/add', ids: string[]}
  *   | {type: 'attention/clear', sessionId: string}
  *   | {type: 'notify/changed', value: AppState['notify']}
+ *   | {type: 'theme/changed', theme: AppState['theme']}
  *   | {type: 'ui/drawer', open: boolean}
  *   | {type: 'ui/help', open: boolean}
  *   | {type: 'ui/picker', open: boolean}
@@ -134,6 +136,7 @@ export const initialState = {
   showArchived: false,
   attention: [],
   notify: 'off',
+  theme: 'default',
   ui: {
     drawerOpen: false,
     helpOpen: false,
@@ -224,6 +227,7 @@ export function reducer(state, action) {
         loginError: action.error,
         lastName: state.lastName,
         drafts: state.drafts,
+        theme: state.theme,
       };
     case 'boot/ready':
       return { ...state, boot: 'ready', loginError: null };
@@ -466,6 +470,8 @@ export function reducer(state, action) {
         : state;
     case 'notify/changed':
       return { ...state, notify: action.value };
+    case 'theme/changed':
+      return { ...state, theme: action.theme };
     case 'ui/drawer':
       return { ...state, ui: { ...state.ui, drawerOpen: action.open } };
     case 'ui/help':
