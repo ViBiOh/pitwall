@@ -60,6 +60,8 @@ beforeEach(() => {
       newSession: () => calls.push('new'),
       openSession: (sessionId) => calls.push(`open ${sessionId}`),
       retryHistory: (sessionId) => calls.push(`retry ${sessionId}`),
+      openImage: (sessionId, uuid, index, label) =>
+        calls.push(`image ${sessionId} ${uuid} ${index} ${label}`),
     },
   });
 });
@@ -211,6 +213,27 @@ describe('transcript view items', () => {
     view.update(withEvents([event('user', { uuid: 'u1', text: '<b>bold</b> & more' })]));
     assert.equal(one(items(), '.bubble-text').textContent, '<b>bold</b> & more');
     assert.equal(items().querySelector('b'), null);
+  });
+
+  it('makes the links of a user message open in a new tab', () => {
+    view.update(
+      withEvents([event('user', { uuid: 'u1', text: 'read https://example.com/doc first' })]),
+    );
+    const link = one(one(items(), '.bubble-text'), 'a');
+    assert.equal(link.getAttribute('href'), 'https://example.com/doc');
+    assert.equal(link.getAttribute('target'), '_blank');
+    assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
+    assert.equal(one(items(), '.bubble-text').textContent, 'read https://example.com/doc first');
+  });
+
+  it('opens a pasted image from its chip', () => {
+    const images = [
+      { mediaType: 'image/png', bytes: 2048 },
+      { mediaType: 'image/jpeg', bytes: 4096 },
+    ];
+    view.update(withEvents([event('user', { uuid: 'u1', text: 'look', images })]));
+    all(items(), '.image-chip')[1].click();
+    assert.deepEqual(calls, ['image s1 u1 1 image · JPEG · 4 KB']);
   });
 });
 

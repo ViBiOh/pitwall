@@ -53,6 +53,7 @@
   "js/ui/icons.js",
   "js/ui/image-files.js",
   "js/ui/image-input.js",
+  "js/ui/image-viewer.js",
   "js/ui/login.js",
   "js/ui/mcp-panel.js",
   "js/ui/md.js",

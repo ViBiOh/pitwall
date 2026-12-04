@@ -7,6 +7,7 @@ import {
 } from '../constants.js';
 import { duration, relativeTime, revealInvisible } from '../lib/format.js';
 import { imageChipLabel } from '../lib/images.js';
+import { splitLinks } from '../lib/markdown.js';
 import { openCwd } from '../lib/selectors.js';
 import { stillRunningLabel } from '../lib/tasks.js';
 import { make, reconcile, resetReconcile, setChildren } from './dom.js';
@@ -34,9 +35,22 @@ function signature(item, items, background) {
   return `${item.rev}:${item.children.map((key) => items[key]?.rev ?? 0).join(',')}`;
 }
 
+/** @param {string} text */
+function withLinks(text) {
+  return splitLinks(text).map((part) =>
+    part.kind === 'text'
+      ? part.value
+      : make(
+          'a',
+          { href: part.href, target: '_blank', rel: 'noopener noreferrer' },
+          revealInvisible(part.href),
+        ),
+  );
+}
+
 /**
  * @param {Item} item
- * @param {{cwd: string, items: Record<string, Item>}} ctx
+ * @param {{cwd: string, items: Record<string, Item>, openImage: (uuid: string, index: number, label: string) => void}} ctx
  * @param {number} background
  * @param {Node|null} previous
  * @returns {Node}
@@ -54,12 +68,27 @@ function renderItem(item, ctx, background, previous) {
             ? make(
                 'ul',
                 { class: 'bubble-images', 'aria-label': 'Attached images' },
-                item.images.map((image) =>
-                  make('li', { class: 'image-chip' }, imageChipLabel(image)),
+                item.images.map((image, index) =>
+                  make(
+                    'li',
+                    null,
+                    make(
+                      'button',
+                      {
+                        type: 'button',
+                        class: 'image-chip',
+                        title: 'Show the image',
+                        on: {
+                          click: () => ctx.openImage(item.uuid, index, imageChipLabel(image)),
+                        },
+                      },
+                      imageChipLabel(image),
+                    ),
+                  ),
                 ),
               )
             : null,
-          item.text === '' ? null : make('div', { class: 'bubble-text' }, item.text),
+          item.text === '' ? null : make('div', { class: 'bubble-text' }, withLinks(item.text)),
         ),
       );
     case 'text':
@@ -100,7 +129,7 @@ function renderItem(item, ctx, background, previous) {
 
 /**
  * @param {object} deps
- * @param {{newSession: () => void, openSession: (sessionId: string) => void, retryHistory: (sessionId: string) => void}} deps.actions
+ * @param {{newSession: () => void, openSession: (sessionId: string) => void, retryHistory: (sessionId: string) => void, openImage: (sessionId: string, uuid: string, index: number, label: string) => void}} deps.actions
  */
 export function createTranscriptView({ actions }) {
   const items = make('div', { class: 'items' });
@@ -396,7 +425,13 @@ export function createTranscriptView({ actions }) {
       workingKey = null;
       resetReconcile(items);
     }
-    const ctx = { cwd, items: transcript.items };
+    const sessionId = state.route.view === 'session' ? state.route.id : '';
+    const ctx = {
+      cwd,
+      items: transcript.items,
+      /** @type {(uuid: string, index: number, label: string) => void} */
+      openImage: (uuid, index, label) => actions.openImage(sessionId, uuid, index, label),
+    };
     divider.hidden = !transcript.trimmed;
     const visible = visibleKeys(transcript.order);
     earlier.hidden = windowStart === 0;

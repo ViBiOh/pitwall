@@ -36,6 +36,19 @@ export function sendJson(res, status, body) {
 
 /**
  * @param {ServerResponse} res
+ * @param {string} contentType
+ * @param {Buffer} bytes
+ */
+export function sendBytes(res, contentType, bytes) {
+  res.writeHead(HTTP_STATUS.OK, {
+    'Content-Type': contentType,
+    'Content-Length': bytes.length,
+  });
+  res.end(bytes);
+}
+
+/**
+ * @param {ServerResponse} res
  * @param {number} status
  * @param {Record<string, string>} [headers]
  */

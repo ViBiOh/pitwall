@@ -57,9 +57,10 @@ export function createApi({
    * @param {string} path
    * @param {unknown} [body]
    * @param {boolean} [authenticated] false for the login call, which has no token yet
+   * @param {boolean} [binary] the answer is a file, not JSON; errors are JSON either way
    * @returns {Promise<any>}
    */
-  async function request(method, path, body, authenticated = true) {
+  async function request(method, path, body, authenticated = true, binary = false) {
     /** @type {Record<string, string>} */
     const headers = authenticated ? { Authorization: `Bearer ${getToken() ?? ''}` } : {};
     if (body !== undefined) {
@@ -72,7 +73,7 @@ export function createApi({
       controller.abort();
     }, timeoutMs);
     try {
-      return await exchange(method, path, headers, body, controller.signal, authenticated);
+      return await exchange(method, path, headers, body, controller.signal, authenticated, binary);
     } catch (err) {
       if (timedOut) {
         throw new ApiError(0, 'timeout', 'The server took too long to answer');
@@ -90,9 +91,10 @@ export function createApi({
    * @param {unknown} body
    * @param {AbortSignal} signal
    * @param {boolean} authenticated
+   * @param {boolean} binary
    * @returns {Promise<any>}
    */
-  async function exchange(method, path, headers, body, signal, authenticated) {
+  async function exchange(method, path, headers, body, signal, authenticated, binary) {
     let response;
     try {
       response = await doFetch(path, {
@@ -106,6 +108,13 @@ export function createApi({
     }
     if (response.status === HTTP_NO_CONTENT) {
       return null;
+    }
+    if (binary && response.ok) {
+      try {
+        return await response.blob();
+      } catch {
+        throw new ApiError(0, 'network', 'Cannot reach the server');
+      }
     }
     /** @type {any} */
     let payload;
@@ -135,6 +144,8 @@ export function createApi({
 
   /** @param {string} sessionId */
   const session = (sessionId) => `/api/sessions/${encodeURIComponent(sessionId)}`;
+  /** @param {string} sessionId */
+  const past = (sessionId) => `/api/history/${encodeURIComponent(sessionId)}`;
 
   return {
     /** @returns {Promise<ServerInfo>} */
@@ -200,7 +211,22 @@ export function createApi({
      * @param {string} sessionId
      * @returns {Promise<{session: PastSession, events: SessionEvent[], trimmed: boolean}>}
      */
-    historyOf: (sessionId) => request('GET', `/api/history/${encodeURIComponent(sessionId)}`),
+    historyOf: (sessionId) => request('GET', past(sessionId)),
+    /**
+     * Works for a live session too: the image is read from the transcript Claude Code keeps.
+     * @param {string} sessionId
+     * @param {string} uuid of the user message
+     * @param {number} index position among the images of that message
+     * @returns {Promise<Blob>}
+     */
+    image: (sessionId, uuid, index) =>
+      request(
+        'GET',
+        `${past(sessionId)}/images/${encodeURIComponent(uuid)}/${index}`,
+        undefined,
+        true,
+        true,
+      ),
     /**
      * @param {string} sessionId
      * @param {boolean} archived false restores the session
@@ -208,7 +234,7 @@ export function createApi({
      * @returns {Promise<{}>}
      */
     archiveSession: (sessionId, archived, force = false) =>
-      request('POST', `/api/history/${encodeURIComponent(sessionId)}/archive`, {
+      request('POST', `${past(sessionId)}/archive`, {
         archived,
         ...(force ? { force: true } : {}),
       }),
@@ -217,10 +243,7 @@ export function createApi({
      * @param {boolean} [force] delete a session that was active in the last two minutes
      */
     deleteSession: (sessionId, force = false) =>
-      request(
-        'DELETE',
-        `/api/history/${encodeURIComponent(sessionId)}${force ? '?force=true' : ''}`,
-      ),
+      request('DELETE', `${past(sessionId)}${force ? '?force=true' : ''}`),
     /**
      * @param {CleanupBody} body
      * @returns {Promise<CleanupResult>}

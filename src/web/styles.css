@@ -1288,7 +1288,8 @@ textarea:disabled {
   font-size: var(--text-md);
 }
 
-.md a {
+.md a,
+.bubble-text a {
   color: var(--accent-text);
   text-underline-offset: 2px;
 }
@@ -1961,6 +1962,33 @@ textarea:disabled {
   font-size: var(--text-xs);
   line-height: 1.6;
   white-space: nowrap;
+}
+
+button.image-chip {
+  border: 0;
+  cursor: zoom-in;
+}
+
+button.image-chip:hover {
+  color: var(--text);
+}
+
+.image-viewer {
+  width: min(1100px, 100%);
+}
+
+.image-stage {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+}
+
+.image-full {
+  display: block;
+  max-width: 100%;
+  max-height: 75vh;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
 }
 
 /* Picker */

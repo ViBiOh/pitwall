@@ -833,3 +833,38 @@ function parseLink(src, open, state) {
   }
   return { label: src.slice(open + 1, close), href, end: j + 1 };
 }
+
+/**
+ * The bare URL rule of the markdown parser, for text shown as written.
+ * @param {string} text
+ * @returns {({kind: 'text', value: string}|{kind: 'link', href: string})[]}
+ */
+export function splitLinks(text) {
+  /** @type {({kind: 'text', value: string}|{kind: 'link', href: string})[]} */
+  const parts = [];
+  let plain = 0;
+  let from = 0;
+  while (from < text.length) {
+    const start = text.indexOf('http', from);
+    if (start === -1) {
+      break;
+    }
+    BARE_URL.lastIndex = start;
+    const match = start > 0 && ALNUM.test(text[start - 1]) ? null : BARE_URL.exec(text);
+    const url = match ? trimUrl(match[0]) : '';
+    if (url === '' || safeHref(url) === null) {
+      from = start + 1;
+      continue;
+    }
+    if (start > plain) {
+      parts.push({ kind: 'text', value: text.slice(plain, start) });
+    }
+    parts.push({ kind: 'link', href: url });
+    plain = start + url.length;
+    from = plain;
+  }
+  if (plain < text.length) {
+    parts.push({ kind: 'text', value: text.slice(plain) });
+  }
+  return parts;
+}

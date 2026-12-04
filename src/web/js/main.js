@@ -409,6 +409,17 @@ const actions = {
     return null;
   },
   openCleanup: (cwd) => dispatch({ type: 'ui/dialog', dialog: { kind: 'cleanup', cwd } }),
+  openImage: (sessionId, uuid, index, label) =>
+    dispatch({ type: 'ui/dialog', dialog: { kind: 'image', sessionId, uuid, index, label } }),
+  async loadImage(sessionId, uuid, index) {
+    try {
+      return await api.image(sessionId, uuid, index);
+    } catch (err) {
+      return err instanceof ApiError && err.status === HTTP_NOT_FOUND
+        ? 'This image is no longer in the transcript.'
+        : explain(err);
+    }
+  },
   closeDialog: () => dispatch({ type: 'ui/dialog', dialog: null }),
   async previewCleanup(body) {
     try {

@@ -1,5 +1,5 @@
 import { DomainError } from './errors.js';
-import { HttpError } from './http.js';
+import { HttpError, sendBytes } from './http.js';
 import {
   parseArchive,
   parseCallback,
@@ -260,6 +260,23 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
         }
         const { events, trimmed } = await history.loadHistoryEvents(params.id, session.cwd);
         return { status: HTTP_STATUS.OK, body: { session, events, trimmed } };
+      },
+      MAX_BODY_BYTES,
+    ],
+    [
+      'GET',
+      '/api/history/:id/images/:uuid/:index',
+      async ({ res, params }) => {
+        const dir = manager.get(params.id)?.cwd ?? (await history.getPast(params.id))?.cwd;
+        const image =
+          dir === undefined
+            ? null
+            : await history.loadImage(params.id, dir, params.uuid, Number(params.index));
+        if (!image) {
+          throw new DomainError('not_found', 'No such image');
+        }
+        sendBytes(res, image.mediaType, image.bytes);
+        return undefined;
       },
       MAX_BODY_BYTES,
     ],

@@ -18,7 +18,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
 /** @typedef {import('./transcript.js').Transcript} Transcript */
 /** @typedef {Transcript|{error: string}|{loading: true}} HistoryEntry */
 /** @typedef {{view: 'home'} | {view: 'draft'} | {view: 'session', id: string}} Route */
-/** @typedef {{kind: 'delete', id: string, title: string, cwd: string} | {kind: 'cleanup', cwd: string|null}} Dialog */
+/** @typedef {{kind: 'delete', id: string, title: string, cwd: string} | {kind: 'cleanup', cwd: string|null} | {kind: 'image', sessionId: string, uuid: string, index: number, label: string}} Dialog */
 /** @typedef {import('../net/stream.js').StreamState} Connection */
 /**
  * @typedef {object} AppState

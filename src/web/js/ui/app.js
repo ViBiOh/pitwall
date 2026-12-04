@@ -7,6 +7,7 @@ import { createActivityPanel } from './activity-panel.js';
 import { createConnectionBanner } from './connection-banner.js';
 import { createCleanupDialog } from './cleanup-dialog.js';
 import { createDeleteDialog } from './delete-dialog.js';
+import { createImageViewer } from './image-viewer.js';
 import { createLogin } from './login.js';
 import { createPicker } from './picker.js';
 import { createPinned } from './permission-card.js';
@@ -40,6 +41,8 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(sessionId: string, force: boolean) => Promise<DeleteFailure|null>} deleteSession  the server's complaint, else null once deleted
  * @property {(cwd: string|null) => void} openCleanup  the project it starts with, null for every project
  * @property {() => void} closeDialog
+ * @property {(sessionId: string, uuid: string, index: number, label: string) => void} openImage
+ * @property {(sessionId: string, uuid: string, index: number) => Promise<Blob|string>} loadImage  the image, or why it could not be read
  * @property {(body: CleanupBody) => Promise<{count: number}|{error: string}>} previewCleanup  a dry run
  * @property {(body: CleanupBody) => Promise<string|null>} runCleanup  the server's complaint, else null once done
  * @property {(sessionId: string) => void} openSession
@@ -142,6 +145,11 @@ export function createApp({ store, actions, root }) {
     onPreview: actions.previewCleanup,
     onRun: actions.runCleanup,
   });
+  const imageViewer = createImageViewer({
+    onClose: actions.closeDialog,
+    onLoad: actions.loadImage,
+    fallbackFocus: () => composer.focus(),
+  });
   const login = createLogin({ onSubmit: actions.login });
   const toast = createToast({ onUndo: actions.undoArchive, onForce: actions.forceArchive });
   setCopyFailureHandler(() => actions.notify('Could not copy to the clipboard'));
@@ -167,6 +175,7 @@ export function createApp({ store, actions, root }) {
     picker.el,
     deleteDialog.el,
     cleanupDialog.el,
+    imageViewer.el,
     toast.el,
   );
   const boot = make('div', { class: 'boot' }, 'Loading…');
@@ -207,6 +216,7 @@ export function createApp({ store, actions, root }) {
     help.update(state.ui.helpOpen);
     deleteDialog.update(state.ui.dialog);
     cleanupDialog.update(state.ui.dialog, cleanupCap(state));
+    imageViewer.update(state.ui.dialog);
     toast.update(state.ui);
     const modal = state.ui.dialog !== null || state.ui.pickerOpen || state.ui.helpOpen;
     for (const behind of [sidebar.el, main, activity.el]) {

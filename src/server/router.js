@@ -7,6 +7,8 @@ import { HttpError } from './http.js';
  */
 
 const TEXT_PARAMS = new Set([':name']);
+const INDEX_PARAMS = new Set([':index']);
+const INDEX_RE = /^(?:0|[1-9][0-9]{0,2})$/;
 
 /**
  * @param {string} segment
@@ -25,7 +27,8 @@ function decodeText(segment) {
 
 /**
  * Parameters are UUIDs, lowercased so that they match the ids the server keeps, except the
- * names listed in TEXT_PARAMS, which are any percent encoded text.
+ * names listed in TEXT_PARAMS, which are any percent encoded text, and those in INDEX_PARAMS,
+ * which are small decimal numbers without leading zeros.
  * @template Handler
  * @param {Route<Handler>[]} table
  */
@@ -53,6 +56,13 @@ export function createRouter(table) {
         if (segment !== parts[index]) {
           return null;
         }
+        continue;
+      }
+      if (INDEX_PARAMS.has(segment)) {
+        if (!INDEX_RE.test(parts[index])) {
+          return null;
+        }
+        params[segment.slice(1)] = parts[index];
         continue;
       }
       const value = TEXT_PARAMS.has(segment) ? decodeText(parts[index]) : parts[index];

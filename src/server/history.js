@@ -6,6 +6,7 @@ import {
   LOG_MAX_BYTES,
   LOG_MAX_EVENTS,
   MAX_CONCURRENT_HISTORY_LOADS,
+  MAX_IMAGE_BYTES,
   MAX_RECENT_PROJECTS,
   MS_PER_DAY,
   PROJECT_SCAN_SESSIONS,
@@ -14,7 +15,8 @@ import {
 } from './constants.js';
 import { DomainError } from './errors.js';
 import { EventLog } from './event-log.js';
-import { createNormalizer } from './normalize.js';
+import { decodeCanonicalBase64, matchesSignature } from './images.js';
+import { createNormalizer, inlineImages } from './normalize.js';
 
 /** @typedef {import('./sdk.js').Agent} Agent */
 /** @typedef {typeof import('./project-root.js').createProjectRoot} CreateProjectRoot */
@@ -254,6 +256,38 @@ export function createHistory({ agent, root, now = Date.now }) {
       const started = readHistoryEvents(sessionId, dir).finally(() => loading.delete(key));
       loading.set(key, started);
       return started;
+    },
+
+    /**
+     * Checked like an upload, since the transcript is a file anyone with the user's rights can edit.
+     * @param {string} sessionId
+     * @param {string} dir the real path of the session directory
+     * @param {string} uuid of the user message
+     * @param {number} index position among the images of that message
+     * @returns {Promise<{mediaType: import('../protocol.js').ImageMediaType, bytes: Buffer} | null>}
+     */
+    async loadImage(sessionId, dir, uuid, index) {
+      const release = await acquireLoad();
+      let messages;
+      try {
+        messages = await agent.getSessionMessages(sessionId, { dir });
+      } finally {
+        release();
+      }
+      const message = messages.find((entry) => entry.type === 'user' && entry.uuid === uuid);
+      const image = message ? inlineImages(message.message)[index] : undefined;
+      if (!image) {
+        return null;
+      }
+      const bytes = decodeCanonicalBase64(image.data);
+      if (
+        bytes === null ||
+        bytes.length > MAX_IMAGE_BYTES ||
+        !matchesSignature(image.mediaType, bytes)
+      ) {
+        return null;
+      }
+      return { mediaType: image.mediaType, bytes };
     },
 
     /** Forget the cached project list: a session was opened, closed or deleted. */

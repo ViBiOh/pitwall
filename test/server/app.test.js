@@ -9,6 +9,7 @@ import { SECURITY_HEADERS } from '../../src/server/security.js';
 import { makeCompressibleWebRoot, startTestApp } from '../helpers/app.js';
 import { createFakeAgent } from '../helpers/fake-agent.js';
 import { holdOpen, LOCAL_HOST, openSse, rawExchange, request } from '../helpers/http.js';
+import { imageBytes } from '../helpers/images.js';
 import { init } from '../helpers/sdk-fixtures.js';
 import { makeTmpDir, makeWebRoot } from '../helpers/tmp.js';
 import { settle, waitFor } from '../helpers/wait.js';
@@ -702,6 +703,70 @@ test('routes: history', async (t) => {
   for (const query of badQueries) {
     assert.equal((await call({ path: `/api/history?${query}` })).status, 400, query);
   }
+});
+
+test('routes: an image of a transcript message, for a past or a live session', async (t) => {
+  const sessionId = '00000000-0000-4000-8000-000000000000';
+  const message = '11111111-1111-4111-8111-111111111111';
+  const png = imageBytes('image/png');
+  /** @param {string} mediaType @param {string} data */
+  const block = (mediaType, data) => ({
+    type: 'image',
+    source: { type: 'base64', media_type: mediaType, data },
+  });
+  const { call } = await start(t, {
+    agentOptions: (root) => ({
+      past: [{ sessionId, summary: 'with images', lastModified: 1, cwd: root }],
+      messages: {
+        [sessionId]: [
+          {
+            type: 'user',
+            uuid: message,
+            message: {
+              role: 'user',
+              content: [
+                block('image/png', png.toString('base64')),
+                { type: 'image', source: { type: 'url', url: 'https://example.com/a.png' } },
+                block('image/png', imageBytes('image/jpeg').toString('base64')),
+                block('image/png', `${png.toString('base64')}\n`),
+                { type: 'text', text: 'look' },
+              ],
+            },
+            parent_tool_use_id: null,
+          },
+        ],
+      },
+    }),
+  });
+  const path = (/** @type {string} */ tail) => `/api/history/${sessionId}/images/${tail}`;
+
+  const cases = {
+    'the first inline image': { tail: `${message}/0`, status: 200 },
+    'bytes that do not match the type': { tail: `${message}/1`, status: 404 },
+    'base64 that is not canonical': { tail: `${message}/2`, status: 404 },
+    'an index past the images': { tail: `${message}/3`, status: 404 },
+    'a leading zero': { tail: `${message}/00`, status: 404 },
+    'an index that is not a number': { tail: `${message}/x`, status: 404 },
+    'an unknown message': { tail: `${UUID}/0`, status: 404 },
+  };
+  for (const [name, { tail, status }] of Object.entries(cases)) {
+    const response = await call({ path: path(tail) });
+    assert.equal(response.status, status, name);
+    if (status === 200) {
+      assert.equal(response.headers['content-type'], 'image/png', name);
+      assert.equal(response.headers['x-content-type-options'], 'nosniff', name);
+      assert.deepEqual(response.body, png, name);
+    } else {
+      assert.equal(errorCode(response), 'not_found', name);
+    }
+  }
+  assert.equal((await call({ path: `/api/history/${UUID}/images/${message}/0` })).status, 404);
+
+  const live = await call({ method: 'POST', path: '/api/sessions', json: { resume: sessionId } });
+  assert.equal(live.status, 201);
+  const fromLive = await call({ path: path(`${message}/0`) });
+  assert.equal(fromLive.status, 200);
+  assert.deepEqual(fromLive.body, png);
 });
 
 test('routes: archive, delete and the archived filter', async (t) => {

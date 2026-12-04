@@ -99,16 +99,17 @@ function joinText(content, { omitImages = false } = {}) {
 }
 
 /**
- * @param {ContentBlock[]} blocks
- * @returns {import('../protocol.js').ImageMeta[]} only inline base64 images, whose size is known
+ * The images a user message shows, in order: their position is the index the UI asks for.
+ * @param {unknown} message the API message of a transcript entry
+ * @returns {import('../protocol.js').ImageAttachment[]} only inline base64 images, whose size is known
  */
-function imagesOf(blocks) {
-  return blocks.flatMap(({ type, source }) =>
+export function inlineImages(message) {
+  return blocksOf(message).flatMap(({ type, source }) =>
     type === 'image' &&
     source?.type === 'base64' &&
     isImageMediaType(source.media_type) &&
     typeof source.data === 'string'
-      ? [imageMeta({ mediaType: source.media_type, data: source.data })]
+      ? [{ mediaType: source.media_type, data: source.data }]
       : [],
   );
 }
@@ -258,7 +259,7 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
       );
     }
     const text = joinText(content, { omitImages: true });
-    const images = imagesOf(blocksOf(msg.message));
+    const images = inlineImages(msg.message).map(imageMeta);
     if (mode === 'live' || msg.isSynthetic || (text === '' && images.length === 0)) {
       return [];
     }

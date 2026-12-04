@@ -132,6 +132,11 @@ describe('createApi', () => {
       url: '/api/history?offset=0&limit=50&cwd=%2Fwork%2Fa&archived=only',
     },
     historyOf: { call: (api) => api.historyOf('abc'), method: 'GET', url: '/api/history/abc' },
+    image: {
+      call: (api) => api.image('a/b', 'u1', 2),
+      method: 'GET',
+      url: '/api/history/a%2Fb/images/u1/2',
+    },
     archiveSession: {
       call: (api) => api.archiveSession('a/b', true),
       method: 'POST',
@@ -212,6 +217,24 @@ describe('createApi', () => {
       }
     });
   }
+
+  it('answers an image as a blob, and its errors as ApiError', async () => {
+    const bytes = new Uint8Array([137, 80, 78, 71]);
+    const served = setup(
+      new Response(bytes, { status: 200, headers: { 'Content-Type': 'image/png' } }),
+    );
+    const blob = await served.api.image('s1', 'u1', 0);
+    assert.equal(blob.type, 'image/png');
+    assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), bytes);
+
+    const missing = setup(json({ error: { code: 'not_found', message: 'No such image' } }, 404));
+    await assert.rejects(missing.api.image('s1', 'u1', 0), {
+      name: 'ApiError',
+      status: 404,
+      code: 'not_found',
+      message: 'No such image',
+    });
+  });
 
   it('encodes ids in the path', async () => {
     const { api, calls } = setup(json({}));
