@@ -52,7 +52,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  * @property {string[]} attention
  * @property {'off'|'on'|'denied'|'unsupported'} notify
  * @property {string} theme   the id of a theme, which the server may not have
- * @property {{drawerOpen: boolean, helpOpen: boolean, pickerOpen: boolean, tasksOpen: boolean, mcpOpen: boolean, skillsOpen: boolean, terminalOpen: boolean, compactOpen: boolean, activityOpen: boolean, dialog: Dialog|null, toast: string|null, undoId: string|null, forceId: string|null, renameId: string|null}} ui  undoId is the session the toast offers to unarchive, forceId the one it offers to archive anyway, renameId the session whose title is being edited
+ * @property {{drawerOpen: boolean, helpOpen: boolean, pickerOpen: boolean, tasksOpen: boolean, mcpOpen: boolean, skillsOpen: boolean, terminalOpen: boolean, compactOpen: boolean, activityOpen: boolean, dialog: Dialog|null, toast: string|null, undoId: string|null, forceId: string|null, renameId: string|null, wake: {reply: string, count: number}|null}} ui  wake is the answer of a theme to a prompt that called its wake word, count tells two calls in a row apart, undoId is the session the toast offers to unarchive, forceId the one it offers to archive anyway, renameId the session whose title is being edited
  */
 /**
  * @typedef {{type: 'boot/login', error: string|null}
@@ -103,7 +103,8 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  *   | {type: 'ui/compact', open: boolean}
  *   | {type: 'ui/activity', open: boolean}
  *   | {type: 'ui/dialog', dialog: Dialog|null}
- *   | {type: 'ui/toast', message: string|null, undoId?: string, forceId?: string}} Action
+ *   | {type: 'ui/toast', message: string|null, undoId?: string, forceId?: string}
+ *   | {type: 'ui/wake', reply: string|null}} Action
  */
 
 /** @type {AppState} */
@@ -152,6 +153,7 @@ export const initialState = {
     undoId: null,
     forceId: null,
     renameId: null,
+    wake: null,
   },
 };
 
@@ -502,6 +504,17 @@ export function reducer(state, action) {
           toast: action.message,
           undoId: action.message === null ? null : (action.undoId ?? null),
           forceId: action.message === null ? null : (action.forceId ?? null),
+        },
+      };
+    case 'ui/wake':
+      return {
+        ...state,
+        ui: {
+          ...state.ui,
+          wake:
+            action.reply === null
+              ? null
+              : { reply: action.reply, count: (state.ui.wake?.count ?? 0) + 1 },
         },
       };
     default:

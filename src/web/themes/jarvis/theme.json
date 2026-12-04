@@ -129,7 +129,28 @@
         ".wordmark, .wordmark-small": {
           "animation": "none"
         }
+      },
+      ".wake-reactor": {
+        "animation": "none"
       }
+    },
+    ".wake-reactor": {
+      "width": "176px",
+      "height": "176px",
+      "background": "url('/themes/jarvis/arc-reactor.svg') center / contain no-repeat",
+      "border-radius": "50%",
+      "box-shadow": ["0 0 40px 6px rgb(63 208 255 / 0.45)", "inset 0 0 24px rgb(63 208 255 / 0.5)"],
+      "animation": "jarvis-reactor-spin 2.4s cubic-bezier(0.2, 0.7, 0.2, 1) both"
+    },
+    ".wake-reply": {
+      "border": "1px solid var(--border-strong)",
+      "background": "rgb(5 10 18 / 0.8)",
+      "color": "var(--accent-text)",
+      "box-shadow": "var(--glow)",
+      "font-family": "var(--font-mono)",
+      "font-size": "var(--text-sm)",
+      "letter-spacing": "0.12em",
+      "text-shadow": "0 0 8px rgb(63 208 255 / 0.6)"
     }
   },
   "keyframes": {
@@ -153,6 +174,14 @@
         "filter": "drop-shadow(0 0 3px rgb(63 208 255 / 0.7))",
         "box-shadow": "0 0 0 18px rgb(63 208 255 / 0)",
         "scale": "1"
+      }
+    },
+    "jarvis-reactor-spin": {
+      "from": {
+        "rotate": "-120deg"
+      },
+      "to": {
+        "rotate": "240deg"
       }
     }
   }

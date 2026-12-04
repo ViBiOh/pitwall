@@ -15,6 +15,7 @@ import { createHelp } from './shortcuts.js';
 import { createSidebar } from './sidebar.js';
 import { setCopyFailureHandler } from './copy-button.js';
 import { createToast } from './toast.js';
+import { createWakeOverlay } from './wake-overlay.js';
 import { createTranscriptView } from './transcript-view.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
@@ -174,6 +175,7 @@ export function createApp({ store, actions, root }) {
   });
   const login = createLogin({ onSubmit: actions.login });
   const toast = createToast({ onUndo: actions.undoArchive, onForce: actions.forceArchive });
+  const wakeOverlay = createWakeOverlay();
   setCopyFailureHandler(() => actions.notify('Could not copy to the clipboard'));
   const announcer = make('div', { class: 'sr-only', 'aria-live': 'polite' });
   const scrim = make('div', { class: 'scrim', on: { click: () => actions.setDrawer(false) } });
@@ -199,6 +201,7 @@ export function createApp({ store, actions, root }) {
     cleanupDialog.el,
     imageViewer.el,
     toast.el,
+    wakeOverlay.el,
   );
   const boot = make('div', { class: 'boot' }, 'Loading…');
 
@@ -240,6 +243,7 @@ export function createApp({ store, actions, root }) {
     cleanupDialog.update(state.ui.dialog, cleanupCap(state));
     imageViewer.update(state.ui.dialog);
     toast.update(state.ui);
+    wakeOverlay.update(state.ui.wake);
     const modal = state.ui.dialog !== null || state.ui.pickerOpen || state.ui.helpOpen;
     for (const behind of [sidebar.el, main, activity.el]) {
       behind.inert = modal;

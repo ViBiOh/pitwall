@@ -2626,6 +2626,70 @@ button.image-chip:hover {
   width: 40%;
 }
 
+.wake-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.wake-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  animation: wake-in 2.4s var(--ease) both;
+}
+
+.wake-reply {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: var(--shadow-2);
+}
+
+.wake-reply:empty {
+  display: none;
+}
+
+@keyframes wake-in {
+  0% {
+    opacity: 0;
+    scale: 0.85;
+  }
+  15% {
+    opacity: 1;
+    scale: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes wake-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  15%,
+  80% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wake-card {
+    animation-name: wake-fade;
+  }
+}
+
 .toast {
   display: flex;
   align-items: center;

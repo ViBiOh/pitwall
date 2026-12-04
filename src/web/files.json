@@ -76,5 +76,6 @@
   "js/ui/toast.js",
   "js/ui/tool-card.js",
   "js/ui/transcript-view.js",
-  "js/ui/trap.js"
+  "js/ui/trap.js",
+  "js/ui/wake-overlay.js"
 ]

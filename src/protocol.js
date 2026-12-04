@@ -117,7 +117,7 @@
  * @property {string|null} greeting       under the wordmark on the home view
  * @property {string|null} themeColor     #rrggbb of the browser chrome
  * @property {string|null} wakeWord       a prompt that contains it sets data-summoned on the page for a moment
- * @property {string[]} wakeReplies       one of them is shown as a toast on a wake call, empty for none
+ * @property {string[]} wakeReplies       one of them is overlaid on the screen on a wake call, empty for none
  */
 /**
  * @typedef {object} ServerLimits

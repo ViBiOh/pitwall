@@ -106,12 +106,10 @@ function answerWakeCall(text) {
   }
   wakeTimer = setTimeout(() => {
     delete root.dataset.summoned;
+    dispatch({ type: 'ui/wake', reply: null });
     wakeTimer = null;
   }, WAKE_EFFECT_MS);
-  const reply = pickReply(theme, Math.random());
-  if (reply !== null) {
-    toast(reply);
-  }
+  dispatch({ type: 'ui/wake', reply: pickReply(theme, Math.random()) ?? '' });
 }
 
 /** @param {string} hash */
