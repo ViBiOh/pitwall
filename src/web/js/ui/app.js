@@ -65,7 +65,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(open: boolean) => void} setTasks
  * @property {(open: boolean) => void} setMcp
  * @property {(open: boolean) => void} setSkills
- * @property {(sessionId: string) => Promise<import('../../../protocol.js').Skill[]|string>} loadSkills  the skills, or why they could not be read
+ * @property {(sessionId: string) => Promise<import('../../../protocol.js').Skill[]|string>} loadSkills  the skills, also kept in the store, or why they could not be read
  * @property {(sessionId: string) => void} startRename  opens the session with its title ready to edit
  * @property {(sessionId: string, title: string) => Promise<string|null>} renameSession  the server's complaint, else null once renamed
  * @property {() => void} endRename
@@ -93,7 +93,15 @@ export function createApp({ store, actions, root }) {
   const openPicker = () => actions.setPicker(true);
   const sidebar = createSidebar({
     onNew: openPicker,
-    onOpen: actions.openSession,
+    onOpen(sessionId) {
+      actions.openSession(sessionId);
+      const { route } = store.getState();
+      if (route.view === 'session' && route.id === sessionId) {
+        composer.focus();
+      } else {
+        composer.focusWhenReady();
+      }
+    },
     onMore: actions.loadMore,
     onFilter: actions.setFilter,
     onShowArchived: actions.setShowArchived,
@@ -131,6 +139,7 @@ export function createApp({ store, actions, root }) {
     onSend: actions.send,
     onInterrupt: actions.interrupt,
     onNotice: actions.notify,
+    loadSkills: actions.loadSkills,
   });
   const banner = createConnectionBanner({ onRetry: actions.retryStream, onReload: actions.reload });
   const activity = createActivityPanel({ onClose: () => actions.setActivity(false) });

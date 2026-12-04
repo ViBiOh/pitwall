@@ -737,6 +737,22 @@ describe('store reducer', () => {
     });
   });
 
+  describe('skills', () => {
+    it('keeps the skills of a live session until it goes', () => {
+      const skills = [{ name: 'review', description: '', argumentHint: '' }];
+      const live = run([
+        { type: 'stream/sessions', sessions: [summary()] },
+        { type: 'skills/loaded', sessionId: 's1', skills },
+      ]);
+      assert.deepEqual(live.skills, { s1: skills });
+      assert.deepEqual(run([{ type: 'skills/loaded', sessionId: 'other', skills }], live).skills, {
+        s1: skills,
+      });
+      assert.deepEqual(run([{ type: 'stream/gone', sessionId: 's1' }], live).skills, {});
+      assert.deepEqual(run([{ type: 'stream/sessions', sessions: [] }], live).skills, {});
+    });
+  });
+
   describe('models', () => {
     /** @type {import('../../src/protocol.js').ModelOption[]} */
     const models = [

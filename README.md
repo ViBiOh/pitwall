@@ -129,6 +129,7 @@ Using the page:
 - **Cleanup:** a past session can be archived (hidden, kept on disk) or deleted for good, one by one or in bulk by age and project. Bulk cleanup shows a count first and skips sessions that are open here or modified in the last 2 minutes, since they may be open in a terminal. Deleting one of those asks you to confirm. A delete removes the transcript from the Claude Code projects directory.
 - **Modes:** the mode selector shows the mode in effect, as reported by Claude Code.
 - **Model and context:** the model selector shows the model of the session and switches it among those Claude Code offers. The bar next to the cost fills with the context in use; hover it for the percentage and token counts. When autocompact is off in Claude Code, a Compact button appears next to it once the bar turns yellow (70%), and asks before it compacts.
+- **Skills:** start a message with `/` in a live session to pick one of its skills or custom commands. The list narrows as you type; Up and Down move, Tab or Enter fills in the name, Esc closes the list.
 - **Images:** paste, drop or attach up to 4 images per message. Click an image of a sent message to view it.
 - **Background work:** a session with background tasks (subagents, shells, monitors) shows as running in the background while idle. The progress lines of subagents come from extra model calls that Claude Code makes (`agentProgressSummaries`), which count against your usage.
 - **Approvals:** requests appear in a card above the composer.

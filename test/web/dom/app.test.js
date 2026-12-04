@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { pastSession, summary } from '../helpers/events.js';
-import { all, fakeEvent, installDom, one, pause } from './dom.js';
+import { all, fakeEvent, focused, installDom, one, pause } from './dom.js';
 import { INFO, run } from './state.js';
 
 installDom();
@@ -217,6 +217,22 @@ describe('sessions in the app', () => {
     app.handle('nextSession');
     app.handle('previousSession');
     assert.deepEqual(calls, ['openSession ["p1"]', 'openSession ["p1"]']);
+  });
+
+  it('puts the focus in the message box when a card opens its session', async () => {
+    const cards = () => all(root, '.session-card');
+    await send({ type: 'stream/sessions', sessions: [LIVE] });
+    cards()[0].click();
+    assert.notEqual(focused(), one(root, '.composer-input'));
+    await send({ type: 'route/changed', route: { view: 'session', id: 's1' } });
+    assert.equal(focused(), one(root, '.composer-input'));
+    one(root, '.row-menu-button').focus();
+    cards()[0].click();
+    assert.equal(focused(), one(root, '.composer-input'));
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith('openSession')),
+      ['openSession ["s1"]', 'openSession ["s1"]'],
+    );
   });
 
   it('signs out from the sidebar', async () => {

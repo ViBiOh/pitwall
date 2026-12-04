@@ -1,0 +1,77 @@
+import { COMMAND_MENU_MAX } from '../constants.js';
+
+/** @typedef {import('../../../protocol.js').Skill} Skill */
+/**
+ * @typedef {object} CommandMatch
+ * @property {Skill} skill
+ * @property {'name'|'description'|null} field where the query was found, null for an empty query
+ * @property {number} start of the found text in that field
+ * @property {number} end
+ */
+
+const SPACE_RE = /\s/;
+
+/**
+ * What follows the slash of a message that starts with one, while the caret is still in that first word.
+ * @param {string} text
+ * @param {number} caret
+ * @returns {string|null} null when no command is being typed
+ */
+export function commandQuery(text, caret) {
+  if (!text.startsWith('/') || caret < 1) {
+    return null;
+  }
+  const typed = text.slice(1, caret);
+  return SPACE_RE.test(typed) ? null : typed;
+}
+
+/**
+ * Names that start with the query come first, then names that hold it, then descriptions that do.
+ * @param {Skill[]} skills sorted by name
+ * @param {string} query
+ * @returns {CommandMatch[]}
+ */
+export function matchCommands(skills, query) {
+  const needle = query.toLowerCase();
+  /** @type {CommandMatch[][]} */
+  const ranks = [[], [], []];
+  for (const skill of skills) {
+    if (needle === '') {
+      ranks[0].push({ skill, field: null, start: 0, end: 0 });
+      continue;
+    }
+    const inName = skill.name.toLowerCase().indexOf(needle);
+    if (inName !== -1) {
+      ranks[inName === 0 ? 0 : 1].push({
+        skill,
+        field: 'name',
+        start: inName,
+        end: inName + needle.length,
+      });
+      continue;
+    }
+    const inDescription = skill.description.toLowerCase().indexOf(needle);
+    if (inDescription !== -1) {
+      ranks[2].push({
+        skill,
+        field: 'description',
+        start: inDescription,
+        end: inDescription + needle.length,
+      });
+    }
+  }
+  return ranks.flat().slice(0, COMMAND_MENU_MAX);
+}
+
+/**
+ * Replaces the first word with the command and leaves the caret after the space that follows it.
+ * @param {string} text
+ * @param {string} name
+ * @returns {{text: string, caret: number}}
+ */
+export function completeCommand(text, name) {
+  const head = `/${name}`;
+  const end = text.search(SPACE_RE);
+  const rest = end === -1 ? ' ' : text.slice(end);
+  return { text: `${head}${rest}`, caret: head.length + 1 };
+}

@@ -514,7 +514,9 @@ const actions = {
   setSkills: (open) => dispatch({ type: 'ui/skills', open }),
   async loadSkills(sessionId) {
     try {
-      return (await api.skills(sessionId)).skills;
+      const { skills } = await api.skills(sessionId);
+      dispatch({ type: 'skills/loaded', sessionId, skills });
+      return skills;
     } catch (err) {
       return explain(err);
     }

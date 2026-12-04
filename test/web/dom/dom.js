@@ -263,6 +263,8 @@ export class FakeElement extends FakeNode {
     });
     this.isContentEditable = false;
     this.scrollTop = 0;
+    this.selectionStart = 0;
+    this.selectionEnd = 0;
   }
 
   classNames() {
@@ -321,8 +323,20 @@ export class FakeElement extends FakeNode {
     return this.valueText;
   }
 
+  // A browser puts the caret at the end of a value set by script
   set value(value) {
     this.valueText = String(value);
+    this.selectionStart = this.valueText.length;
+    this.selectionEnd = this.valueText.length;
+  }
+
+  /**
+   * @param {number} start
+   * @param {number} end
+   */
+  setSelectionRange(start, end) {
+    this.selectionStart = start;
+    this.selectionEnd = end;
   }
 
   get title() {

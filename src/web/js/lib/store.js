@@ -14,6 +14,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
 /** @typedef {import('../../../protocol.js').BackgroundTask} BackgroundTask */
 /** @typedef {import('../../../protocol.js').McpServerView} McpServerView */
 /** @typedef {import('../../../protocol.js').ModelOption} ModelOption */
+/** @typedef {import('../../../protocol.js').Skill} Skill */
 /** @typedef {import('../../../protocol.js').TraceEntry} TraceEntry */
 /** @typedef {import('./transcript.js').Transcript} Transcript */
 /** @typedef {Transcript|{error: string}|{loading: true}} HistoryEntry */
@@ -38,6 +39,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  * @property {Record<string, BackgroundTask[]>} tasks live background tasks of the sessions with any
  * @property {Record<string, McpServerView[]>} mcp MCP servers of the sessions the stream has reported on
  * @property {Record<string, ModelOption[]>} models models Claude Code offers, for the sessions whose list arrived
+ * @property {Record<string, Skill[]>} skills skills of the live sessions, as last read from the server
  * @property {{sessionId: string|null, entries: TraceEntry[]}} trace activity of the session the stream follows, empty unless the panel is open
  * @property {Record<string, HistoryEntry>} history
  * @property {Record<string, string>} lastEventIds
@@ -67,6 +69,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  *   | {type: 'stream/tasks', sessionId: string, tasks: BackgroundTask[]}
  *   | {type: 'stream/mcp', sessionId: string, servers: McpServerView[]}
  *   | {type: 'stream/models', sessionId: string, models: ModelOption[]}
+ *   | {type: 'skills/loaded', sessionId: string, skills: Skill[]}
  *   | {type: 'stream/trace', sessionId: string, entries: TraceEntry[]}
  *   | {type: 'stream/gone', sessionId: string}
  *   | {type: 'route/changed', route: Route}
@@ -119,6 +122,7 @@ export const initialState = {
   tasks: {},
   mcp: {},
   models: {},
+  skills: {},
   trace: { sessionId: null, entries: [] },
   history: {},
   lastEventIds: {},
@@ -253,6 +257,7 @@ export function reducer(state, action) {
           tasks: {},
           mcp: {},
           models: {},
+          skills: {},
           trace: emptyTrace,
           lastEventIds: {},
         };
@@ -271,6 +276,7 @@ export function reducer(state, action) {
         tasks: onlyIds(state.tasks, liveIds),
         mcp: onlyIds(state.mcp, liveIds),
         models: onlyIds(state.models, liveIds),
+        skills: onlyIds(state.skills, liveIds),
         lastEventIds: onlyIds(state.lastEventIds, liveIds),
       };
     }
@@ -329,6 +335,10 @@ export function reducer(state, action) {
       }
       return { ...state, mcp: { ...state.mcp, [action.sessionId]: action.servers } };
     }
+    case 'skills/loaded':
+      return state.sessions.some((session) => session.id === action.sessionId)
+        ? { ...state, skills: { ...state.skills, [action.sessionId]: action.skills } }
+        : state;
     case 'stream/models': {
       const before = state.models[action.sessionId] ?? [];
       if (JSON.stringify(before) === JSON.stringify(action.models)) {
@@ -357,6 +367,7 @@ export function reducer(state, action) {
         tasks: without(state.tasks, action.sessionId),
         mcp: without(state.mcp, action.sessionId),
         models: without(state.models, action.sessionId),
+        skills: without(state.skills, action.sessionId),
         trace: state.trace.sessionId === action.sessionId ? initialState.trace : state.trace,
         lastEventIds: without(state.lastEventIds, action.sessionId),
         history: without(state.history, action.sessionId),

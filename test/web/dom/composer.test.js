@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
+import { summary } from '../helpers/events.js';
 import { waitFor } from '../../helpers/wait.js';
 import { LIMITS } from '../helpers/limits.js';
 import { all, fakeEvent, installDom, one, trackObjectUrls } from './dom.js';
@@ -40,6 +41,10 @@ let accept;
 let composer;
 /** @type {ReturnType<typeof mock.method>} */
 let sliceSpy;
+/** @type {string[]} */
+let skillLoads;
+/** @type {import('../../../src/protocol.js').Skill[]|string} */
+let skillsAnswer;
 
 /** @param {AppState} state */
 function show(state) {
@@ -91,6 +96,8 @@ beforeEach(() => {
   notices = [];
   drafts = [];
   accept = true;
+  skillLoads = [];
+  skillsAnswer = [];
   composer = createComposer({
     onDraft: (key, text) => drafts.push([key, text]),
     onSend: async (text, images) => {
@@ -99,6 +106,10 @@ beforeEach(() => {
     },
     onInterrupt: () => {},
     onNotice: (message) => notices.push(message),
+    loadSkills: async (sessionId) => {
+      skillLoads.push(sessionId);
+      return skillsAnswer;
+    },
   });
   show(sessionState());
 });
@@ -321,4 +332,156 @@ describe('object URLs', () => {
     show(run([{ type: 'info/refreshed', info: INFO }], sessionState()));
     assert.equal(thumbs().length, 1);
   });
+});
+
+describe('slash commands', () => {
+  /** @param {string} name @param {string} [description] @param {string} [argumentHint] */
+  const skill = (name, description = '', argumentHint = '') => ({
+    name,
+    description,
+    argumentHint,
+  });
+  const SKILLS = [
+    skill('code-review', 'Review the diff', '[target]'),
+    skill('deploy', 'Ship to production'),
+    skill('review', 'Review a pull request'),
+  ];
+  const menu = () => one(composer.el, '.command-menu');
+  const options = () => all(composer.el, '.command-option');
+  const names = () => options().map((option) => one(option, '.command-name').textContent);
+  const status = () => one(composer.el, '.command-status');
+  const withSkills = (skills = SKILLS) =>
+    run([{ type: 'skills/loaded', sessionId: 's1', skills }], sessionState());
+
+  /** @param {string} key @param {Record<string, unknown>} [extra] */
+  function press(key, extra = {}) {
+    let stopped = false;
+    const event = fakeEvent('keydown', {
+      key,
+      stopPropagation: () => {
+        stopped = true;
+      },
+      ...extra,
+    });
+    textarea().dispatchEvent(event);
+    return { prevented: event.defaultPrevented, stopped };
+  }
+
+  it('asks for the skills of the session once, and lists them when they arrive', async () => {
+    type('/');
+    assert.equal(menu().hidden, false);
+    assert.equal(status().textContent, 'Loading skills…');
+    show(withSkills());
+    assert.deepEqual(names(), ['/code-review [target]', '/deploy', '/review']);
+    type('/r');
+    type('/');
+    await waitFor(() => skillLoads.length > 0, 'a load');
+    assert.deepEqual(skillLoads, ['s1']);
+  });
+
+  it('narrows the list as the name is typed, and marks what matched', () => {
+    show(withSkills());
+    type('/rev');
+    assert.deepEqual(names(), ['/review', '/code-review [target]']);
+    assert.equal(one(options()[0], '.command-found').textContent, 'rev');
+    assert.equal(textarea().getAttribute('aria-activedescendant'), options()[0].getAttribute('id'));
+    assert.equal(options()[0].getAttribute('aria-selected'), 'true');
+    type('/prod');
+    assert.deepEqual(names(), ['/deploy']);
+    assert.equal(one(options()[0], '.command-found').textContent, 'prod');
+  });
+
+  it('closes once a space ends the name, or when the caret leaves it', () => {
+    show(withSkills());
+    type('/review ');
+    assert.equal(menu().hidden, true);
+    type('/rev');
+    textarea().setSelectionRange(0, 0);
+    textarea().dispatchEvent(fakeEvent('keyup', { key: 'Home' }));
+    assert.equal(menu().hidden, true);
+    assert.equal(textarea().hasAttribute('aria-activedescendant'), false);
+  });
+
+  /** @type {Record<string, {keys: string[], want: string}>} */
+  const picks = {
+    'Enter on the first row': { keys: ['Enter'], want: '/code-review ' },
+    'Tab after moving down': { keys: ['ArrowDown', 'Tab'], want: '/deploy ' },
+    'Enter after moving up past the top': { keys: ['ArrowUp', 'Enter'], want: '/review ' },
+  };
+  for (const [name, { keys, want }] of Object.entries(picks)) {
+    it(`fills in the command with ${name}, without sending`, () => {
+      show(withSkills());
+      type('/');
+      const outcomes = keys.map((key) => press(key));
+      assert.deepEqual(outcomes.at(-1), { prevented: true, stopped: true });
+      assert.equal(textarea().value, want);
+      assert.equal(textarea().selectionStart, want.length);
+      assert.equal(menu().hidden, true);
+      assert.deepEqual(drafts.at(-1), ['s1', want]);
+      assert.deepEqual(sent, []);
+    });
+  }
+
+  it('keeps the arguments already typed after the name', () => {
+    show(withSkills());
+    type('/dep main');
+    textarea().setSelectionRange(4, 4);
+    textarea().dispatchEvent(fakeEvent('click'));
+    press('Enter');
+    assert.equal(textarea().value, '/deploy main');
+  });
+
+  it('fills in the command a click picks, keeping the focus in the box', () => {
+    show(withSkills());
+    type('/');
+    const down = fakeEvent('pointerdown');
+    options()[2].dispatchEvent(down);
+    assert.equal(down.defaultPrevented, true);
+    options()[2].click();
+    assert.equal(textarea().value, '/review ');
+  });
+
+  it('closes on Escape without stopping the turn, until the text changes', () => {
+    show(withSkills());
+    type('/re');
+    assert.deepEqual(press('Escape'), { prevented: true, stopped: true });
+    assert.equal(menu().hidden, true);
+    textarea().dispatchEvent(fakeEvent('click'));
+    assert.equal(menu().hidden, true);
+    type('/rev');
+    assert.equal(menu().hidden, false);
+  });
+
+  it('lets Enter send when nothing matches, and says so', () => {
+    show(withSkills());
+    type('/compact');
+    assert.equal(status().textContent, 'No skill matches.');
+    assert.deepEqual(press('Enter'), { prevented: false, stopped: false });
+  });
+
+  it('says why the skills could not be read, and asks again on the next slash', async () => {
+    skillsAnswer = 'Session has failed; resume it';
+    type('/');
+    await waitFor(() => status().textContent === 'Session has failed; resume it', 'the reason');
+    type('');
+    type('/');
+    await waitFor(() => skillLoads.length === 2, 'a second load');
+  });
+
+  /** @type {Record<string, AppState>} */
+  const elsewhere = {
+    'a new session draft': draftState(),
+    'a session that failed': run(
+      [{ type: 'stream/sessions', sessions: [summary({ status: 'failed' })] }],
+      sessionState(),
+    ),
+  };
+  for (const [name, state] of Object.entries(elsewhere)) {
+    it(`offers nothing in ${name}`, () => {
+      show(state);
+      type('/');
+      assert.equal(menu().hidden, true);
+      assert.deepEqual(skillLoads, []);
+    });
+  }
 });

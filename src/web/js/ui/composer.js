@@ -1,6 +1,8 @@
 import { COMPOSER_MAX_HEIGHT_RATIO, ICON_LARGE, ICON_MEDIUM, ICON_SMALL } from '../constants.js';
 import { createAttachments } from '../lib/attachments.js';
+import { commandQuery, completeCommand, matchCommands } from '../lib/commands.js';
 import { createAttachmentTray } from './attachment-tray.js';
+import { createCommandMenu } from './command-menu.js';
 import { make, setCss } from './dom.js';
 import { icon } from './icons.js';
 import { identifyImages, readImage } from './image-files.js';
@@ -8,6 +10,7 @@ import { installImageInput } from './image-input.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').ImageAttachment} ImageAttachment */
+/** @typedef {import('../../../protocol.js').Skill} Skill */
 
 /**
  * @param {boolean} failed
@@ -27,8 +30,9 @@ function placeholderOf(failed, isHistory) {
  * @param {(text: string, images: ImageAttachment[]) => Promise<boolean>} deps.onSend
  * @param {() => void} deps.onInterrupt
  * @param {(message: string) => void} deps.onNotice
+ * @param {(sessionId: string) => Promise<Skill[]|string>} deps.loadSkills the skills land in the store; a string says why they could not be read
  */
-export function createComposer({ onDraft, onSend, onInterrupt, onNotice }) {
+export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSkills }) {
   const attachments = createAttachments({
     createUrl: (/** @type {File} */ file) => URL.createObjectURL(file),
     revokeUrl: (url) => URL.revokeObjectURL(url),
@@ -77,9 +81,11 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice }) {
       icon('send', ICON_MEDIUM),
     )
   );
+  const menu = createCommandMenu({ input: textarea, onPick: pickCommand });
   const box = make(
     'div',
     { class: 'composer-box' },
+    menu.el,
     tray.el,
     textarea,
     make(
@@ -115,11 +121,98 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice }) {
   let composedRecently = false;
   let wantsFocus = false;
   let warned = false;
+  /** @type {Skill[]|undefined} */
+  let skills;
+  let commandsLive = false;
+  /** @type {string|null} the text the command list was dismissed on */
+  let dismissed = null;
+  /** @type {Set<string>} */
+  const requested = new Set();
+  /** @type {Map<string, string>} */
+  const skillProblems = new Map();
 
   function autosize() {
     setCss(textarea, 'height', 'auto');
     const max = Math.round(window.innerHeight * COMPOSER_MAX_HEIGHT_RATIO);
     setCss(textarea, 'height', `${Math.min(textarea.scrollHeight, max)}px`);
+  }
+
+  async function requestSkills() {
+    const key = draftKey;
+    if (requested.has(key)) {
+      return;
+    }
+    requested.add(key);
+    const loaded = await loadSkills(key);
+    if (typeof loaded === 'string') {
+      requested.delete(key);
+      skillProblems.set(key, loaded);
+      if (key === draftKey) {
+        syncCommands();
+      }
+    }
+  }
+
+  function syncCommands() {
+    const query = commandsLive ? commandQuery(textarea.value, textarea.selectionStart) : null;
+    if (query === null || textarea.value === dismissed) {
+      // Typing the slash again retries a list that could not be read
+      skillProblems.delete(draftKey);
+      menu.hide();
+      return;
+    }
+    if (skills === undefined) {
+      const problem = skillProblems.get(draftKey);
+      menu.say(problem ?? 'Loading skills…');
+      if (problem === undefined) {
+        void requestSkills();
+      }
+      return;
+    }
+    const matches = matchCommands(skills, query);
+    if (matches.length > 0) {
+      menu.show(matches);
+    } else {
+      menu.say(skills.length === 0 ? 'No skills in this session.' : 'No skill matches.');
+    }
+  }
+
+  /** @param {string} name */
+  function pickCommand(name) {
+    const { text, caret } = completeCommand(textarea.value, name);
+    textarea.value = text;
+    textarea.setSelectionRange(caret, caret);
+    menu.hide();
+    autosize();
+    syncSend();
+    onDraft(draftKey, text);
+    textarea.focus();
+  }
+
+  /** @param {KeyboardEvent} event */
+  function steerCommands(event) {
+    if (!menu.isOpen() || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      menu.move(event.key === 'ArrowDown' ? 1 : -1);
+      return;
+    }
+    // The page would otherwise take Escape to stop the turn and Enter to send
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      dismissed = textarea.value;
+      menu.hide();
+      return;
+    }
+    const name = menu.current();
+    if (name !== null && (event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      pickCommand(name);
+    }
   }
 
   /** @param {AppState} state */
@@ -236,7 +329,16 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice }) {
     autosize();
     syncSend();
     onDraft(draftKey, textarea.value);
+    syncCommands();
   });
+  textarea.addEventListener('keydown', steerCommands);
+  textarea.addEventListener('keyup', (event) => {
+    if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+      syncCommands();
+    }
+  });
+  textarea.addEventListener('click', () => syncCommands());
+  textarea.addEventListener('blur', () => menu.hide());
   textarea.addEventListener('compositionend', () => {
     composedRecently = true;
     setTimeout(() => {
@@ -291,14 +393,22 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice }) {
 
       dropGoneSessions(state);
       syncLimits(state);
+      const failed = summary?.status === 'failed';
+      commandsLive = summary !== undefined && !failed;
+      const nextSkills = commandsLive ? state.skills[key] : undefined;
+      const skillsChanged = nextSkills !== skills;
+      skills = nextSkills;
       if (key !== draftKey) {
         attachments.release(draftKey);
         draftKey = key;
         textarea.value = state.drafts[key] ?? '';
         autosize();
         tray.update(attachments.list(key));
+        dismissed = null;
+        menu.hide();
+      } else if ((skillsChanged || !commandsLive) && menu.isOpen()) {
+        syncCommands();
       }
-      const failed = summary?.status === 'failed';
       textarea.disabled = failed;
       attach.disabled = failed;
       attachable = !failed && !state.ui.helpOpen && !state.ui.pickerOpen;
