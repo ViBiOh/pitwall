@@ -29,7 +29,7 @@ Prerequisites:
 1. Clone it on the remote host and install:
 
    ```
-   git clone https://github.com/ViBiOh/pitwall && cd pitwall
+   git clone https://github.com/ddoghq-sandbox/pitwall && cd pitwall
    make install
    ```
 
