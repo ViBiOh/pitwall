@@ -31,6 +31,14 @@ export function backgroundLabel(count) {
  * @param {number} count
  * @returns {string}
  */
+export function queuedLabel(count) {
+  return `${count} queued`;
+}
+
+/**
+ * @param {number} count
+ * @returns {string}
+ */
 export function stillRunningLabel(count) {
   return `${count} ${count === 1 ? 'task' : 'tasks'} still running`;
 }

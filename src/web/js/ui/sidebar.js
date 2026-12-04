@@ -9,7 +9,7 @@ import {
 } from '../lib/format.js';
 import { projectName, projectOptions } from '../lib/projects.js';
 import { modelName, openCwd, serverProjects, sidebarGroups } from '../lib/selectors.js';
-import { backgroundLabel } from '../lib/tasks.js';
+import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
 import { nameHue, hostTitle } from '../lib/host.js';
 import { make, reconcile, setChildren, setCss } from './dom.js';
 import { icon } from './icons.js';
@@ -302,6 +302,15 @@ export function createSidebar({
                 make('span', { class: 'sr-only' }, 'Needs attention'),
               )
             : null,
+          session.queued > 0
+            ? make(
+                'span',
+                { class: 'bg-marker queued-marker', title: queuedLabel(session.queued) },
+                icon('clock', ICON_SMALL),
+                session.queued,
+                make('span', { class: 'sr-only' }, ' queued'),
+              )
+            : null,
           session.backgroundTasks > 0
             ? make(
                 'span',
@@ -452,6 +461,7 @@ export function createSidebar({
     return [
       session.title,
       session.status,
+      session.queued,
       session.backgroundTasks,
       relativeTime(session.lastActivityAt, now),
       session.id === selected,

@@ -340,6 +340,27 @@ describe('background tasks pill', () => {
   });
 });
 
+describe('queued pill', () => {
+  const queuedPill = () => one(header.el, '.pill-queued');
+
+  const cases = {
+    'nothing waits': { queued: 0, hidden: true },
+    'two messages wait': { queued: 2, hidden: false },
+  };
+  for (const [name, { queued, hidden }] of Object.entries(cases)) {
+    it(`is ${hidden ? 'hidden' : 'shown'} when ${name}`, () => {
+      header.update(
+        run(
+          [{ type: 'stream/sessions', sessions: [summary({ status: 'running', queued })] }],
+          sessionState(),
+        ),
+      );
+      assert.equal(queuedPill().hidden, hidden);
+      assert.equal(queuedPill().textContent, `${queued} queued`);
+    });
+  }
+});
+
 describe('branch', () => {
   const branch = () => one(header.el, '.topbar-branch');
   const warning = () => one(header.el, '.topbar-branch-warning');

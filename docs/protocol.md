@@ -65,7 +65,7 @@ Archiving, unarchiving and deleting (`archiveSession`, `unarchiveSession` and `d
 
 Resuming (`resume` in `CreateSessionBody`): a live session that has not failed gives 409 `already_live`, a failed one is replaced. While the server shuts down, creating a session gives 503 `shutting_down`.
 
-A message that would put more than `MAX_QUEUED_MESSAGES` messages, or more than `MAX_QUEUED_BYTES` bytes, in line behind the running turn gives 429 `queue_full`. Claude Code's own report of what still waits frees the room.
+A message that would put more than `MAX_QUEUED_MESSAGES` messages, or more than `MAX_QUEUED_BYTES` bytes, in line behind the running turn gives 429 `queue_full`. Claude Code's own report of what still waits frees the room. `SessionSummary.queued` counts the messages waiting behind the running turn, from that same report, and is 0 when no turn runs. Claude Code can take a waiting message between two tool calls without a turn of its own, so the count can stay one too high until the turn ends.
 
 `SessionSummary.model` is the model `system/init` reports, then the `ModelOption` value last picked with `POST .../model`. `SessionSummary.context` is `{percentage, totalTokens, maxTokens, autoCompact}` from Claude Code's context usage, measured once `system/init` arrives, after every turn and after a model change; it is `null` until the first measure, a failed measure keeps the previous one, and `percentage` is rounded and may pass 100. `maxTokens` is the window Claude Code compacts at. `autoCompact` is `false` only when Claude Code reports that it does not compact on its own; the page then offers to compact by hand once usage reaches the warning level, by sending `/compact` as a message.
 

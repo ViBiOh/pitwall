@@ -17,7 +17,7 @@ import {
 } from '../lib/format.js';
 import { mcpSummary } from '../lib/mcp.js';
 import { projectLabels, projectName } from '../lib/projects.js';
-import { backgroundLabel } from '../lib/tasks.js';
+import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
 import { knownDirectories, newSessionCwd, openCwd } from '../lib/selectors.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
@@ -82,6 +82,7 @@ export function createHeader({
   const branch = make('span', { class: 'topbar-project topbar-branch', hidden: true });
   const branchWarning = make('span', { class: 'topbar-branch-warning', hidden: true });
   const pill = make('span', { class: 'pill', hidden: true });
+  const queuedPill = make('span', { class: 'pill pill-queued', hidden: true });
   const backgroundLabelNode = make('span', { class: 'pill-label' });
   const backgroundPill = make(
     'button',
@@ -227,6 +228,7 @@ export function createHeader({
       make('div', { class: 'topbar-meta' }, project, branch, branchWarning),
     ),
     pill,
+    queuedPill,
     backgroundPill,
     mcpButton,
     make('span', { class: 'spacer' }),
@@ -315,6 +317,9 @@ export function createHeader({
       pill.hidden = pillText === '' || busyElsewhere;
       pill.textContent = pillText;
       pill.className = `pill pill-${summary?.status ?? 'readonly'}`;
+      const queued = summary?.queued ?? 0;
+      queuedPill.hidden = queued === 0;
+      queuedPill.textContent = queuedLabel(queued);
 
       const taskCount = summary?.backgroundTasks ?? 0;
       backgroundPill.hidden = taskCount === 0;

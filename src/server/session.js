@@ -237,6 +237,8 @@ export class LiveSession {
       lastActivityAt: this.#lastActivityAt,
       turns: this.#turns,
       pending: this.broker.pendingCount(),
+      // The first message still waiting for an answer is the one the running turn works on
+      queued: this.#turnActive ? Math.max(0, this.#queuedSizes.length - 1) : 0,
       backgroundTasks: this.#tasks.length,
       attention: this.broker.oldestPending(),
       costUsd: this.#costUsd,

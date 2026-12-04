@@ -399,6 +399,15 @@ describe('session cards', () => {
     assert.equal(meter.getAttribute('aria-label'), '42% of the context used (84K of 200K tokens)');
   });
 
+  it('counts the queued messages of a live card, and shows nothing when none wait', () => {
+    showCards();
+    assert.equal(rowOf('s1').querySelector('.queued-marker'), null);
+    showCards([], { ...LIVE, queued: 2 });
+    const marker = one(rowOf('s1'), '.queued-marker');
+    assert.equal(marker.getAttribute('title'), '2 queued');
+    assert.equal(marker.textContent, '2 queued');
+  });
+
   it('redraws a card when a detail changes', () => {
     showCards();
     showCards([], { ...LIVE, costUsd: 2.25 });

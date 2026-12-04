@@ -862,6 +862,34 @@ test('messages that wait for Claude Code are capped by count and by bytes', asyn
   heavy.send('x'.repeat(10));
 });
 
+test('queued counts the messages behind the running turn, as Claude Code reports them', async () => {
+  const { manager, queries } = setup();
+  const session = await manager.create({});
+  assert.equal(summaryOf(session).queued, 0);
+  session.send('first');
+  assert.equal(summaryOf(session).queued, 0);
+  session.send('second');
+  session.send('third');
+  assert.equal(summaryOf(session).queued, 2);
+
+  const steps = [
+    { name: 'a result with two turns left', message: result({ queued: 2 }), queued: 1 },
+    { name: 'a result with one turn left', message: result({ queued: 1 }), queued: 0 },
+    { name: 'a result with nothing left', message: result({ queued: 0 }), queued: 0 },
+  ];
+  for (const { name, message, queued } of steps) {
+    queries[0].emit(message);
+    await settle();
+    assert.equal(summaryOf(session).queued, queued, name);
+  }
+
+  session.send('fourth');
+  session.send('fifth');
+  queries[0].emit(sessionState('idle'));
+  await settle();
+  assert.equal(summaryOf(session).queued, 0, 'idle');
+});
+
 test('room opens as Claude Code takes the messages: a result, its queue count and idle', async () => {
   const cases = {
     'idle clears everything': { message: sessionState('idle'), waiting: 0 },

@@ -43,6 +43,7 @@
  * @property {number} lastActivityAt     updated on send, turn end and permission events only
  * @property {number} turns              completed turns
  * @property {number} pending            pending permission requests
+ * @property {number} queued             messages waiting behind the running turn; may count one Claude Code already took mid turn until that turn ends
  * @property {number} backgroundTasks    live background tasks (subagents, shells, monitors), at most MAX_TASKS
  * @property {string|null} attention     what the oldest pending request is about: the tool name, never text written by the model; "Sign in to <server>" for a link and "Auto mode: <tool>" for a classifier review
  * @property {number|null} costUsd       latest cumulative total_cost_usd
