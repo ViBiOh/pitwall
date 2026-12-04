@@ -120,7 +120,7 @@ pitwall is running
 
 It always exits with 0. `scripts/pitwall.sh status --check` exits with 0 when the server runs and 3 when it does not.
 
-The server lives in a tmux server of its own, named `pw-<SESSION>`, so a plain `tmux ls` does not list it. The tmux session is tagged with the checkout and the `SESSION` that started it, and start, stop, restart and attach refuse to touch a tmux server that does not carry that tag. When tmux has no session any more, `make stop` falls back to the pid file in the state directory. The file records the pid, when the process started, the path of this checkout's `bin/pitwall.js` and the instance, and a process is only signalled when all four match, so a stale file or a reused pid is ignored.
+The server lives in a tmux server of its own, named `pw-<SESSION>`, so a plain `tmux ls` does not list it. The tmux session is tagged with the checkout and the `SESSION` that started it, and start, stop, restart and attach refuse to touch a tmux server that does not carry that tag. When tmux has no session any more, `make stop` falls back to the pid file in the state directory. The file records the pid, when the process started, the path of this checkout's `bin/pitwall.js` and the instance, and a process is only signalled when all four match, so a stale file or a reused pid is ignored. That tmux server never reads your `~/.tmux.conf`, so plugins such as tmux-resurrect or tmux-continuum cannot restore a saved session over the server, and `make attach` gives a plain tmux with its default key bindings. `make status` and `make start` check that the pane runs the server the pid file names: when something else holds the pane, status says the server is not running and start replaces the pane.
 
 Using the page:
 

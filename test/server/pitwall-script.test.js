@@ -220,6 +220,9 @@ async function envNames(path) {
 /** @param {string[]} words @param {string} [session] */
 const tmuxCall = (words, session = 'pitwall') => ['-L', `pw-${session}`, ...words];
 
+/** @param {string[]} call */
+const verbOf = (call) => call[call[2] === '-f' ? 4 : 2];
+
 const TAG_READ = ['show-option', '-gqv', '@pitwall'];
 
 /** @param {string} [session] */
@@ -663,6 +666,8 @@ test(
     assert.deepEqual(await tmuxCalls(), [
       session(TAG_READ),
       session([
+        '-f',
+        '/dev/null',
         'new-session',
         '-d',
         '-s',
@@ -712,31 +717,38 @@ test('the main server is named pitwall and the hint needs no SESSION', { skip },
 test('start with a server already running only prints how to reach it', { skip }, async () => {
   await reset();
   await tmuxUp();
-  const { status, stdout, stderr } = await runScript(['start']);
+  const { status, stdout, stderr } = await runScript(['start'], {
+    env: { STUB_PANE_PID: '4242', STUB_STATUS: 'pidfile /s/p\npid 4242' },
+  });
   assert.equal(status, 0);
   assert.equal(stderr, '');
   assert.match(
     stdout,
     new RegExp(`^pitwall is already running\\n${URL_LINE}\\nrunning in tmux server `),
   );
-  const verbs = (await tmuxCalls()).map((call) => call[2]);
-  assert.deepEqual(verbs, ['show-option', 'list-panes']);
+  const verbs = (await tmuxCalls()).map(verbOf);
+  assert.deepEqual(verbs, ['show-option', 'list-panes', 'list-panes']);
 });
 
-test('start replaces a server whose pane has finished', { skip }, async () => {
-  await reset();
-  await tmuxUp();
-  await writeFile(LOGS.pane, `${BANNER}\n`);
-  const { status } = await runScript(['start'], { env: { STUB_PANE_DEAD: '1' } });
-  assert.equal(status, 0);
-  const verbs = (await tmuxCalls()).map((call) => call[2]);
-  assert.deepEqual(verbs, [
-    'show-option',
-    'list-panes',
-    'kill-server',
-    'new-session',
-    'capture-pane',
-  ]);
+const REPLACED_PANES = {
+  'a pane that has finished': { STUB_PANE_DEAD: '1', STUB_STATUS: 'pidfile /s/p\npid 4242' },
+  'a pane that runs another process': { STUB_PANE_PID: '4242', STUB_STATUS: 'pidfile /s/p' },
+  'a pane next to a server outside tmux': {
+    STUB_PANE_PID: '4242',
+    STUB_STATUS: 'pidfile /s/p\npid 777',
+  },
+};
+
+test('start replaces a tmux server whose pane does not run the server', { skip }, async () => {
+  for (const [name, env] of Object.entries(REPLACED_PANES)) {
+    await reset();
+    await tmuxUp();
+    await writeFile(LOGS.pane, `${BANNER}\n`);
+    const { status } = await runScript(['start'], { env });
+    assert.equal(status, 0, name);
+    const verbs = (await tmuxCalls()).map(verbOf);
+    assert.deepEqual(verbs.slice(-3), ['kill-server', 'new-session', 'capture-pane'], name);
+  }
 });
 
 const START_FAILURES = {
@@ -800,7 +812,7 @@ test('start fails clearly and leaves no tmux server behind', { skip }, async () 
     assert.equal(status, 1, name);
     assert.equal(stdout, '', name);
     assert.match(stderr, error, name);
-    const verbs = (await tmuxCalls()).map((call) => call[2]);
+    const verbs = (await tmuxCalls()).map(verbOf);
     assert.equal(verbs.at(-1) === 'kill-server', cleaned, name);
     assert.equal(existsSync(LOGS.tmuxUp), false, name);
     assert.equal(existsSync(join(WORK, 'pwned')), false, name);
@@ -815,7 +827,7 @@ test('stop signals the pane process, then stops the tmux server', { skip }, asyn
   assert.equal(status, 0);
   assert.equal(stdout, 'pitwall stopped\n');
   assert.deepEqual((await victim.exited)[1], 'SIGTERM');
-  const verbs = (await tmuxCalls()).map((call) => call[2]);
+  const verbs = (await tmuxCalls()).map(verbOf);
   assert.deepEqual(verbs, ['show-option', 'list-panes', 'list-panes', 'kill-server']);
 });
 
@@ -885,7 +897,7 @@ test(
       assert.equal(result.status, 0, name);
       assert.equal(result.stdout, stdout, name);
       assert.deepEqual(await nodeCalls(), [[SERVER_JS, 'status', `--cwd=${HOME_DIR}`]], name);
-      const verbs = (await tmuxCalls()).map((call) => call[2]);
+      const verbs = (await tmuxCalls()).map(verbOf);
       assert.equal(verbs.includes('kill-server'), false, name);
       assert.equal(isAlive(victim.pid), !stopped, name);
       assert.equal(isAlive(other.pid), true, name);
@@ -911,7 +923,7 @@ const OTHER_TAG = 'checkout=/elsewhere/pitwall session=pitwall';
 const STATUS_CASES = {
   'a server in tmux': {
     up: true,
-    env: { STUB_PANE_PID: '4242', STUB_STATUS: STATUS_LISTING },
+    env: { STUB_PANE_PID: '4242', STUB_STATUS: `${STATUS_LISTING}\npid 4242` },
     check: 0,
     lines: [
       'pitwall is running',
@@ -927,7 +939,7 @@ const STATUS_CASES = {
   },
   'another session': {
     up: true,
-    env: { STUB_PANE_PID: '4242', STUB_STATUS: STATUS_LISTING, SESSION: 'work' },
+    env: { STUB_PANE_PID: '4242', STUB_STATUS: `${STATUS_LISTING}\npid 4242`, SESSION: 'work' },
     check: 0,
     lines: [
       'pitwall is running',
@@ -1001,6 +1013,34 @@ const STATUS_CASES = {
       '  start   make start SESSION=work',
     ],
   },
+  'a verified server next to a pane of ours that runs another process': {
+    up: true,
+    env: { STUB_PANE_PID: '4242', STUB_STATUS: `${STATUS_LISTING}\npid 777` },
+    check: 0,
+    lines: [
+      'pitwall is running',
+      '  pid     777',
+      '  pane    pid 4242 holds the tmux session, not the server (make start replaces it)',
+      `  tmux    server 'pw-pitwall', session 'pitwall' (tmux -L pw-pitwall; a plain "tmux ls" does not list it)`,
+      '  tag     ours',
+      '  attach  tmux -L pw-pitwall attach -t pitwall    (or make attach)',
+      '  socket  /s/tunnel.sock',
+      '  log     /s/pitwall.log',
+      '  stop    make stop',
+      '  kill    kill -9 777; tmux -L pw-pitwall kill-server',
+    ],
+  },
+  'a tmux pane that runs another process': {
+    up: true,
+    env: { STUB_PANE_PID: '4242', STUB_STATUS: STATUS_LISTING, SESSION: 'work' },
+    check: 3,
+    lines: [
+      'pitwall is not running',
+      '  pane    pid 4242 holds the tmux session, not the server (make start SESSION=work replaces it)',
+      '  tag     ours',
+      '  start   make start SESSION=work',
+    ],
+  },
   'a tmux server whose pane has finished': {
     up: true,
     env: { STUB_PANE_DEAD: '1', STUB_STATUS: STATUS_LISTING },
@@ -1039,7 +1079,7 @@ test(
         assert.equal(result.status, expected, `${name}: ${args.join(' ')}`);
         assert.equal(result.stdout, `${lines.join('\n')}\n`, name);
         assert.equal(result.stderr, '', name);
-        const verbs = (await tmuxCalls()).map((call) => call[2]);
+        const verbs = (await tmuxCalls()).map(verbOf);
         assert.equal(verbs.includes('kill-server'), false, name);
       }
     }
@@ -1066,7 +1106,7 @@ test(
       env: { WAIT: '3', LAST: '5', FOLLOW: '1' },
     });
     assert.equal(started.status, 0, started.stderr);
-    const created = (await tmuxCalls()).find((call) => call[2] === 'new-session') ?? [];
+    const created = (await tmuxCalls()).find((call) => verbOf(call) === 'new-session') ?? [];
     const command = created[created.indexOf(CHECKOUT) + 1];
     assert.equal(command, 'exec bash "$PITWALL_SELF" serve');
 
@@ -1174,7 +1214,7 @@ test('restart stops, then starts', { skip }, async () => {
   const { status, stdout } = await runScript(['restart'], { env: { STUB_PANE_DEAD: '1' } });
   assert.equal(status, 0);
   assert.match(stdout, /^the pitwall pane had already exited; removed the tmux server\nlaptop /);
-  const verbs = (await tmuxCalls()).map((call) => call[2]);
+  const verbs = (await tmuxCalls()).map(verbOf);
   assert.equal(verbs.includes('new-session'), true);
 });
 
@@ -1475,7 +1515,7 @@ test('a failed start does not kill a tmux server it does not own', { skip }, asy
   });
   assert.equal(status, 1);
   assert.match(stderr, /^pitwall did not start; its output was:\nError: boom\n$/);
-  const verbs = (await tmuxCalls()).map((call) => call[2]);
+  const verbs = (await tmuxCalls()).map(verbOf);
   assert.equal(verbs.includes('kill-server'), false);
   assert.equal(verbs.at(-1), 'show-option');
   assert.equal(await readFile(LOGS.tmuxUp, 'utf8'), OTHER_TAG);
@@ -1575,7 +1615,7 @@ test(
     });
     assert.equal(started.status, 0, started.stderr);
     assert.equal(await readFile(LOGS.tmuxUp, 'utf8'), tagFor());
-    const created = (await tmuxCalls()).find((call) => call[2] === 'new-session') ?? [];
+    const created = (await tmuxCalls()).find((call) => verbOf(call) === 'new-session') ?? [];
     assert.equal(created[created.indexOf('-c') + 1], CHECKOUT);
 
     await rm(LOGS.tmuxLog, { force: true });
@@ -1583,7 +1623,7 @@ test(
     assert.equal(stopped.status, 0, stopped.stderr);
     assert.equal(stopped.stderr, '');
     assert.equal(
-      (await tmuxCalls()).some((call) => call[2] === 'kill-server'),
+      (await tmuxCalls()).some((call) => verbOf(call) === 'kill-server'),
       true,
     );
   },
@@ -1601,7 +1641,7 @@ test('start warns, without failing, when ROOT is the home directory', { skip }, 
       /^laptop .*\nhttp:\/\/localhost:33044\/#token=stub\nrunning in tmux server /,
       name,
     );
-    const verbs = (await tmuxCalls()).map((call) => call[2]);
+    const verbs = (await tmuxCalls()).map(verbOf);
     assert.equal(verbs.includes('new-session'), true, name);
   }
 });
@@ -1622,7 +1662,7 @@ test('stop tolerates a server that is already gone', { skip }, async () => {
   assert.equal(inTmux.status, 0);
   assert.equal(inTmux.stdout, 'pitwall stopped\n');
   assert.equal(inTmux.stderr, '');
-  const verbs = (await tmuxCalls()).map((call) => call[2]);
+  const verbs = (await tmuxCalls()).map(verbOf);
   assert.deepEqual(verbs, ['show-option', 'list-panes', 'list-panes', 'kill-server']);
 
   await reset();

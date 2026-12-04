@@ -459,6 +459,16 @@ pane_field() {
   printf '%s\n' "${output%%$'\n'*}"
 }
 
+# A live pane is not enough: something else, like a shell a tmux plugin restored, can hold it. The
+# pane execs the server, so it runs the server only when its pid is the one the pid file names.
+# Needs read_server_info first.
+pane_runs_server() {
+  if [[ "$(pane_field pane_dead)" == 1 || -z "$INFO_PID" ]]; then
+    return 1
+  fi
+  [[ "$(pane_field pane_pid)" == "$INFO_PID" ]]
+}
+
 print_url() {
   build_server_args
   "$NODE" "$SERVER_JS" url "${SERVER_ARGS[@]}"
@@ -513,8 +523,10 @@ start_pane() {
   local -a stripped
   flags="$(stripped_env_flags)"
   read -r -a stripped <<<"$flags"
+  # -f /dev/null: the user's tmux.conf can load plugins such as tmux-continuum, which restore a
+  # saved session over the pane and leave a shell where the server should run.
   if ! env -u TMUX -u TMUX_PANE "${stripped[@]}" PITWALL_SELF="$SELF" \
-    tmux -L "$(tmux_label)" new-session -d -s "$SESSION" -c "$CHECKOUT" "$PANE_COMMAND" \; \
+    tmux -L "$(tmux_label)" -f /dev/null new-session -d -s "$SESSION" -c "$CHECKOUT" "$PANE_COMMAND" \; \
     set-option -g remain-on-exit on \; \
     set-option -g "$TAG_OPTION" "$(tag_value)"; then
     die 'could not start tmux'
@@ -585,7 +597,8 @@ cmd_start() {
   read_tag
   refuse_unowned
   if [[ "$TAG_STATE" == ours ]]; then
-    if [[ "$(pane_field pane_dead)" != 1 ]]; then
+    read_server_info
+    if pane_runs_server; then
       echo 'pitwall is already running'
       print_url
       print_where
@@ -678,23 +691,27 @@ status_tmux_rows() {
   esac
 }
 
+status_pane_row() {
+  if [[ "$TAG_STATE" != ours || "$(pane_field pane_dead)" == 1 ]] || pane_runs_server; then
+    return 0
+  fi
+  status_row pane "pid $(pane_field pane_pid) holds the tmux session, not the server (make start$(session_suffix) replaces it)"
+}
+
 cmd_status() {
-  local pid='' suffix
+  local pid suffix
   check_session
   check_node
   read_server_info
   read_tag
   suffix="$(session_suffix)"
-  if [[ "$TAG_STATE" == ours && "$(pane_field pane_dead)" != 1 ]]; then
-    pid="$(pane_field pane_pid)"
-  else
-    pid="$INFO_PID"
-  fi
+  pid="$INFO_PID"
   if [[ -z "$pid" ]]; then
     echo 'pitwall is not running'
     if [[ -n "$INFO_STALE" ]]; then
       status_row pidfile "$INFO_PIDFILE names pid $INFO_STALE, which is not a pitwall server (ignored)"
     fi
+    status_pane_row
     if [[ "$TAG_STATE" != none ]]; then
       status_tag_row
     fi
@@ -706,6 +723,7 @@ cmd_status() {
   fi
   echo 'pitwall is running'
   status_row pid "$pid"
+  status_pane_row
   status_tmux_rows
   status_row socket "$INFO_LISTEN"
   status_row log "$INFO_LOGFILE"
