@@ -10,12 +10,11 @@ import { imageChipLabel } from '../lib/images.js';
 import { splitLinks } from '../lib/markdown.js';
 import { openCwd } from '../lib/selectors.js';
 import { stillRunningLabel } from '../lib/tasks.js';
-import { GREETINGS } from '../lib/theme.js';
+import { currentTheme, productName } from '../lib/theme.js';
 import { make, reconcile, resetReconcile, setChildren } from './dom.js';
 import { icon } from './icons.js';
 import { renderMd } from './md.js';
 import { renderToolCard } from './tool-card.js';
-import { wordmark } from './wordmark.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../lib/transcript.js').Item} Item */
@@ -250,8 +249,9 @@ export function createTranscriptView({ actions }) {
     showPlain('home');
     const recent = state.past.items.slice(0, HOME_RECENT);
     const now = Date.now();
+    const theme = currentTheme(state);
     const key = [
-      state.theme,
+      theme.id,
       state.info?.defaultCwd ?? '',
       ...recent.map((past) => `${past.id}|${past.title}|${relativeTime(past.lastModified, now)}`),
     ].join('\n');
@@ -261,10 +261,8 @@ export function createTranscriptView({ actions }) {
     homeKey = key;
     setChildren(
       home,
-      wordmark(state.theme, 'wordmark', 'h1'),
-      GREETINGS[state.theme]
-        ? make('p', { class: 'theme-greeting' }, GREETINGS[state.theme])
-        : null,
+      make('h1', { class: 'wordmark' }, productName(theme)),
+      theme.greeting === null ? null : make('p', { class: 'theme-greeting' }, theme.greeting),
       make('p', { class: 'cwd muted' }, state.info?.defaultCwd ?? ''),
       make(
         'button',

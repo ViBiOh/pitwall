@@ -18,6 +18,16 @@ export const INFO = {
   permissionModes: ['default', 'acceptEdits', 'plan', 'auto'],
   defaultPermissionMode: 'auto',
   limits: LIMITS,
+  themes: [
+    {
+      id: 'hud',
+      label: 'HUD',
+      productName: 'JARVIS',
+      greeting: 'Hello sir',
+      themeColor: '#050a12',
+    },
+    { id: 'snow', label: 'Snow', productName: null, greeting: null, themeColor: null },
+  ],
 };
 
 /**

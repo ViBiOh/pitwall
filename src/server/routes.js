@@ -48,9 +48,10 @@ import { IMAGE_MEDIA_TYPES } from './images.js';
  * @param {ReturnType<typeof import('./history.js').createHistory>} deps.history
  * @param {ReturnType<typeof import('./cleanup.js').createCleanup>} deps.cleanup
  * @param {ReturnType<typeof import('./stream.js').createStreamHandler>} deps.stream
+ * @param {import('../protocol.js').ThemeInfo[]} deps.themes
  * @returns {import('./router.js').Route<Handler>[]}
  */
-export function createRoutes({ config, version, manager, history, cleanup, stream }) {
+export function createRoutes({ config, version, manager, history, cleanup, stream, themes }) {
   const { permissionModes, favorites } = config;
   const favoritePaths = new Set(favorites.map((favorite) => favorite.path));
   const info = {
@@ -72,6 +73,7 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
       cleanupMaxSessions: CLEANUP_MAX_SESSIONS,
       maxTitleChars: TITLE_MAX_CHARS,
     },
+    themes,
   };
 
   /** @param {string} sessionId */

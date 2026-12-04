@@ -107,6 +107,15 @@
  * @property {PermissionMode[]} permissionModes   bypassPermissions only with --allow-bypass
  * @property {PermissionMode} defaultPermissionMode   from --permission-mode, else the permissions.defaultMode that Claude Code resolves from its user, project and local settings, else auto
  * @property {ServerLimits} limits
+ * @property {ThemeInfo[]} themes        the folders of src/web/themes, by label; Default is not one of them
+ */
+/**
+ * @typedef {object} ThemeInfo
+ * @property {string} id                  the folder name, set as data-theme on the page
+ * @property {string} label
+ * @property {string|null} productName    shown instead of pitwall
+ * @property {string|null} greeting       under the wordmark on the home view
+ * @property {string|null} themeColor     #rrggbb of the browser chrome
  */
 /**
  * @typedef {object} ServerLimits

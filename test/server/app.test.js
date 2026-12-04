@@ -459,6 +459,7 @@ test('routes: info and session lifecycle', async (t) => {
       cleanupMaxSessions: 1000,
       maxTitleChars: 80,
     },
+    themes: [],
   });
 
   const created = await call({ method: 'POST', path: '/api/sessions', json: { prompt: 'hello' } });

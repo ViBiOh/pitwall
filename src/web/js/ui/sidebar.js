@@ -11,9 +11,9 @@ import { projectName, projectOptions } from '../lib/projects.js';
 import { modelName, openCwd, serverProjects, sidebarGroups } from '../lib/selectors.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
 import { nameHue, hostTitle } from '../lib/host.js';
+import { currentTheme, productName, themeChoices } from '../lib/theme.js';
 import { make, reconcile, setChildren, setCss } from './dom.js';
 import { icon } from './icons.js';
-import { wordmark } from './wordmark.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../lib/projects.js').ProjectGroup} ProjectGroup */
@@ -40,6 +40,7 @@ const CONNECTION_LABELS = {
  * @param {(sessionId: string) => void} deps.onRename
  * @param {(cwd: string|null) => void} deps.onCleanup the project to clean up, null for every project
  * @param {() => void} deps.onSignOut
+ * @param {(theme: string) => void} deps.onTheme
  */
 export function createSidebar({
   onNew,
@@ -52,6 +53,7 @@ export function createSidebar({
   onRename,
   onCleanup,
   onSignOut,
+  onTheme,
 }) {
   const groups = make('div', { class: 'project-groups' });
   const empty = make('p', { class: 'muted sidebar-empty' });
@@ -97,12 +99,19 @@ export function createSidebar({
     { type: 'button', class: 'link-button sign-out', on: { click: () => onSignOut() } },
     'Sign out',
   );
-  const brand = make(
-    'span',
-    { class: 'sidebar-brand' },
-    wordmark('default', 'wordmark-small', 'span'),
+  const brand = make('a', { class: 'wordmark-small brand-link', title: 'Home' });
+  // make() takes only outside http links; the home route is a fixed in app address
+  brand.setAttribute('href', '#/');
+  const themeSelect = /** @type {HTMLSelectElement} */ (
+    make('select', {
+      class: 'theme-select',
+      name: 'theme',
+      'aria-label': 'Theme',
+      title: 'Theme',
+      on: { change: () => onTheme(themeSelect.value) },
+    })
   );
-  let themeKey = '';
+  let themesKey = '';
   const cwd = make('span', { class: 'sidebar-cwd' });
   const hostDot = make('span', { class: 'host-dot' });
   const hostName = make('span', { class: 'host-name' });
@@ -147,7 +156,7 @@ export function createSidebar({
       { class: 'sidebar-foot' },
       make('div', { class: 'foot-row' }, hostLabel, make('span', { class: 'spacer' }), connection),
       make('code', { class: 'sidebar-cwd-wrap' }, cwd),
-      signOut,
+      make('div', { class: 'foot-row' }, signOut, make('span', { class: 'spacer' }), themeSelect),
     ),
   );
 
@@ -624,10 +633,18 @@ export function createSidebar({
       const selected = state.route.view === 'session' ? state.route.id : null;
       filterCwd = state.projectFilter;
       archivedToggle.checked = state.showArchived;
-      if (themeKey !== state.theme) {
-        themeKey = state.theme;
-        setChildren(brand, wordmark(state.theme, 'wordmark-small', 'span'));
+      const choices = themeChoices(state);
+      const key = choices.map((theme) => `${theme.id}|${theme.label}`).join('\n');
+      if (key !== themesKey) {
+        themesKey = key;
+        setChildren(
+          themeSelect,
+          choices.map((theme) => make('option', { value: theme.id }, theme.label)),
+        );
       }
+      const theme = currentTheme(state);
+      themeSelect.value = theme.id;
+      brand.textContent = productName(theme);
       updateFilter(state);
       const focused = focusedRow();
       const grouped = stableOrder(sidebarGroups(state));

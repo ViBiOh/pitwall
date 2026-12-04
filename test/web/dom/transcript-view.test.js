@@ -103,22 +103,24 @@ describe('transcript view screens', () => {
   });
 
   const greetings = [
-    { theme: 'default', greeting: null },
-    { theme: 'jarvis', greeting: 'Hello sir, how may I help you today?' },
-    { theme: 'christmas', greeting: 'Ho ho ho! What shall we build today?' },
+    { theme: 'default', greeting: null, name: 'pitwall' },
+    { theme: 'hud', greeting: 'Hello sir', name: 'JARVIS' },
+    { theme: 'snow', greeting: null, name: 'pitwall' },
+    { theme: 'gone', greeting: null, name: 'pitwall' },
   ];
-  for (const { theme, greeting } of greetings) {
+  for (const { theme, greeting, name } of greetings) {
     it(`greets on the home view with the ${theme} theme`, () => {
       view.update(
         run(
           [
             { type: 'route/changed', route: { view: 'home' } },
-            { type: 'theme/changed', theme: /** @type {any} */ (theme) },
+            { type: 'theme/changed', theme },
           ],
           sessionState(),
         ),
       );
       assert.equal(view.el.querySelector('.theme-greeting')?.textContent ?? null, greeting);
+      assert.equal(one(view.el, 'h1.wordmark').textContent, name);
     });
   }
 

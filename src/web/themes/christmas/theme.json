@@ -1,0 +1,115 @@
+{
+  "label": "Christmas",
+  "productName": "Santa",
+  "greeting": "Ho ho ho! What shall we build today?",
+  "themeColor": "#0d1a13",
+  "style": {
+    "color-scheme": "dark",
+    "--bg": "#0d1a13",
+    "--bg-elev": "#13251b",
+    "--bg-sunken": "#09130e",
+    "--bg-hover": "#1a3124",
+    "--border": "#23402f",
+    "--border-strong": "#31583f",
+    "--text": "#f5f1e6",
+    "--text-muted": "#b9c7b4",
+    "--text-faint": "#a0b29c",
+    "--accent": "#e0443f",
+    "--accent-text": "#ff7a6e",
+    "--accent-hover": "#ea5d55",
+    "--accent-soft": "rgb(224 68 63 / 0.16)",
+    "--on-accent": "#ffffff",
+    "--branch": "#f2c14e",
+    "--ok": "#6fd08c",
+    "--warn": "#f2c14e",
+    "--warn-soft": "rgb(242 193 78 / 0.14)",
+    "--danger": "#ff6b6b",
+    "--danger-hover": "#ff8585",
+    "--on-danger": "#1a0505",
+    "--danger-soft": "rgb(255 107 107 / 0.14)",
+    "--diff-add-bg": "rgb(111 208 140 / 0.13)",
+    "--diff-del-bg": "rgb(255 107 107 / 0.13)",
+    "--diff-add-mark": "#6fd08c",
+    "--diff-del-mark": "#ff6b6b",
+    "--code-bg": "#09130e",
+    "--scrim": "rgb(0 0 0 / 0.55)",
+    "--shadow-1": "0 1px 0 rgb(0 0 0 / 0.5)",
+    "--shadow-2": "0 12px 32px rgb(0 0 0 / 0.45)",
+    "--focus-ring": ["0 0 0 2px var(--bg)", "0 0 0 4px #f2c14e"],
+    "body::before, body::after": {
+      "content": "''",
+      "position": "fixed",
+      "inset": "-200px 0 0",
+      "z-index": "-1",
+      "pointer-events": "none"
+    },
+    "body::before": {
+      "background": [
+        "radial-gradient(circle at 10% 20%, rgb(255 255 255 / 0.55) 1px, transparent 1.6px)",
+        "radial-gradient(circle at 45% 70%, rgb(255 255 255 / 0.45) 1px, transparent 1.6px)",
+        "radial-gradient(circle at 80% 40%, rgb(255 255 255 / 0.5) 1px, transparent 1.6px)"
+      ],
+      "background-size": "100px 100px",
+      "animation": [
+        "snow-fall-near 9s linear infinite",
+        "snow-sway 4s ease-in-out infinite alternate"
+      ]
+    },
+    "body::after": {
+      "background": [
+        "radial-gradient(circle at 25% 15%, rgb(255 255 255 / 0.8) 1.6px, transparent 2.4px)",
+        "radial-gradient(circle at 70% 60%, rgb(255 255 255 / 0.7) 2px, transparent 2.8px)"
+      ],
+      "background-size": "200px 200px",
+      "animation": [
+        "snow-fall-far 11s linear infinite",
+        "snow-sway 6s ease-in-out -3s infinite alternate"
+      ]
+    },
+    ".wordmark, .wordmark-small": {
+      "display": "inline-flex",
+      "align-items": "center",
+      "gap": "var(--space-2)"
+    },
+    ".wordmark::before, .wordmark-small::before": {
+      "content": "''",
+      "background": "url('/themes/christmas/tree.svg') center / contain no-repeat"
+    },
+    ".wordmark::before": {
+      "width": "28px",
+      "height": "28px"
+    },
+    ".wordmark-small::before": {
+      "width": "16px",
+      "height": "16px"
+    },
+    ".home::after": {
+      "content": "''",
+      "width": "180px",
+      "height": "52px",
+      "background": "url('/themes/christmas/tree.svg') center / 44px 52px space no-repeat"
+    },
+    ".sidebar-foot::before": {
+      "content": "''",
+      "height": "21px",
+      "margin-bottom": "var(--space-1)",
+      "background": "url('/themes/christmas/tree.svg') left center / 18px 21px space no-repeat"
+    },
+    ".topbar": {
+      "border-bottom": "2px solid transparent",
+      "border-image": "repeating-linear-gradient(90deg, #e0443f 0 14px, #f5f1e6 14px 28px) 1"
+    }
+  },
+  "keyframes": {
+    "snow-fall-near": {
+      "to": { "transform": "translateY(100px)" }
+    },
+    "snow-fall-far": {
+      "to": { "transform": "translateY(200px)" }
+    },
+    "snow-sway": {
+      "from": { "translate": "-10px 0" },
+      "to": { "translate": "10px 0" }
+    }
+  }
+}

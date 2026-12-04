@@ -78,6 +78,7 @@ beforeEach(() => {
     onRename: (sessionId) => calls.push(`rename ${sessionId}`),
     onCleanup: (cwd) => calls.push(`cleanup ${cwd}`),
     onSignOut: () => calls.push('sign out'),
+    onTheme: (theme) => calls.push(`theme ${theme}`),
   });
   show([PAST, ARCHIVED, OTHER]);
 });
@@ -529,20 +530,49 @@ describe('keyed rows', () => {
 });
 
 describe('theme', () => {
-  const brand = () => one(sidebar.el, '.sidebar-brand');
+  const themeSelect = () => /** @type {HTMLSelectElement} */ (one(sidebar.el, '.theme-select'));
+  const brand = () => one(one(sidebar.el, '.sidebar-head'), '.wordmark-small');
+
+  it('offers Default and the themes of the server in the footer, and reports a pick', () => {
+    show([PAST]);
+    assert.deepEqual(
+      all(themeSelect(), 'option').map((option) => `${option.value} ${option.textContent}`),
+      ['default Default', 'hud HUD', 'snow Snow'],
+    );
+    assert.ok(one(sidebar.el, '.sidebar-foot').contains(themeSelect()));
+    themeSelect().value = 'snow';
+    themeSelect().dispatchEvent(fakeEvent('change'));
+    assert.deepEqual(calls, ['theme snow']);
+  });
+
+  it('offers only Default before the server info arrives', () => {
+    sidebar.update(run([{ type: 'theme/changed', theme: 'hud' }]), 0);
+    assert.deepEqual(
+      all(themeSelect(), 'option').map((option) => option.value),
+      ['default'],
+    );
+    assert.equal(themeSelect().value, 'default');
+    assert.equal(brand().textContent, 'pitwall');
+  });
+
   const cases = [
-    { theme: 'default', text: 'pitwall', glyphs: 0, emblem: null },
-    { theme: 'jarvis', text: 'JARVIS', glyphs: 1, emblem: null },
-    { theme: 'christmas', text: 'pitwall', glyphs: 0, emblem: 'icon icon-tree' },
-    { theme: 'halloween', text: 'pitwall', glyphs: 0, emblem: 'icon icon-pumpkin' },
+    { theme: 'default', picked: 'default', text: 'pitwall' },
+    { theme: 'hud', picked: 'hud', text: 'JARVIS' },
+    { theme: 'snow', picked: 'snow', text: 'pitwall' },
+    { theme: 'gone', picked: 'default', text: 'pitwall' },
   ];
-  for (const { theme, text, glyphs, emblem } of cases) {
-    it(`shows the ${theme} wordmark and keeps the New button`, () => {
-      show([PAST], [{ type: 'theme/changed', theme: /** @type {any} */ (theme) }]);
+  for (const { theme, picked, text } of cases) {
+    it(`shows ${picked} as picked and names the product ${text} with the ${theme} theme`, () => {
+      show([PAST], [{ type: 'theme/changed', theme }]);
+      assert.equal(themeSelect().value, picked);
       assert.equal(brand().textContent, text);
-      assert.equal(all(brand(), '.wordmark-glyphs').length, glyphs);
-      assert.equal(brand().querySelector('.icon')?.getAttribute('class') ?? null, emblem);
       assert.equal(all(one(sidebar.el, '.sidebar-head'), 'button').length, 1);
     });
   }
+
+  it('links the product name to the home view', () => {
+    show([PAST]);
+    assert.equal(brand().tagName, 'A');
+    assert.equal(brand().getAttribute('href'), '#/');
+  });
 });

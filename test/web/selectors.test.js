@@ -29,6 +29,7 @@ const info = {
   permissionModes: ['default'],
   defaultPermissionMode: 'default',
   limits: LIMITS,
+  themes: [],
 };
 
 /**

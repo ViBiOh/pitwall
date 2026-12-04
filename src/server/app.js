@@ -59,6 +59,7 @@ function matchesEtag(header, etag) {
  * @param {string} deps.version
  * @param {string} deps.token
  * @param {Map<string, import('./static.js').StaticFile>} deps.files
+ * @param {import('../protocol.js').ThemeInfo[]} [deps.themes]
  * @param {import('./log.js').Logger} deps.log
  * @param {() => number} [deps.now]
  * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens MCP sign in pages on the host
@@ -70,6 +71,7 @@ export function createApp({
   version,
   token,
   files,
+  themes = [],
   log,
   now = Date.now,
   openUrl = null,
@@ -107,7 +109,9 @@ export function createApp({
     version,
     bootId: randomBytes(RANDOM_ID_BYTES).toString('hex'),
   });
-  const router = createRouter(createRoutes({ config, version, manager, history, cleanup, stream }));
+  const router = createRouter(
+    createRoutes({ config, version, manager, history, cleanup, stream, themes }),
+  );
   const loginThrottle = createLoginThrottle({ now });
   let largeBodies = 0;
 

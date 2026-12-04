@@ -18,6 +18,7 @@ import { pidFilePath, readServerPid, removePidFile, writePidFile } from './pid-f
 import { createProjectRoot } from './project-root.js';
 import { createScrubber, secretValuesOf } from './scrub.js';
 import { loadStatic } from './static.js';
+import { loadThemes } from './themes.js';
 import { mintLoginCode, pruneSpentLoginCodes, revokeLoginCodes } from './login-codes.js';
 import { loadToken, resolveToken } from './token.js';
 import { loadVersion } from './version.js';
@@ -218,6 +219,7 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
     log,
   });
   const child = buildChildEnv(env, version, config.envDeny);
+  const themed = await loadThemes(webRoot);
   if (child.stripped.length > 0) {
     log.info(`not passing to Claude Code: ${child.stripped.join(', ')}`);
   }
@@ -227,7 +229,8 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
     env: child.env,
     version,
     token,
-    files: await loadStatic(webRoot),
+    files: new Map([...(await loadStatic(webRoot)), ...themed.files]),
+    themes: themed.themes,
     log,
     openUrl: config.hostBrowser
       ? createHostOpener({ command: hostBrowserCommand(env, process.platform), env })

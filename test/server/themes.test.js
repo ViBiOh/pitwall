@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { THEMES_CSS, loadThemes } from '../../src/server/themes.js';
+import { makeTmpDir } from '../helpers/tmp.js';
+
+const WEB_ROOT = fileURLToPath(new URL('../../src/web/', import.meta.url));
+
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {Record<string, string | object>} files paths under themes, objects written as JSON
+ * @returns {Promise<string>} the web root
+ */
+async function webRootWith(t, files) {
+  const root = await makeTmpDir(t);
+  for (const [path, content] of Object.entries(files)) {
+    const absolute = join(root, 'themes', path);
+    await mkdir(join(absolute, '..'), { recursive: true });
+    await writeFile(absolute, typeof content === 'string' ? content : JSON.stringify(content));
+  }
+  return root;
+}
+
+/**
+ * @param {Awaited<ReturnType<typeof loadThemes>>} loaded
+ * @returns {string}
+ */
+const cssOf = (loaded) => String(loaded.files.get(THEMES_CSS)?.body);
+
+describe('loadThemes', () => {
+  it('loads every theme shipped under src/web/themes', async () => {
+    const loaded = await loadThemes(WEB_ROOT);
+    const folders = (await readdir(join(WEB_ROOT, 'themes'))).sort();
+    assert.deepEqual(loaded.themes.map((theme) => theme.id).sort(), folders);
+    for (const folder of folders) {
+      assert.ok(cssOf(loaded).includes(`:root[data-theme='${folder}'] {`), folder);
+    }
+    assert.equal(loaded.files.get(THEMES_CSS)?.type, 'text/css; charset=utf-8');
+  });
+
+  it('serves an empty stylesheet when there is no themes folder', async (t) => {
+    const loaded = await loadThemes(await makeTmpDir(t));
+    assert.deepEqual(loaded.themes, []);
+    assert.deepEqual([...loaded.files.keys()], [THEMES_CSS]);
+    assert.equal(cssOf(loaded), '\n');
+  });
+
+  it('builds the stylesheet, the list by label and the SVG files of each theme', async (t) => {
+    const root = await webRootWith(t, {
+      'neon/theme.json': {
+        label: 'Neon',
+        productName: 'NEON',
+        greeting: 'Hi',
+        themeColor: '#101010',
+        style: {
+          '--bg': '#101010',
+          '.topbar': { background: ['url(/themes/neon/glow.svg)', 'var(--bg)'] },
+          '@media (prefers-reduced-motion: reduce)': { 'body::before': { animation: 'none' } },
+        },
+        keyframes: { 'neon-pulse': { '50%': { opacity: '0.5' } } },
+      },
+      'neon/glow.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      'autumn/theme.json': { label: 'Autumn' },
+    });
+    const loaded = await loadThemes(root);
+    assert.deepEqual(loaded.themes, [
+      { id: 'autumn', label: 'Autumn', productName: null, greeting: null, themeColor: null },
+      { id: 'neon', label: 'Neon', productName: 'NEON', greeting: 'Hi', themeColor: '#101010' },
+    ]);
+    assert.equal(
+      cssOf(loaded),
+      [
+        ":root[data-theme='autumn'] {",
+        '}',
+        ":root[data-theme='neon'] {",
+        '  --bg: #101010;',
+        '  .topbar {',
+        '    background: url(/themes/neon/glow.svg), var(--bg);',
+        '  }',
+        '  @media (prefers-reduced-motion: reduce) {',
+        '    body::before {',
+        '      animation: none;',
+        '    }',
+        '  }',
+        '}',
+        '@keyframes neon-pulse {',
+        '  50% {',
+        '    opacity: 0.5;',
+        '  }',
+        '}',
+        '',
+      ].join('\n'),
+    );
+    assert.equal(loaded.files.get('/themes/neon/glow.svg')?.type, 'image/svg+xml');
+  });
+
+  const broken = {
+    'a folder named default': { 'default/theme.json': { label: 'Default' } },
+    'an uppercase folder': { 'Neon/theme.json': { label: 'Neon' } },
+    'a file next to the folders': { 'neon.json': '{}' },
+    'a folder without theme.json': { 'neon/glow.svg': '<svg/>' },
+    'a file that is not SVG': { 'neon/theme.json': { label: 'Neon' }, 'neon/glow.png': 'x' },
+    'theme.json that is not JSON': { 'neon/theme.json': '{' },
+    'a missing label': { 'neon/theme.json': {} },
+    'an unknown field': { 'neon/theme.json': { label: 'Neon', colors: {} } },
+    'a theme color that is not #rrggbb': {
+      'neon/theme.json': { label: 'Neon', themeColor: 'red' },
+    },
+    'a value that closes its rule': {
+      'neon/theme.json': { label: 'Neon', style: { color: 'red; } body { color: blue' } },
+    },
+    'a value that opens a comment': {
+      'neon/theme.json': { label: 'Neon', style: { color: 'red /*' } },
+    },
+    'a value that is a number': { 'neon/theme.json': { label: 'Neon', style: { opacity: 1 } } },
+    'a selector with a brace': {
+      'neon/theme.json': { label: 'Neon', style: { 'a{': { color: 'red' } } },
+    },
+    'an @import rule': {
+      'neon/theme.json': { label: 'Neon', style: { '@import url(x.css)': {} } },
+    },
+    'a property name with a space': {
+      'neon/theme.json': { label: 'Neon', style: { 'font size': '1px' } },
+    },
+    'keyframes defined by two themes': {
+      'neon/theme.json': { label: 'Neon', keyframes: { pulse: { to: { opacity: '0' } } } },
+      'snow/theme.json': { label: 'Snow', keyframes: { pulse: { to: { opacity: '1' } } } },
+    },
+  };
+  for (const [name, files] of Object.entries(broken)) {
+    it(`refuses ${name}`, async (t) => {
+      await assert.rejects(loadThemes(await webRootWith(t, files)), /themes\//);
+    });
+  }
+});

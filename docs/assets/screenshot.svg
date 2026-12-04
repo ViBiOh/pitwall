@@ -84,6 +84,9 @@
 <text x="202" y="861" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">Connected</text>
 <text x="18" y="884" font-family="ui-monospace, &#x27;SF Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">/home/dev/web-shop</text>
 <text x="18" y="908" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="400" fill="#e0825f" text-anchor="start">Sign out</text>
+<rect x="176.5" y="891.5" width="79" height="23" rx="4" fill="#17181b" stroke="#26282c" stroke-width="1"/>
+<text x="184" y="907" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">Default</text>
+<g transform="translate(239 897) scale(0.5000)" fill="none" stroke="#9a9ea6" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></g>
 <line x1="272" y1="52.5" x2="1440" y2="52.5" stroke="#26282c"/>
 <text x="290" y="25" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="15" font-weight="600" fill="#e8e9eb" text-anchor="start">Retry failed payments</text>
 <rect x="462" y="12" width="78" height="22" rx="11" fill="#d9a441" fill-opacity="0.14" stroke="none" stroke-width="1"/>

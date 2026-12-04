@@ -1,13 +1,9 @@
 [
-  "bat.svg",
-  "cobweb.svg",
   "icon-alert.svg",
   "icon-busy.svg",
   "icon.svg",
   "index.html",
-  "pumpkin.svg",
   "styles.css",
-  "tree.svg",
   "js/main.js",
   "js/constants.js",
   "js/lib/attachments.js",
@@ -80,6 +76,5 @@
   "js/ui/toast.js",
   "js/ui/tool-card.js",
   "js/ui/transcript-view.js",
-  "js/ui/trap.js",
-  "js/ui/wordmark.js"
+  "js/ui/trap.js"
 ]

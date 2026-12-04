@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -22,7 +22,8 @@ function walk(dir) {
 const listed = JSON.parse(readFileSync(join(WEB_ROOT, 'files.json'), 'utf8'));
 const onDisk = walk(WEB_ROOT)
   .map((path) => relative(WEB_ROOT, path))
-  .filter((path) => path !== 'files.json');
+  // The server finds the themes itself, see src/server/themes.js
+  .filter((path) => path !== 'files.json' && !path.startsWith(`themes${sep}`));
 
 describe('files.json', () => {
   it('lists only files that exist', () => {

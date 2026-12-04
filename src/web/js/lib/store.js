@@ -51,7 +51,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  * @property {boolean} showArchived     list archived past sessions too
  * @property {string[]} attention
  * @property {'off'|'on'|'denied'|'unsupported'} notify
- * @property {import('./theme.js').Theme} theme
+ * @property {string} theme   the id of a theme, which the server may not have
  * @property {{drawerOpen: boolean, helpOpen: boolean, pickerOpen: boolean, tasksOpen: boolean, mcpOpen: boolean, skillsOpen: boolean, terminalOpen: boolean, compactOpen: boolean, activityOpen: boolean, dialog: Dialog|null, toast: string|null, undoId: string|null, forceId: string|null, renameId: string|null}} ui  undoId is the session the toast offers to unarchive, forceId the one it offers to archive anyway, renameId the session whose title is being edited
  */
 /**

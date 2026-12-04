@@ -1,41 +1,38 @@
-/** @typedef {'default'|'jarvis'|'christmas'|'halloween'} Theme */
+/** @typedef {import('../../../protocol.js').ThemeInfo} ThemeInfo */
+/** @typedef {import('./store.js').AppState} AppState */
 
 export const THEME_KEY = 'pitwall.theme';
 
-/** @type {Theme[]} */
-export const THEMES = ['default', 'jarvis', 'christmas', 'halloween'];
-
-/** @type {Record<Theme, string>} */
-export const THEME_LABELS = {
-  default: 'Default',
-  jarvis: 'JARVIS',
-  christmas: 'Christmas',
-  halloween: 'Halloween',
-};
-
-/** @type {Partial<Record<Theme, string>>} the default theme keeps the light and dark colors of index.html */
-export const THEME_COLORS = { jarvis: '#050a12', christmas: '#0d1a13', halloween: '#120b17' };
-
-/** @type {Partial<Record<Theme, string>>} */
-export const GREETINGS = {
-  jarvis: 'Hello sir, how may I help you today?',
-  christmas: 'Ho ho ho! What shall we build today?',
-  halloween: 'Happy haunting! What shall we conjure up tonight?',
+/** @type {ThemeInfo} the look of styles.css, which follows the system light or dark setting */
+export const DEFAULT_THEME = {
+  id: 'default',
+  label: 'Default',
+  productName: null,
+  greeting: null,
+  themeColor: null,
 };
 
 /**
- * Anything stored by another version or edited by hand falls back to the default.
- * @param {string|null} raw
- * @returns {Theme}
+ * @param {AppState} state
+ * @returns {ThemeInfo[]}
  */
-export function parseTheme(raw) {
-  return THEMES.find((theme) => theme === raw) ?? 'default';
+export function themeChoices(state) {
+  return [DEFAULT_THEME, ...(state.info?.themes ?? [])];
 }
 
 /**
- * @param {Theme} theme
+ * A theme stored by another tab or removed from the server looks like the default one.
+ * @param {AppState} state
+ * @returns {ThemeInfo}
+ */
+export function currentTheme(state) {
+  return state.info?.themes.find((theme) => theme.id === state.theme) ?? DEFAULT_THEME;
+}
+
+/**
+ * @param {ThemeInfo} theme
  * @returns {string}
  */
 export function productName(theme) {
-  return theme === 'jarvis' ? 'JARVIS' : 'pitwall';
+  return theme.productName ?? 'pitwall';
 }

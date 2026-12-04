@@ -53,7 +53,6 @@ beforeEach(() => {
     onResume: () => {},
     onClose: () => {},
     onBell: () => {},
-    onTheme: (theme) => calls.push(`theme ${theme}`),
     onTasks: (open) => calls.push(`tasks ${open}`),
     onMcp: (open) => calls.push(`mcp ${open}`),
     onSkills: (open) => calls.push(`skills ${open}`),
@@ -734,38 +733,27 @@ describe('compact', () => {
   });
 });
 
-describe('theme picker', () => {
-  const themeSelect = () => /** @type {any} */ (one(header.el, 'select[name="theme"]'));
-  const home = (/** @type {any} */ theme) =>
-    run([
-      { type: 'route/changed', route: { view: 'home' } },
-      { type: 'theme/changed', theme },
-    ]);
-
-  it('sits at the right end of the top bar and reports a pick', () => {
-    header.update(home('default'));
-    assert.deepEqual(
-      all(themeSelect(), 'option').map((option) => option.value),
-      ['default', 'jarvis', 'christmas', 'halloween'],
-    );
-    const nodes = /** @type {any} */ (header.el).childNodes;
-    const bell = one(header.el, 'button[aria-label="Notifications"]');
-    assert.equal(nodes.indexOf(themeSelect()), nodes.indexOf(bell) + 1);
-    themeSelect().value = 'halloween';
-    themeSelect().dispatchEvent(fakeEvent('change'));
-    assert.deepEqual(calls, ['theme halloween']);
-  });
-
+describe('theme', () => {
   const cases = [
     { theme: 'default', heading: 'pitwall' },
-    { theme: 'jarvis', heading: 'JARVIS' },
-    { theme: 'halloween', heading: 'pitwall' },
+    { theme: 'hud', heading: 'JARVIS' },
+    { theme: 'snow', heading: 'pitwall' },
+    { theme: 'gone', heading: 'pitwall' },
   ];
   for (const { theme, heading } of cases) {
-    it(`shows ${theme} as picked and names the home view ${heading}`, () => {
-      header.update(home(theme));
-      assert.equal(themeSelect().value, theme);
+    it(`names the home view ${heading} with the ${theme} theme`, () => {
+      header.update(
+        run([
+          { type: 'info/loaded', info: INFO, preferredMode: null },
+          { type: 'route/changed', route: { view: 'home' } },
+          { type: 'theme/changed', theme },
+        ]),
+      );
       assert.equal(one(header.el, '.topbar-title').textContent, heading);
     });
   }
+
+  it('has no theme picker', () => {
+    assert.equal(header.el.querySelector('select[name="theme"]'), null);
+  });
 });

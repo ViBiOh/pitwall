@@ -32,6 +32,7 @@ const info = {
   permissionModes: ['default', 'plan'],
   defaultPermissionMode: 'plan',
   limits: LIMITS,
+  themes: [],
 };
 
 describe('store reducer', () => {

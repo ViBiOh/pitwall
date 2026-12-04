@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 
-const CONTENT_TYPES = new Map([
+export const CONTENT_TYPES = new Map([
   ['.html', 'text/html; charset=utf-8'],
   ['.css', 'text/css; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'],
@@ -78,6 +78,16 @@ function compress(body, hash) {
 }
 
 /**
+ * @param {Buffer} body
+ * @param {string} type
+ * @returns {StaticFile}
+ */
+export function toStaticFile(body, type) {
+  const hash = createHash('sha256').update(body).digest('base64url');
+  return { body, type, etag: `"${hash}"`, encoded: compress(body, hash) };
+}
+
+/**
  * @param {string} webRoot
  * @returns {Promise<Map<string, StaticFile>>}
  */
@@ -94,9 +104,7 @@ export async function loadStatic(webRoot) {
     if (!absolute.startsWith(root + sep)) {
       throw new Error(`Static file escapes the web root: ${relative}`);
     }
-    const body = await readFile(absolute);
-    const hash = createHash('sha256').update(body).digest('base64url');
-    const entry = { body, type, etag: `"${hash}"`, encoded: compress(body, hash) };
+    const entry = toStaticFile(await readFile(absolute), type);
     files.set(`/${relative}`, entry);
     if (relative === 'index.html') {
       files.set('/', entry);

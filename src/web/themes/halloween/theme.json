@@ -1,0 +1,125 @@
+{
+  "label": "Halloween",
+  "greeting": "Happy haunting! What shall we conjure up tonight?",
+  "themeColor": "#120b17",
+  "style": {
+    "color-scheme": "dark",
+    "--bg": "#120b17",
+    "--bg-elev": "#1b1222",
+    "--bg-sunken": "#0c0710",
+    "--bg-hover": "#26192f",
+    "--border": "#2f2139",
+    "--border-strong": "#46314f",
+    "--text": "#f3e9f7",
+    "--text-muted": "#c0afcc",
+    "--text-faint": "#a895b5",
+    "--accent": "#ff7a1a",
+    "--accent-text": "#ff9a4d",
+    "--accent-hover": "#ff9040",
+    "--accent-soft": "rgb(255 122 26 / 0.15)",
+    "--on-accent": "#1a0800",
+    "--branch": "#b98cff",
+    "--ok": "#8be04e",
+    "--warn": "#ffcf3d",
+    "--warn-soft": "rgb(255 207 61 / 0.14)",
+    "--danger": "#ff4f6d",
+    "--danger-hover": "#ff7088",
+    "--on-danger": "#1a0207",
+    "--danger-soft": "rgb(255 79 109 / 0.14)",
+    "--diff-add-bg": "rgb(139 224 78 / 0.12)",
+    "--diff-del-bg": "rgb(255 79 109 / 0.13)",
+    "--diff-add-mark": "#8be04e",
+    "--diff-del-mark": "#ff4f6d",
+    "--code-bg": "#0c0710",
+    "--scrim": "rgb(0 0 0 / 0.6)",
+    "--shadow-1": "0 1px 0 rgb(0 0 0 / 0.5)",
+    "--shadow-2": ["0 12px 32px rgb(0 0 0 / 0.5)", "0 0 24px rgb(169 112 255 / 0.12)"],
+    "--focus-ring": ["0 0 0 2px var(--bg)", "0 0 0 4px #b98cff"],
+    "body": {
+      "background": [
+        "radial-gradient(circle at 78% 26%, #f5e9c8 0 26px, rgb(245 233 200 / 0.14) 28px, transparent 110px)",
+        "url('/themes/halloween/cobweb.svg') right 0 top var(--topbar-height) / 170px 170px no-repeat",
+        "linear-gradient(to top, rgb(139 224 78 / 0.08), transparent 35%)",
+        "radial-gradient(ellipse 70% 50% at 20% 0%, rgb(169 112 255 / 0.14), transparent 70%)",
+        "var(--bg)"
+      ]
+    },
+    "body::before, body::after": {
+      "content": "''",
+      "position": "fixed",
+      "left": "0",
+      "z-index": "-1",
+      "width": "240px",
+      "height": "90px",
+      "pointer-events": "none",
+      "background": [
+        "url('/themes/halloween/bat.svg') 0 30px / 64px 32px no-repeat",
+        "url('/themes/halloween/bat.svg') 90px 0 / 44px 22px no-repeat",
+        "url('/themes/halloween/bat.svg') 170px 50px / 32px 16px no-repeat"
+      ]
+    },
+    "body::before": {
+      "top": "18%",
+      "animation": ["bat-fly 24s linear infinite", "bat-bob 2.6s ease-in-out infinite alternate"]
+    },
+    "body::after": {
+      "top": "58%",
+      "scale": "0.7",
+      "animation": [
+        "bat-fly 34s linear -14s infinite",
+        "bat-bob 3.4s ease-in-out infinite alternate"
+      ]
+    },
+    "@media (prefers-reduced-motion: reduce)": {
+      "body::before, body::after": {
+        "transform": "translateX(55vw)"
+      }
+    },
+    ".wordmark, .wordmark-small": {
+      "display": "inline-flex",
+      "align-items": "center",
+      "gap": "var(--space-2)"
+    },
+    ".wordmark::before, .wordmark-small::before": {
+      "content": "''",
+      "background": "url('/themes/halloween/pumpkin.svg') center / contain no-repeat"
+    },
+    ".wordmark::before": {
+      "width": "28px",
+      "height": "28px"
+    },
+    ".wordmark-small::before": {
+      "width": "16px",
+      "height": "16px"
+    },
+    ".home::after": {
+      "content": "''",
+      "width": "180px",
+      "height": "44px",
+      "background": "url('/themes/halloween/pumpkin.svg') center / 48px 44px space no-repeat"
+    },
+    ".sidebar-foot::before": {
+      "content": "''",
+      "height": "20px",
+      "margin-bottom": "var(--space-1)",
+      "background": "url('/themes/halloween/pumpkin.svg') left center / 22px 20px space no-repeat"
+    },
+    ".topbar": {
+      "border-bottom": "2px solid transparent",
+      "border-image": "linear-gradient(90deg, #a970ff, #ff7a1a, #8be04e) 1"
+    },
+    ".theme-greeting": {
+      "text-shadow": "0 0 10px rgb(255 122 26 / 0.55)"
+    }
+  },
+  "keyframes": {
+    "bat-fly": {
+      "from": { "transform": "translateX(-260px)" },
+      "to": { "transform": "translateX(100vw)" }
+    },
+    "bat-bob": {
+      "from": { "translate": "0 -14px" },
+      "to": { "translate": "0 14px" }
+    }
+  }
+}

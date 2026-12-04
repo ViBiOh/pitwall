@@ -14,7 +14,8 @@ make check
 ## Layout
 
 - `src/server`: the HTTP server, the session layer over the Claude Agent SDK and the command line. Only `src/server/sdk.js` imports the SDK.
-- `src/web`: the browser app, plain JavaScript modules without a build step. `files.json` lists what the server serves.
+- `src/web`: the browser app, plain JavaScript modules without a build step. `files.json` lists what the server serves, except `themes`.
+- `src/web/themes`: one folder per theme, read by `src/server/themes.js` at startup (see Adding a theme).
 - `src/protocol.js`: every type that crosses the wire. `docs/protocol.md` describes the behavior.
 - `scripts/pitwall.sh`: the `make start`, `stop`, `status` and `doctor` logic.
 - `test`: `node --test`, with the fake agent in `test/helpers` standing in for Claude Code. No test starts the real SDK, a real tmux or a real server outside a temporary directory.
@@ -28,3 +29,18 @@ make check
 - No dependency is added without a discussion: the runtime has one on purpose.
 
 Send a pull request with a short description of the problem and how you checked the fix.
+
+## Adding a theme
+
+A theme is a folder `src/web/themes/<id>/` with a `theme.json` and the SVG files it uses, served at `/themes/<id>/<file>.svg`. The id is lowercase letters, digits and dashes, and `default` is taken by the built in look. Restart the server to pick up a change; no other file needs editing.
+
+`theme.json` fields, all optional except `label`:
+
+- `label`: the name in the picker.
+- `productName`: shown instead of pitwall in the top bar and the wordmarks.
+- `greeting`: a line under the wordmark on the home view.
+- `themeColor`: `#rrggbb` for the browser chrome.
+- `style`: CSS as an object, scoped to `:root[data-theme='<id>']` and emitted with CSS nesting. A string is a declaration (custom properties like `--bg` override the colors of `styles.css`), a list of strings is a comma separated value such as a background of several layers, and an object is a nested rule: a selector, or an `@media`, `@supports` or `@container` rule. Images use absolute paths such as `url('/themes/<id>/tree.svg')`.
+- `keyframes`: `{name: {stop: {property: value}}}`. Names are global, so they must be unique among all themes.
+
+Keys and values may not hold `{`, `}`, `;`, `\` or `/*`, and unknown fields are refused: the server does not start with a broken theme, and `test/server/themes.test.js` loads every shipped theme. Copy one of the existing themes to start.

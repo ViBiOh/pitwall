@@ -18,7 +18,7 @@ import { parseRoute } from './lib/route.js';
 import { cleanupCap, needsNewStream, newSessionCwd } from './lib/selectors.js';
 import { createSessionActions } from './lib/session-actions.js';
 import { createStore, initialState, reducer } from './lib/store.js';
-import { THEME_COLORS, THEME_KEY, parseTheme } from './lib/theme.js';
+import { DEFAULT_THEME, THEME_KEY, currentTheme } from './lib/theme.js';
 import { transcriptFromEvents } from './lib/transcript.js';
 import { ApiError, createApi, explain } from './net/api.js';
 import { openStream } from './net/stream.js';
@@ -647,22 +647,35 @@ function clearSeenAttention() {
   }
 }
 
-/** @param {import('./lib/theme.js').Theme} theme */
+/** @param {string|null} theme */
 function showTheme(theme) {
-  document.documentElement.dataset.theme = theme;
+  const shown = theme ?? DEFAULT_THEME.id;
+  document.documentElement.dataset.theme = shown;
+  dispatch({ type: 'theme/changed', theme: shown });
+}
+
+/** @type {string|null|undefined} */
+let shownThemeColor;
+
+// The theme colors arrive with the server info, after the theme itself is shown
+function syncThemeColor() {
+  const color = currentTheme(store.getState()).themeColor;
+  if (color === shownThemeColor) {
+    return;
+  }
+  shownThemeColor = color;
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
     if (meta instanceof HTMLMetaElement) {
       meta.dataset.base ??= meta.content;
-      meta.content = THEME_COLORS[theme] ?? meta.dataset.base ?? meta.content;
+      meta.content = color ?? meta.dataset.base ?? meta.content;
     }
   }
-  dispatch({ type: 'theme/changed', theme });
 }
 
 /** @param {StorageEvent} event */
 function followOtherTabs(event) {
   if (event.key === THEME_KEY) {
-    showTheme(parseTheme(event.newValue));
+    showTheme(event.newValue);
     return;
   }
   if (event.key !== null && event.key !== TOKEN_KEY) {
@@ -708,7 +721,7 @@ function boot() {
     history.replaceState(null, '', location.pathname + location.search);
   }
   dispatch({ type: 'name/restored', name: prefs.read(NAME_KEY) });
-  showTheme(parseTheme(prefs.read(THEME_KEY)));
+  showTheme(prefs.read(THEME_KEY));
   app.start();
   installKeyboard({ getContext: app.keyContext, onCommand: app.handle });
   window.addEventListener('hashchange', syncRoute);
@@ -725,6 +738,7 @@ function boot() {
   store.subscribe(() => {
     clearSeenAttention();
     syncChrome();
+    syncThemeColor();
   });
   connector.connect(link ? link[1] : null);
 }
