@@ -23,6 +23,7 @@
   "js/lib/mcp-flow.js",
   "js/lib/mcp.js",
   "js/lib/mode-actions.js",
+  "js/lib/models.js",
   "js/lib/past-loader.js",
   "js/lib/picker.js",
   "js/lib/preferences.js",

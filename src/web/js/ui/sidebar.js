@@ -1,7 +1,14 @@
-import { ICON_MEDIUM, ICON_SMALL } from '../constants.js';
-import { relativeTime, revealInvisible } from '../lib/format.js';
+import { CONTEXT_FULL_PERCENT, ICON_MEDIUM, ICON_SMALL } from '../constants.js';
+import {
+  MODE_LABELS,
+  contextLabel,
+  contextLevel,
+  cost,
+  relativeTime,
+  revealInvisible,
+} from '../lib/format.js';
 import { projectName, projectOptions } from '../lib/projects.js';
-import { openCwd, serverProjects, sidebarGroups } from '../lib/selectors.js';
+import { modelName, openCwd, serverProjects, sidebarGroups } from '../lib/selectors.js';
 import { backgroundLabel } from '../lib/tasks.js';
 import { nameHue, hostTitle } from '../lib/host.js';
 import { make, reconcile, setChildren, setCss } from './dom.js';
@@ -274,35 +281,114 @@ export function createSidebar({
         'button',
         {
           type: 'button',
-          class: 'row-button',
+          class: 'row-button session-card',
           'aria-current': session.id === selected ? 'page' : false,
           'data-session': session.id,
           on: { click: () => onOpen(session.id) },
         },
         make(
           'span',
-          { class: `status-dot dot-${session.status}`, title: session.status },
-          make('span', { class: 'sr-only' }, session.status),
+          { class: 'card-head' },
+          make(
+            'span',
+            { class: `status-dot dot-${session.status}`, title: session.status },
+            make('span', { class: 'sr-only' }, session.status),
+          ),
+          make('span', { class: 'row-title' }, revealInvisible(session.title)),
+          state.attention.includes(session.id)
+            ? make(
+                'span',
+                { class: 'attention-dot', title: 'Needs attention' },
+                make('span', { class: 'sr-only' }, 'Needs attention'),
+              )
+            : null,
+          session.backgroundTasks > 0
+            ? make(
+                'span',
+                { class: 'bg-marker', title: backgroundLabel(session.backgroundTasks) },
+                icon('activity', ICON_SMALL),
+                session.backgroundTasks,
+              )
+            : null,
+          make('span', { class: 'row-meta' }, relativeTime(session.lastActivityAt, now)),
         ),
-        make('span', { class: 'row-title' }, revealInvisible(session.title)),
-        state.attention.includes(session.id)
-          ? make(
-              'span',
-              { class: 'attention-dot', title: 'Needs attention' },
-              make('span', { class: 'sr-only' }, 'Needs attention'),
-            )
-          : null,
-        session.backgroundTasks > 0
-          ? make(
-              'span',
-              { class: 'bg-marker', title: backgroundLabel(session.backgroundTasks) },
-              icon('activity', ICON_SMALL),
-              session.backgroundTasks,
-            )
-          : null,
-        make('span', { class: 'row-meta' }, relativeTime(session.lastActivityAt, now)),
+        ...liveDetails(session, state),
       ),
     );
+  }
+
+  /**
+   * @param {SessionSummary} session
+   * @param {AppState} state
+   * @returns {HTMLElement[]}
+   */
+  function liveDetails(session, state) {
+    const model = modelName(state, session);
+    const usage = session.context;
+    const turns = `${session.turns} ${session.turns === 1 ? 'turn' : 'turns'}`;
+    return [
+      make(
+        'span',
+        { class: 'card-meta' },
+        model === null ? null : make('span', null, revealInvisible(model)),
+        make('span', null, MODE_LABELS[session.permissionMode] ?? session.permissionMode),
+        branchLabel(session.gitBranch),
+      ),
+      make(
+        'span',
+        { class: 'card-meta' },
+        usage === null ? null : contextGauge(usage),
+        session.costUsd === null ? null : make('span', null, cost(session.costUsd)),
+        make('span', null, turns),
+      ),
+    ];
+  }
+
+  /** @param {import('../../../protocol.js').ContextUsage} usage */
+  function contextGauge(usage) {
+    const label = contextLabel(usage);
+    return make(
+      'span',
+      { class: 'card-context', title: label },
+      make('progress', {
+        class: 'context-meter',
+        max: String(CONTEXT_FULL_PERCENT),
+        value: String(Math.min(usage.percentage, CONTEXT_FULL_PERCENT)),
+        'data-level': contextLevel(usage.percentage),
+        'aria-label': label,
+      }),
+      `${usage.percentage}%`,
+    );
+  }
+
+  /**
+   * @param {PastSession} item
+   * @returns {HTMLElement[]}
+   */
+  function pastDetails(item) {
+    if (!item.archived && item.gitBranch === null) {
+      return [];
+    }
+    return [
+      make(
+        'span',
+        { class: 'card-meta' },
+        item.archived ? make('span', { class: 'chip' }, 'archived') : null,
+        branchLabel(item.gitBranch),
+      ),
+    ];
+  }
+
+  /** @param {string|null} branch */
+  function branchLabel(branch) {
+    return branch === null
+      ? null
+      : make(
+          'span',
+          { class: 'card-branch', title: branch },
+          icon('branch', ICON_SMALL),
+          make('span', null, revealInvisible(branch)),
+        );
   }
 
   /**
@@ -338,15 +424,18 @@ export function createSidebar({
         'button',
         {
           type: 'button',
-          class: 'row-button row-muted',
+          class: 'row-button row-muted session-card',
           'aria-current': item.id === selected ? 'page' : false,
           'data-session': item.id,
           on: { click: () => onOpen(item.id) },
         },
-        make('span', { class: 'row-title' }, revealInvisible(item.title)),
-        item.archived ? make('span', { class: 'chip' }, 'archived') : null,
-        item.recentlyActive ? make('span', { class: 'chip chip-warn' }, 'recently active') : null,
-        make('span', { class: 'row-meta' }, relativeTime(item.lastModified, now)),
+        make(
+          'span',
+          { class: 'card-head' },
+          make('span', { class: 'row-title' }, revealInvisible(item.title)),
+          make('span', { class: 'row-meta' }, relativeTime(item.lastModified, now)),
+        ),
+        ...pastDetails(item),
       ),
       trigger,
     );
@@ -367,6 +456,13 @@ export function createSidebar({
       relativeTime(session.lastActivityAt, now),
       session.id === selected,
       state.attention.includes(session.id),
+      modelName(state, session),
+      session.permissionMode,
+      session.gitBranch,
+      session.context?.percentage,
+      session.context?.totalTokens,
+      session.costUsd,
+      session.turns,
     ].join('|');
   }
 
@@ -380,7 +476,7 @@ export function createSidebar({
     return [
       item.title,
       relativeTime(item.lastModified, now),
-      item.recentlyActive,
+      item.gitBranch,
       item.archived,
       item.id === selected,
     ].join('|');

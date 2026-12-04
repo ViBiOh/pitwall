@@ -122,7 +122,7 @@ The server lives in a tmux server of its own, named `pw-<SESSION>`, so a plain `
 
 Using the page:
 
-- **Sessions:** start one with New session, or resume a past session of a project from the sidebar. Sessions keep running when the tab is closed, until the server stops.
+- **Sessions:** start one with New session, or resume a past session of a project from the sidebar. Sessions keep running when the tab is closed, until the server stops. In the sidebar, a live session's card shows its model, mode, branch, context, cost and turns, and a past session's card its branch.
 - **Cleanup:** a past session can be archived (hidden, kept on disk) or deleted for good, one by one or in bulk by age and project. Bulk cleanup shows a count first and skips sessions that are open here or modified in the last 2 minutes, since they may be open in a terminal. Deleting one of those asks you to confirm. A delete removes the transcript from the Claude Code projects directory.
 - **Modes:** the mode selector shows the mode in effect, as reported by Claude Code.
 - **Model and context:** the model selector shows the model of the session and switches it among those Claude Code offers. The bar next to the cost fills with the context in use; hover it for the percentage and token counts. When autocompact is off in Claude Code, a Compact button appears next to it once the bar turns yellow (70%), and asks before it compacts.

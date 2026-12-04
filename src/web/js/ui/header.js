@@ -1,5 +1,4 @@
 import {
-  CONTEXT_DANGER_PERCENT,
   CONTEXT_FULL_PERCENT,
   CONTEXT_WARN_PERCENT,
   ICON_LARGE,
@@ -8,7 +7,14 @@ import {
   TASK_TICK_MS,
   TITLE_MAX_CHARS,
 } from '../constants.js';
-import { contextLabel, cost, oneLine, resumeCommand, revealInvisible } from '../lib/format.js';
+import {
+  contextLabel,
+  contextLevel,
+  cost,
+  oneLine,
+  resumeCommand,
+  revealInvisible,
+} from '../lib/format.js';
 import { mcpSummary } from '../lib/mcp.js';
 import { projectLabels, projectName } from '../lib/projects.js';
 import { backgroundLabel } from '../lib/tasks.js';
@@ -429,14 +435,6 @@ export function createHeader({
       bell.setAttribute('aria-pressed', String(state.notify === 'on'));
     },
   };
-}
-
-/** @param {number} percentage */
-function contextLevel(percentage) {
-  if (percentage >= CONTEXT_DANGER_PERCENT) {
-    return 'danger';
-  }
-  return percentage >= CONTEXT_WARN_PERCENT ? 'warn' : 'ok';
 }
 
 /**

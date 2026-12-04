@@ -50,6 +50,7 @@
   --accent-hover: #a34e2d;
   --accent-soft: rgb(184 90 53 / 0.1);
   --on-accent: #ffffff;
+  --branch: color-mix(in srgb, #f05032 45%, var(--text-muted));
   --ok: #1f7a4d;
   --warn: #8a5a00;
   --warn-soft: #fbf1dc;
@@ -536,15 +537,74 @@ textarea:disabled {
 }
 
 .session-row {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: var(--space-1);
 }
 
 .session-row .row-button {
   flex: 1;
   width: auto;
   min-width: 0;
+}
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.session-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elev);
+}
+
+.session-card[aria-current='page'] {
+  border-color: var(--accent);
+}
+
+.card-head,
+.card-meta,
+.card-branch,
+.card-context {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.card-head {
+  gap: var(--space-2);
+}
+
+.card-meta {
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.card-branch,
+.card-context {
+  gap: var(--space-1);
+}
+
+.card-branch {
+  color: var(--branch);
+}
+
+.card-branch > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-context .context-meter {
+  width: 48px;
 }
 
 .is-archived .row-button {
@@ -573,6 +633,25 @@ textarea:disabled {
   .row-menu-button,
   .group-action {
     opacity: 1;
+  }
+
+  .session-row .card-head {
+    padding-right: var(--space-6);
+  }
+}
+
+.session-row .row-menu-button {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+}
+
+/* The menu button sits over the time, so the time steps aside while the button shows */
+@media (hover: hover) {
+  .session-row:hover .row-meta,
+  .session-row:focus-within .row-meta,
+  .session-row:has([aria-expanded='true']) .row-meta {
+    visibility: hidden;
   }
 }
 
@@ -784,6 +863,10 @@ textarea:disabled {
 
 .topbar-project .icon {
   flex: none;
+}
+
+.topbar-branch {
+  color: var(--branch);
 }
 
 .topbar-meta {

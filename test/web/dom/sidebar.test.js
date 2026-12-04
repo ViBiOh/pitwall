@@ -338,6 +338,74 @@ describe('live session rows', () => {
   });
 });
 
+describe('session cards', () => {
+  const LIVE = summary({
+    id: 's1',
+    model: 'claude-opus-5-5',
+    permissionMode: 'acceptEdits',
+    gitBranch: 'feat/cards',
+    context: { percentage: 42, totalTokens: 84_000, maxTokens: 200_000, autoCompact: true },
+    costUsd: 1.5,
+    turns: 3,
+  });
+  const PAST_CARD = pastSession({
+    id: 'p1',
+    gitBranch: 'main',
+    createdAt: 0,
+    recentlyActive: true,
+  });
+  /** @type {Action[]} */
+  const MODELS = [
+    {
+      type: 'stream/models',
+      sessionId: 's1',
+      models: [{ value: 'opus', resolved: 'claude-opus-5-5', name: 'Opus 5.5', description: '' }],
+    },
+  ];
+  /** @param {Action[]} actions */
+  const showCards = (actions = [], live = LIVE) =>
+    sidebar.update(
+      run(actions, stateWithSessions([live], [PAST_CARD, pastSession({ id: 'p3' })])),
+      0,
+    );
+  /** @param {string} sessionId */
+  const details = (sessionId) =>
+    all(rowOf(sessionId), '.card-meta').map((line) => line.textContent);
+
+  it('shows the details of each session, without the recently active chip', () => {
+    const cases = {
+      'live card': {
+        sessionId: 's1',
+        wanted: ['Opus 5.5Accept editsfeat/cards', '42%$1.503 turns'],
+      },
+      'past card': { sessionId: 'p1', wanted: ['main'] },
+      'past card with nothing to add': { sessionId: 'p3', wanted: [] },
+    };
+    for (const [name, { sessionId, wanted }] of Object.entries(cases)) {
+      showCards(MODELS);
+      assert.deepEqual(details(sessionId), wanted, name);
+    }
+  });
+
+  it('falls back to the reported model when Claude Code has not listed its models', () => {
+    showCards();
+    assert.ok(details('s1')[0].startsWith('claude-opus-5-5'));
+  });
+
+  it('labels the context meter of a live card', () => {
+    showCards();
+    const meter = one(rowOf('s1'), '.context-meter');
+    assert.equal(meter.getAttribute('data-level'), 'ok');
+    assert.equal(meter.getAttribute('aria-label'), '42% of the context used (84K of 200K tokens)');
+  });
+
+  it('redraws a card when a detail changes', () => {
+    showCards();
+    showCards([], { ...LIVE, costUsd: 2.25 });
+    assert.equal(details('s1')[1], '42%$2.253 turns');
+  });
+});
+
 describe('sidebar structure', () => {
   it('tells the sidebar landmark apart from the sessions navigation', () => {
     assert.equal(sidebar.el.tagName, 'ASIDE');

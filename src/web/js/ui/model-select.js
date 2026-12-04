@@ -1,61 +1,8 @@
 import { oneLine, revealInvisible } from '../lib/format.js';
+import { arrangeModels, shownModel } from '../lib/models.js';
 import { make } from './dom.js';
 
 /** @typedef {import('../../../protocol.js').ModelOption} ModelOption */
-
-// The top bar has room for the name only
-const RECOMMENDED_RE = /\s*\(recommended\)\s*$/i;
-
-const DEFAULT_VALUE = 'default';
-const DEFAULT_MARK = '★';
-
-/** @param {ModelOption} option */
-const shortName = (option) => option.name.replace(RECOMMENDED_RE, '') || option.value;
-
-/**
- * The default row only says "Default", so when an alias resolves to the same model that alias
- * stands in for it, marked, and the model appears once.
- * @param {ModelOption[]} models
- * @returns {{options: {option: ModelOption, label: string}[], starred: string | null, merged: string | null}}
- *   starred: value of the row marked as the default; merged: that row when the default row was dropped for it
- */
-function arrange(models) {
-  const fallback = models.find((option) => option.value === DEFAULT_VALUE);
-  const twin = fallback
-    ? models.find(
-        (other) =>
-          other !== fallback && other.resolved !== null && other.resolved === fallback.resolved,
-      )
-    : undefined;
-  const starred = twin ?? fallback;
-  const options = models
-    .filter((option) => !twin || option !== fallback)
-    .map((option) => {
-      if (option !== starred) {
-        return { option, label: shortName(option) };
-      }
-      const name = option === fallback ? (option.resolved ?? shortName(option)) : shortName(option);
-      return { option, label: `${name} ${DEFAULT_MARK}` };
-    });
-  return { options, starred: starred?.value ?? null, merged: twin?.value ?? null };
-}
-
-/**
- * system/init reports a model id, so the option whose alias stands for it is the one shown.
- * @param {ModelOption[]} options
- * @param {string | null} merged
- * @param {string} model
- * @returns {string}
- */
-function optionFor(options, merged, model) {
-  if (merged !== null && model === DEFAULT_VALUE) {
-    return merged;
-  }
-  const option =
-    options.find((candidate) => candidate.value === model) ??
-    options.find((candidate) => candidate.resolved === model);
-  return option?.value ?? model;
-}
 
 /**
  * @param {object} deps
@@ -69,7 +16,7 @@ export function createModelSelect({ onChange }) {
   let confirmed = '';
   /** @type {string|null} */
   let picked = null;
-  /** @type {ReturnType<typeof arrange>} */
+  /** @type {ReturnType<typeof arrangeModels>} */
   let shown = { options: [], starred: null, merged: null };
 
   const syncTitle = () => {
@@ -104,12 +51,8 @@ export function createModelSelect({ onChange }) {
      * @param {string} model what the server reports
      */
     update(models, model) {
-      const arranged = arrange(models);
-      const reported = optionFor(
-        arranged.options.map(({ option }) => option),
-        arranged.merged,
-        model,
-      );
+      const arranged = arrangeModels(models);
+      const reported = shownModel(arranged, model);
       const known = arranged.options.some(({ option }) => option.value === reported);
       const key = `${known ? '' : reported}\n${models.map((option) => `${option.value}\t${option.name}\t${option.resolved}`).join('\n')}`;
       if (optionsKey !== key) {

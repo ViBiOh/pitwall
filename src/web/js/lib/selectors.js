@@ -1,3 +1,4 @@
+import { modelLabel } from './models.js';
 import { groupByProject, knownProjects, startDirectory } from './projects.js';
 
 /** @typedef {import('./store.js').AppState} AppState */
@@ -130,4 +131,13 @@ export function newSessionCwd(state) {
       known: knownDirectories(state),
     })
   );
+}
+
+/**
+ * @param {AppState} state
+ * @param {import('../../../protocol.js').SessionSummary} session
+ * @returns {string|null} the name the model selector of the session shows
+ */
+export function modelName(state, session) {
+  return session.model === null ? null : modelLabel(state.models[session.id] ?? [], session.model);
 }

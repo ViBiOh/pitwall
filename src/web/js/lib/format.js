@@ -2,6 +2,8 @@ import {
   BYTES_PER_KIB,
   BYTES_PER_MIB,
   CODE_POINT_DIGITS,
+  CONTEXT_DANGER_PERCENT,
+  CONTEXT_WARN_PERCENT,
   COST_DECIMALS,
   HEX_RADIX,
   HOURS_PER_DAY,
@@ -279,6 +281,17 @@ export function resumeCommand(cwd, sessionId) {
  */
 export function contextLabel({ percentage, totalTokens, maxTokens }) {
   return `${percentage}% of the context used (${COMPACT_COUNT.format(totalTokens)} of ${COMPACT_COUNT.format(maxTokens)} tokens)`;
+}
+
+/**
+ * @param {number} percentage
+ * @returns {'ok'|'warn'|'danger'}
+ */
+export function contextLevel(percentage) {
+  if (percentage >= CONTEXT_DANGER_PERCENT) {
+    return 'danger';
+  }
+  return percentage >= CONTEXT_WARN_PERCENT ? 'warn' : 'ok';
 }
 
 /** @type {Record<string, string>} */
