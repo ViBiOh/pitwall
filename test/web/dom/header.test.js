@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { summary, task } from '../helpers/events.js';
-import { fakeEvent, installDom, one } from './dom.js';
+import { all, fakeEvent, focused, installDom, one, pause } from './dom.js';
 import { INFO, draftState, run, sessionState } from './state.js';
 
 /** @typedef {import('../../../src/web/js/lib/store.js').AppState} AppState */
@@ -14,6 +14,10 @@ const { createHeader } = await import('../../../src/web/js/ui/header.js');
 let calls;
 /** @type {ReturnType<typeof createHeader>} */
 let header;
+/** @type {import('../../../src/protocol.js').Skill[]|string} */
+let skillsAnswer;
+/** @type {string|null} */
+let renameAnswer;
 
 const select = () => one(header.el, 'select[aria-label="Permission mode"]');
 const modelSelect = () => one(header.el, '.model-select');
@@ -33,6 +37,8 @@ beforeEach(() => {
   installDom();
   mock.timers.enable({ apis: ['setInterval'] });
   calls = [];
+  skillsAnswer = [];
+  renameAnswer = null;
   header = createHeader({
     onMenu: () => {},
     onMode: async (sessionId, mode) => {
@@ -49,6 +55,17 @@ beforeEach(() => {
     onBell: () => {},
     onTasks: (open) => calls.push(`tasks ${open}`),
     onMcp: (open) => calls.push(`mcp ${open}`),
+    onSkills: (open) => calls.push(`skills ${open}`),
+    loadSkills: async (sessionId) => {
+      calls.push(`load skills ${sessionId}`);
+      return skillsAnswer;
+    },
+    onRenameStart: (sessionId) => calls.push(`rename start ${sessionId}`),
+    onRename: async (sessionId, title) => {
+      calls.push(`rename ${sessionId} ${title}`);
+      return renameAnswer;
+    },
+    onRenameEnd: () => calls.push('rename end'),
     onActivity: () => {},
     onTerminal: (open) => calls.push(`terminal ${open}`),
     onCompactOpen: (open) => calls.push(`compact open ${open}`),
@@ -359,6 +376,150 @@ describe('queued pill', () => {
       assert.equal(queuedPill().textContent, `${queued} queued`);
     });
   }
+});
+
+describe('rename', () => {
+  const pencil = () => one(header.el, '.rename-button');
+  const input = () => one(header.el, '.title-input');
+  const form = () => one(header.el, '.title-form');
+  const error = () => one(header.el, '.title-error');
+  /** @param {string|null} renameId */
+  const editing = (renameId = 's1') =>
+    run([{ type: 'ui/rename', sessionId: renameId }], sessionState());
+
+  it('offers a rename for a session it knows the title of, and nowhere else', () => {
+    header.update(sessionState());
+    assert.equal(pencil().hidden, false);
+    header.update(run([{ type: 'route/changed', route: { view: 'home' } }], sessionState()));
+    assert.equal(pencil().hidden, true);
+    header.update(run([{ type: 'route/changed', route: { view: 'session', id: 'gone' } }]));
+    assert.equal(pencil().hidden, true);
+    header.update(sessionState());
+    pencil().click();
+    assert.deepEqual(calls, ['rename start s1']);
+  });
+
+  it('edits the raw title in place, focused and bounded by the server limit', () => {
+    header.update(editing());
+    assert.equal(form().hidden, false);
+    assert.equal(one(header.el, '.topbar-title').hidden, true);
+    assert.equal(pencil().hidden, true);
+    assert.equal(input().value, 'Fix the bug');
+    assert.equal(input().maxLength, 80);
+    assert.equal(focused(), input());
+  });
+
+  it('saves the trimmed title on Enter, and leaves the editor once the store says so', async () => {
+    header.update(editing());
+    input().value = '  Better name  ';
+    form().dispatchEvent(fakeEvent('submit'));
+    await pause();
+    assert.deepEqual(calls, ['rename s1 Better name']);
+    header.update(editing(null));
+    assert.equal(form().hidden, true);
+    assert.equal(one(header.el, '.topbar-title').hidden, false);
+    assert.equal(focused(), pencil());
+  });
+
+  it('shows the complaint of the server and keeps editing', async () => {
+    renameAnswer = 'Title too long';
+    header.update(editing());
+    input().value = 'Other';
+    form().dispatchEvent(fakeEvent('submit'));
+    await pause();
+    assert.equal(error().hidden, false);
+    assert.equal(error().textContent, 'Title too long');
+    assert.equal(form().hidden, false);
+  });
+
+  it('saves nothing for a blank or an unchanged title', async () => {
+    header.update(editing());
+    input().value = '   ';
+    form().dispatchEvent(fakeEvent('submit'));
+    await pause();
+    assert.equal(error().textContent, 'The title cannot be blank.');
+    input().value = 'Fix the bug';
+    form().dispatchEvent(fakeEvent('submit'));
+    await pause();
+    assert.deepEqual(calls, ['rename end']);
+  });
+
+  it('cancels on Escape without letting the key reach the page, and on blur', () => {
+    header.update(editing());
+    let stopped = false;
+    input().dispatchEvent(
+      fakeEvent('keydown', {
+        key: 'Escape',
+        stopPropagation: () => {
+          stopped = true;
+        },
+      }),
+    );
+    assert.equal(stopped, true);
+    input().dispatchEvent(fakeEvent('blur'));
+    assert.deepEqual(calls, ['rename end', 'rename end']);
+  });
+});
+
+describe('skills', () => {
+  const chip = () => one(header.el, '.pill-skills');
+  const popover = () => one(header.el, '.skills-popover');
+  const opened = () => run([{ type: 'ui/skills', open: true }], sessionState());
+
+  it('shows the chip only for a live session that did not fail', () => {
+    header.update(sessionState());
+    assert.equal(chip().hidden, false);
+    chip().click();
+    assert.deepEqual(calls, ['skills true']);
+    header.update(
+      run([{ type: 'stream/sessions', sessions: [summary({ status: 'failed' })] }], sessionState()),
+    );
+    assert.equal(chip().hidden, true);
+    header.update(run([{ type: 'route/changed', route: { view: 'home' } }], sessionState()));
+    assert.equal(chip().hidden, true);
+  });
+
+  it('loads the skills each time it opens and lists them', async () => {
+    skillsAnswer = [
+      { name: 'review', description: 'Review the diff', argumentHint: '[target]' },
+      { name: 'deploy', description: '', argumentHint: '' },
+    ];
+    header.update(opened());
+    assert.equal(popover().hidden, false);
+    assert.equal(chip().getAttribute('aria-expanded'), 'true');
+    await pause();
+    assert.deepEqual(
+      all(popover(), '.skill').map((row) => row.textContent),
+      ['/review [target]Review the diff', '/deploy'],
+    );
+    header.update(sessionState());
+    header.update(opened());
+    await pause();
+    assert.deepEqual(calls, ['load skills s1', 'load skills s1']);
+  });
+
+  /** @type {Record<string, {answer: import('../../../src/protocol.js').Skill[]|string, note: string}>} */
+  const notes = {
+    'no skills': { answer: [], note: 'No skills in this session.' },
+    'a failure': { answer: 'Session has failed; resume it', note: 'Session has failed; resume it' },
+  };
+  for (const [name, { answer, note }] of Object.entries(notes)) {
+    it(`says so for ${name}`, async () => {
+      skillsAnswer = answer;
+      header.update(opened());
+      await pause();
+      assert.equal(one(popover(), '.popover-note').textContent, note);
+      assert.equal(all(popover(), '.skill').length, 0);
+    });
+  }
+
+  it('closes on a press outside', () => {
+    header.update(opened());
+    globalThis.document.dispatchEvent(
+      fakeEvent('pointerdown', { target: globalThis.document.body }),
+    );
+    assert.deepEqual(calls, ['load skills s1', 'skills false']);
+  });
 });
 
 describe('branch', () => {

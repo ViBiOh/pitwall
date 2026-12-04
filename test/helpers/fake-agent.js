@@ -13,10 +13,11 @@ import { randomUUID } from 'node:crypto';
  * @property {() => void} abortAsk
  * @property {(request: object) => Promise<any>} elicit
  * @property {(event: string, input: object, toolUseId?: string) => Promise<any[]>} runHook
- * @property {{interrupt: number, setPermissionMode: string[], setModel: string[], supportedModels: number, contextUsage: number, close: number}} calls
+ * @property {{interrupt: number, setPermissionMode: string[], setModel: string[], supportedModels: number, supportedCommands: number, rename: {title: string, sessionId: string | undefined}[], contextUsage: number, close: number}} calls
  * @property {string | Error | undefined} modeResult
  * @property {any[] | Error} models what supportedModels answers
  * @property {Error | undefined} modelError
+ * @property {any[] | Error} commands what supportedCommands answers
  * @property {Record<string, any> | Error} contextUsage what getContextUsage answers
  * @property {Error | undefined} interruptError
  */
@@ -99,6 +100,8 @@ function createFakeQuery({ prompt, options }, mcp) {
       setPermissionMode: /** @type {string[]} */ ([]),
       setModel: /** @type {string[]} */ ([]),
       supportedModels: 0,
+      supportedCommands: 0,
+      rename: /** @type {{title: string, sessionId: string | undefined}[]} */ ([]),
       contextUsage: 0,
       close: 0,
     },
@@ -118,6 +121,10 @@ function createFakeQuery({ prompt, options }, mcp) {
       },
     ]),
     modelError: /** @type {Error | undefined} */ (undefined),
+    commands: /** @type {any[] | Error} */ ([
+      { name: 'review', description: 'Review the diff', argumentHint: '[target]' },
+      { name: 'compact', description: 'Compact the conversation', argumentHint: '', builtin: true },
+    ]),
     contextUsage: /** @type {Record<string, any> | Error} */ ({
       percentage: 12.4,
       totalTokens: 24_800,
@@ -190,6 +197,16 @@ function createFakeQuery({ prompt, options }, mcp) {
         throw fake.models;
       }
       return structuredClone(fake.models);
+    },
+    async supportedCommands() {
+      fake.calls.supportedCommands += 1;
+      if (fake.commands instanceof Error) {
+        throw fake.commands;
+      }
+      return structuredClone(fake.commands);
+    },
+    async renameSession(/** @type {string} */ title, /** @type {string | undefined} */ sessionId) {
+      fake.calls.rename.push({ title, sessionId });
     },
     async getContextUsage() {
       fake.calls.contextUsage += 1;
@@ -327,6 +344,13 @@ export function createFakeAgent({
         /** @type {{dir?: string}} */ options = {},
       ) {
         findForMutation('unarchive', sessionId, options).archived = false;
+      },
+      async renameSession(
+        /** @type {string} */ sessionId,
+        /** @type {string} */ title,
+        /** @type {{dir?: string}} */ options = {},
+      ) {
+        findForMutation('rename', sessionId, options).customTitle = title;
       },
       async deleteSession(
         /** @type {string} */ sessionId,

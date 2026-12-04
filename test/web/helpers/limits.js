@@ -9,4 +9,5 @@ export const LIMITS = {
   imageMediaTypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
   traceMaxEntries: 500,
   cleanupMaxSessions: 1000,
+  maxTitleChars: 80,
 };

@@ -10,6 +10,7 @@ import {
   parseEnabled,
   parseForceQuery,
   parseHistoryQuery,
+  parseRename,
   parseSendMessage,
   parseSetMode,
   parseSetModel,
@@ -24,6 +25,7 @@ import {
   MAX_IMAGES,
   MAX_PROMPT_CHARS,
   MAX_SESSIONS,
+  TITLE_MAX_CHARS,
   TRACE_MAX_ENTRIES,
 } from './constants.js';
 import { IMAGE_MEDIA_TYPES } from './images.js';
@@ -68,6 +70,7 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
       imageMediaTypes: IMAGE_MEDIA_TYPES,
       traceMaxEntries: TRACE_MAX_ENTRIES,
       cleanupMaxSessions: CLEANUP_MAX_SESSIONS,
+      maxTitleChars: TITLE_MAX_CHARS,
     },
   };
 
@@ -175,6 +178,15 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
       async ({ params }) => ({
         status: HTTP_STATUS.OK,
         body: { servers: await requireRunning(params.id).mcp.refresh() },
+      }),
+      MAX_BODY_BYTES,
+    ],
+    [
+      'GET',
+      '/api/sessions/:id/skills',
+      async ({ params }) => ({
+        status: HTTP_STATUS.OK,
+        body: { skills: await requireRunning(params.id).skills() },
       }),
       MAX_BODY_BYTES,
     ],
@@ -296,6 +308,21 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
         const { archived, force } = parseArchive(body);
         await cleanup.archive(params.id, archived, { force });
         return { status: HTTP_STATUS.OK, body: {} };
+      },
+      MAX_BODY_BYTES,
+    ],
+    [
+      'POST',
+      '/api/history/:id/title',
+      async ({ params, body }) => {
+        const { title } = parseRename(body);
+        const live = manager.get(params.id);
+        if (live) {
+          await live.rename(title);
+        } else {
+          await cleanup.rename(params.id, title);
+        }
+        return { status: HTTP_STATUS.OK, body: { title } };
       },
       MAX_BODY_BYTES,
     ],

@@ -6,6 +6,7 @@ import {
   getSessionMessages,
   listSessions,
   query,
+  renameSession,
   resolveSettings,
   unarchiveSession,
 } from '@anthropic-ai/claude-agent-sdk';
@@ -19,7 +20,13 @@ import {
 /** @typedef {import('@anthropic-ai/claude-agent-sdk').PermissionResult} PermissionResult */
 /** @typedef {import('@anthropic-ai/claude-agent-sdk').HookCallback} HookCallback */
 /** @typedef {import('@anthropic-ai/claude-agent-sdk').HookJSONOutput} HookJSONOutput */
-/** @typedef {AsyncIterable<SDKMessage> & Pick<Query, 'interrupt' | 'setPermissionMode' | 'setModel' | 'supportedModels' | 'getContextUsage' | 'close' | 'mcpServerStatus' | 'reconnectMcpServer' | 'toggleMcpServer'> & import('./mcp-auth.js').McpAuthControls} AgentQuery */
+/**
+ * Claude Code serves this control request and the SDK wrapper exposes it, but sdk.d.ts does not
+ * declare it, so every use checks that it exists.
+ * @typedef {object} RenameControl
+ * @property {(title: string, sessionId?: string) => Promise<void>} [renameSession]
+ */
+/** @typedef {AsyncIterable<SDKMessage> & Pick<Query, 'interrupt' | 'setPermissionMode' | 'setModel' | 'supportedModels' | 'supportedCommands' | 'getContextUsage' | 'close' | 'mcpServerStatus' | 'reconnectMcpServer' | 'toggleMcpServer'> & import('./mcp-auth.js').McpAuthControls & RenameControl} AgentQuery */
 /**
  * @typedef {object} Agent
  * @property {(params: {prompt: AsyncIterable<SDKUserMessage>, options: Options}) => AgentQuery} query
@@ -28,6 +35,7 @@ import {
  * @property {typeof getSessionMessages} getSessionMessages
  * @property {typeof archiveSession} archiveSession
  * @property {typeof unarchiveSession} unarchiveSession
+ * @property {typeof renameSession} renameSession
  * @property {typeof deleteSession} deleteSession
  * @property {typeof resolveSettings} resolveSettings
  * @property {typeof filterEscalatingDefaultMode} filterEscalatingDefaultMode
@@ -42,6 +50,7 @@ export function createSdkAgent() {
     getSessionMessages,
     archiveSession,
     unarchiveSession,
+    renameSession,
     deleteSession,
     resolveSettings,
     filterEscalatingDefaultMode,

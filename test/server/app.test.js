@@ -453,6 +453,7 @@ test('routes: info and session lifecycle', async (t) => {
       imageMediaTypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
       traceMaxEntries: 500,
       cleanupMaxSessions: 1000,
+      maxTitleChars: 80,
     },
   });
 
@@ -767,6 +768,77 @@ test('routes: an image of a transcript message, for a past or a live session', a
   const fromLive = await call({ path: path(`${message}/0`) });
   assert.equal(fromLive.status, 200);
   assert.deepEqual(fromLive.body, png);
+});
+
+test('routes: rename a past or a live session, with the title checked', async (t) => {
+  const sessionId = '00000000-0000-4000-8000-000000000000';
+  const { call, mutations, queries } = await start(t, {
+    agentOptions: (root) => ({
+      past: [{ sessionId, summary: 'old name', lastModified: 1, cwd: root }],
+    }),
+  });
+  /** @param {unknown} json @param {string} [target] */
+  const rename = (json, target = sessionId) =>
+    call({ method: 'POST', path: `/api/history/${target}/title`, json });
+  const titleOf = async () =>
+    (await call({ path: `/api/history/${sessionId}` })).json.session.title;
+
+  /** @type {Record<string, {json: unknown, status: number, target?: string}>} */
+  const refused = {
+    'a blank title': { json: { title: '   ' }, status: 400 },
+    'a title too long': { json: { title: 'x'.repeat(81) }, status: 400 },
+    'a control character': { json: { title: 'one\ntwo' }, status: 400 },
+    'a format character': { json: { title: 'one\u202etwo' }, status: 400 },
+    'a title that is not text': { json: { title: 3 }, status: 400 },
+    'an unknown key': { json: { title: 'x', force: true }, status: 400 },
+    'an unknown session': { json: { title: 'x' }, status: 404, target: UUID },
+  };
+  for (const [name, { json, status, target }] of Object.entries(refused)) {
+    assert.equal((await rename(json, target)).status, status, name);
+  }
+  assert.equal(await titleOf(), 'old name');
+
+  const before = (await call({ path: '/api/sessions' })).json.historyRevision;
+  const past = await rename({ title: `  ${'y'.repeat(78)}  ` });
+  assert.equal(past.status, 200);
+  assert.deepEqual(past.json, { title: 'y'.repeat(78) });
+  assert.equal(await titleOf(), 'y'.repeat(78));
+  assert.equal((await call({ path: '/api/sessions' })).json.historyRevision, before + 1);
+  assert.deepEqual(
+    mutations.map((entry) => entry.action),
+    ['rename'],
+  );
+
+  const live = await call({ method: 'POST', path: '/api/sessions', json: { resume: sessionId } });
+  assert.equal(live.status, 201);
+  const renamed = await rename({ title: 'live name' });
+  assert.equal(renamed.status, 200);
+  assert.deepEqual(queries[0].calls.rename, [{ title: 'live name', sessionId }]);
+  assert.equal(mutations.length, 1);
+  const summary = (await call({ path: '/api/sessions' })).json.sessions[0];
+  assert.equal(summary.title, 'live name');
+});
+
+test('routes: the skills of a live session', async (t) => {
+  const { call, queries } = await start(t);
+  const created = await call({ method: 'POST', path: '/api/sessions', json: {} });
+  const sessionId = created.json.session.id;
+  queries[0].commands = [
+    { name: 'review', description: 'Review the diff', argumentHint: '[target]' },
+    { name: 'compact', description: 'Compact', argumentHint: '', builtin: true },
+    { name: 'docs:fetch (MCP)', description: 'An MCP prompt', argumentHint: '' },
+    { name: 'deploy', description: 'Ship\u0007 it', argumentHint: '' },
+    { name: 'review', description: 'A second review', argumentHint: '' },
+  ];
+  const listed = await call({ path: `/api/sessions/${sessionId}/skills` });
+  assert.equal(listed.status, 200);
+  assert.deepEqual(listed.json, {
+    skills: [
+      { name: 'deploy', description: 'Ship it', argumentHint: '' },
+      { name: 'review', description: 'Review the diff', argumentHint: '[target]' },
+    ],
+  });
+  assert.equal((await call({ path: `/api/sessions/${UUID}/skills` })).status, 404);
 });
 
 test('routes: archive, delete and the archived filter', async (t) => {

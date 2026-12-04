@@ -708,6 +708,27 @@ describe('store reducer', () => {
       assert.equal(moved.ui.terminalOpen, false);
     });
 
+    it('opens the skills popover and closes it when the route changes', () => {
+      const opened = run([{ type: 'ui/skills', open: true }]);
+      assert.equal(opened.ui.skillsOpen, true);
+      const moved = run([{ type: 'route/changed', route: { view: 'home' } }], opened);
+      assert.equal(moved.ui.skillsOpen, false);
+    });
+
+    it('keeps a rename across the route to its own session only', () => {
+      const asked = run([{ type: 'ui/rename', sessionId: 's1' }]);
+      const cases = {
+        'its session': { route: { view: 'session', id: 's1' }, renameId: 's1' },
+        'another session': { route: { view: 'session', id: 's2' }, renameId: null },
+        'the home view': { route: { view: 'home' }, renameId: null },
+      };
+      for (const [name, { route, renameId }] of Object.entries(cases)) {
+        const moved = run([{ type: 'route/changed', route: /** @type {any} */ (route) }], asked);
+        assert.equal(moved.ui.renameId, renameId, name);
+      }
+      assert.equal(run([{ type: 'ui/rename', sessionId: null }], asked).ui.renameId, null);
+    });
+
     it('opens the compact popover and closes it when the route changes', () => {
       const opened = run([{ type: 'ui/compact', open: true }]);
       assert.equal(opened.ui.compactOpen, true);

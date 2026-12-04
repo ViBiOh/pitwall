@@ -686,6 +686,50 @@ test('background tasks keep an idle session in the background state', async () =
   );
 });
 
+test('a rename goes to the running Claude Code, or to the transcript when none can take it', async () => {
+  const pastId = '11111111-1111-4111-8111-111111111111';
+  /** @type {Record<string, {arrange: (query: any) => void, control: number, file: number}>} */
+  const cases = {
+    'a running session': { arrange: () => {}, control: 1, file: 0 },
+    'a Claude Code without the control request': {
+      arrange: (query) => delete query.renameSession,
+      control: 0,
+      file: 1,
+    },
+    'a failed session': {
+      arrange: (query) => query.fail(new Error('process died')),
+      control: 0,
+      file: 1,
+    },
+  };
+  for (const [name, { arrange, control, file }] of Object.entries(cases)) {
+    const { manager, queries, mutations } = setup({
+      agentOptions: {
+        past: [{ sessionId: pastId, summary: 'old', lastModified: 1, cwd: WORK_DIR }],
+      },
+    });
+    const session = await manager.create({ resume: pastId });
+    arrange(queries[0]);
+    await settle();
+    await session.rename('new name');
+    assert.equal(queries[0].calls.rename.length, control, name);
+    assert.deepEqual(
+      mutations.map((entry) => [entry.action, entry.sessionId, entry.options.dir]),
+      file === 0 ? [] : [['rename', pastId, WORK_DIR]],
+      name,
+    );
+    assert.equal(summaryOf(session).title, 'new name', name);
+  }
+});
+
+test('a rename keeps the first message from naming the session', async () => {
+  const { manager } = setup();
+  const session = await manager.create({});
+  await session.rename('picked');
+  session.send('a message that would make a title');
+  assert.equal(summaryOf(session).title, 'picked');
+});
+
 test('a failed session has no background tasks left', async () => {
   const { manager, queries } = setup();
   const session = await manager.create({});

@@ -36,6 +36,7 @@ const CONNECTION_LABELS = {
  * @param {(show: boolean) => void} deps.onShowArchived
  * @param {(item: PastSession, archived: boolean) => void} deps.onArchive
  * @param {(item: PastSession) => void} deps.onDelete
+ * @param {(sessionId: string) => void} deps.onRename
  * @param {(cwd: string|null) => void} deps.onCleanup the project to clean up, null for every project
  * @param {() => void} deps.onSignOut
  */
@@ -47,6 +48,7 @@ export function createSidebar({
   onShowArchived,
   onArchive,
   onDelete,
+  onRename,
   onCleanup,
   onSignOut,
 }) {
@@ -112,7 +114,7 @@ export function createSidebar({
   const lists = new Map();
   /** @type {string|null} */
   let filterCwd = null;
-  /** @type {{id: string, archived: boolean}|null} */
+  /** @type {{id: string, archived: boolean|null}|null} archived is null for a live session */
   let menuFor = null;
   more.addEventListener('click', () => onMore());
   archivedToggle.addEventListener('change', () => onShowArchived(archivedToggle.checked));
@@ -203,20 +205,27 @@ export function createSidebar({
   }
 
   /**
+   * A live session can only be renamed: archiving or deleting it would pull it from under Claude Code.
    * @param {HTMLElement} trigger
-   * @param {PastSession} item
+   * @param {string} sessionId
+   * @param {PastSession|null} item null for a live session
    */
-  function openMenu(trigger, item) {
+  function openMenu(trigger, sessionId, item) {
     closeMenu(false);
-    menuFor = { id: item.id, archived: item.archived };
+    menuFor = { id: sessionId, archived: item?.archived ?? null };
     setChildren(
       menu,
-      menuItem(
-        item.archived ? 'unarchive' : 'archive',
-        item.archived ? 'Unarchive' : 'Archive',
-        () => onArchive(item, !item.archived),
-      ),
-      menuItem('trash', 'Delete…', () => onDelete(item), true),
+      menuItem('edit', 'Rename', () => onRename(sessionId)),
+      item === null
+        ? null
+        : [
+            menuItem(
+              item.archived ? 'unarchive' : 'archive',
+              item.archived ? 'Unarchive' : 'Archive',
+              () => onArchive(item, !item.archived),
+            ),
+            menuItem('trash', 'Delete…', () => onDelete(item), true),
+          ],
     );
     const offset = trigger.getBoundingClientRect().bottom - root.getBoundingClientRect().top;
     setCss(menu, '--menu-top', `${offset}px`);
@@ -258,9 +267,14 @@ export function createSidebar({
       return;
     }
     const open = menuFor;
-    const item = state.past.items.find((candidate) => candidate.id === open.id);
+    const stillThere =
+      open.archived === null
+        ? state.sessions.some((session) => session.id === open.id)
+        : state.past.items.some(
+            (candidate) => candidate.id === open.id && candidate.archived === open.archived,
+          );
     const trigger = triggerOf(open.id);
-    if (!item || item.archived !== open.archived || trigger === null) {
+    if (!stillThere || trigger === null) {
       closeMenu(false);
       return;
     }
@@ -276,7 +290,7 @@ export function createSidebar({
   function liveRow(session, state, selected, now) {
     return make(
       'li',
-      null,
+      { class: 'session-row' },
       make(
         'button',
         {
@@ -323,6 +337,7 @@ export function createSidebar({
         ),
         ...liveDetails(session, state),
       ),
+      menuTrigger(session.id, session.title, null),
     );
   }
 
@@ -366,7 +381,6 @@ export function createSidebar({
         'data-level': contextLevel(usage.percentage),
         'aria-label': label,
       }),
-      `${usage.percentage}%`,
     );
   }
 
@@ -406,26 +420,6 @@ export function createSidebar({
    * @param {number} now
    */
   function pastRow(item, selected, now) {
-    const trigger = make(
-      'button',
-      {
-        type: 'button',
-        class: 'icon-button small row-menu-button',
-        'aria-label': `Actions for ${revealInvisible(item.title)}`,
-        'aria-haspopup': 'menu',
-        'aria-expanded': 'false',
-        'data-session': item.id,
-        'data-menu': 'true',
-      },
-      icon('more', ICON_MEDIUM),
-    );
-    trigger.addEventListener('click', () => {
-      if (menuFor?.id === item.id) {
-        closeMenu(true);
-      } else {
-        openMenu(trigger, item);
-      }
-    });
     return make(
       'li',
       { class: item.archived ? 'session-row is-archived' : 'session-row' },
@@ -446,8 +440,37 @@ export function createSidebar({
         ),
         ...pastDetails(item),
       ),
-      trigger,
+      menuTrigger(item.id, item.title, item),
     );
+  }
+
+  /**
+   * @param {string} sessionId
+   * @param {string} title
+   * @param {PastSession|null} item null for a live session
+   */
+  function menuTrigger(sessionId, title, item) {
+    const trigger = make(
+      'button',
+      {
+        type: 'button',
+        class: 'icon-button small row-menu-button',
+        'aria-label': `Actions for ${revealInvisible(title)}`,
+        'aria-haspopup': 'menu',
+        'aria-expanded': 'false',
+        'data-session': sessionId,
+        'data-menu': 'true',
+      },
+      icon('more', ICON_MEDIUM),
+    );
+    trigger.addEventListener('click', () => {
+      if (menuFor?.id === sessionId) {
+        closeMenu(true);
+      } else {
+        openMenu(trigger, sessionId, item);
+      }
+    });
+    return trigger;
   }
 
   /**

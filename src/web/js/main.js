@@ -511,6 +511,31 @@ const actions = {
   setHelp: (open) => dispatch({ type: 'ui/help', open }),
   setTasks: (open) => dispatch({ type: 'ui/tasks', open }),
   setMcp: (open) => dispatch({ type: 'ui/mcp', open }),
+  setSkills: (open) => dispatch({ type: 'ui/skills', open }),
+  async loadSkills(sessionId) {
+    try {
+      return (await api.skills(sessionId)).skills;
+    } catch (err) {
+      return explain(err);
+    }
+  },
+  startRename(sessionId) {
+    dispatch({ type: 'ui/rename', sessionId });
+    navigate(`#/s/${sessionId}`);
+  },
+  endRename: () => dispatch({ type: 'ui/rename', sessionId: null }),
+  async renameSession(sessionId, title) {
+    try {
+      await api.renameSession(sessionId, title);
+    } catch (err) {
+      return explain(err);
+    }
+    dispatch({ type: 'ui/rename', sessionId: null });
+    if (!store.getState().sessions.some((session) => session.id === sessionId)) {
+      pastLoader.load(false);
+    }
+    return null;
+  },
   setTerminal: (open) => dispatch({ type: 'ui/terminal', open }),
   setCompact: (open) => dispatch({ type: 'ui/compact', open }),
   async compact(sessionId) {

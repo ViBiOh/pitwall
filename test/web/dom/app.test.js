@@ -175,15 +175,18 @@ describe('dialogs in the app', () => {
     assert.equal(one(root, '.cleanup-count').textContent, '1000+ sessions will be archived');
   });
 
-  it('wires the row menu to the archive and delete actions', async () => {
+  it('wires the row menu to the rename, archive and delete actions', async () => {
     await send();
     const trigger = one(root, '.row-menu-button');
-    trigger.click();
-    const items = all(one(root, '.row-menu'), 'button');
-    items[0].click();
-    trigger.click();
-    all(one(root, '.row-menu'), 'button')[1].click();
+    const pick = (/** @type {number} */ index) => {
+      trigger.click();
+      all(one(root, '.row-menu'), 'button')[index].click();
+    };
+    pick(0);
+    pick(1);
+    pick(2);
     assert.deepEqual(calls, [
+      `startRename ["${PAST.id}"]`,
       `archiveSession [${JSON.stringify(PAST)},true]`,
       `askDelete [${JSON.stringify(PAST)}]`,
     ]);

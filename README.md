@@ -6,7 +6,7 @@ pitwall runs on a remote host (a dev box, a VM, a server) next to your code, and
 
 - Several sessions at once, across the projects under one root, with resume, archive and cleanup of past sessions.
 - Approvals in the page: allow once, deny with feedback, or allow for the session. Questions and plans have their own cards.
-- A panel for each session's MCP servers (status, reconnect, enable, sign in), background tasks and images in messages.
+- A panel for each session's MCP servers (status, reconnect, enable, sign in) and skills, background tasks and images in messages.
 - No build step, no database, no account: one Node process and files in your state directory.
 
 <p align="center"><img src="docs/assets/screenshot.svg" alt="The pitwall page with made up data. The sidebar lists sessions as cards grouped by project, each with its status, model, mode, branch, context use, cost and turns: one session needs an answer, one is running, one is idle with two background tasks. The open session shows its file reads, an edit, a review subagent and a test run that finished in the background, and a question from Claude with three options above the composer." width="100%"></p>
@@ -125,6 +125,7 @@ The server lives in a tmux server of its own, named `pw-<SESSION>`, so a plain `
 Using the page:
 
 - **Sessions:** start one with New session, or resume a past session of a project from the sidebar. Sessions keep running when the tab is closed, until the server stops. In the sidebar, a live session's card shows its model, mode, branch, context, cost and turns, and a past session's card its branch.
+- **Rename:** the pencil next to a session's title, or Rename in the menu of its card, renames it here and in `claude --resume`. Enter saves, Escape cancels.
 - **Cleanup:** a past session can be archived (hidden, kept on disk) or deleted for good, one by one or in bulk by age and project. Bulk cleanup shows a count first and skips sessions that are open here or modified in the last 2 minutes, since they may be open in a terminal. Deleting one of those asks you to confirm. A delete removes the transcript from the Claude Code projects directory.
 - **Modes:** the mode selector shows the mode in effect, as reported by Claude Code.
 - **Model and context:** the model selector shows the model of the session and switches it among those Claude Code offers. The bar next to the cost fills with the context in use; hover it for the percentage and token counts. When autocompact is off in Claude Code, a Compact button appears next to it once the bar turns yellow (70%), and asks before it compacts.
@@ -233,7 +234,7 @@ Report a vulnerability as described in [SECURITY.md](SECURITY.md).
 
 ## MCP servers and sign in
 
-The MCP button in a session's header opens the panel for that session's MCP servers, from every settings source Claude Code reads (user, project, plugin). It shows each server's status (connected, failed, needs sign in, pending, disabled), where it comes from, its tool count and the error of a failed one, and updates while you watch. Reconnect and Enable or Disable act on the live session. The page never receives a server's command, URL, headers or environment.
+The MCP button in a session's header opens the panel for that session's MCP servers, from every settings source Claude Code reads (user, project, plugin). It shows each server's status (connected, failed, needs sign in, pending, disabled), where it comes from, its tool count and the error of a failed one, and updates while you watch. Reconnect and Enable or Disable act on the live session. The page never receives a server's command, URL, headers or environment. The Skills chip next to it lists the skills and custom commands the session offers after `/`, with their arguments and descriptions, read from Claude Code each time it opens.
 
 For a server that needs sign in, the panel offers Sign in:
 

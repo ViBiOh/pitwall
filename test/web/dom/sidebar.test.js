@@ -75,17 +75,18 @@ beforeEach(() => {
     onShowArchived: (show) => calls.push(`archived ${show}`),
     onArchive: (item, archived) => calls.push(`${archived ? 'archive' : 'unarchive'} ${item.id}`),
     onDelete: (item) => calls.push(`delete ${item.id}`),
+    onRename: (sessionId) => calls.push(`rename ${sessionId}`),
     onCleanup: (cwd) => calls.push(`cleanup ${cwd}`),
     onSignOut: () => calls.push('sign out'),
   });
   show([PAST, ARCHIVED, OTHER]);
 });
 
-describe('past row menu', () => {
-  it('gives every past row a menu button a keyboard can reach', () => {
+describe('row menu', () => {
+  it('gives every row a menu button a keyboard can reach', () => {
     assert.deepEqual(
       triggers().map((button) => button.dataset.session),
-      ['p1', 'p2', 'p3'],
+      ['s1', 'p1', 'p2', 'p3'],
     );
     for (const button of triggers()) {
       assert.equal(button.tagName, 'BUTTON');
@@ -97,12 +98,35 @@ describe('past row menu', () => {
     assert.equal(trigger('p1').getAttribute('aria-label'), 'Actions for Fix the flaky test');
   });
 
-  it('gives a live session no menu, so it cannot be archived or deleted from the list', () => {
-    const live = all(sidebar.el, 'li').find((row) => row.textContent.includes('Live one'));
-    assert.ok(live);
-    assert.equal(all(live, 'button').length, 1);
-    assert.equal(all(live, '.row-menu-button').length, 0);
-    assert.equal(triggers().length, 3);
+  it('only offers Rename for a live session, so it cannot be archived or deleted from the list', () => {
+    openMenu('s1');
+    assert.deepEqual(
+      items().map((item) => item.textContent),
+      ['Rename'],
+    );
+    items()[0].click();
+    assert.deepEqual(calls, ['rename s1']);
+    assert.equal(menu().hidden, true);
+  });
+
+  it('closes the menu of a live session when it leaves the list', () => {
+    openMenu('s1');
+    sidebar.update(
+      run([
+        { type: 'info/loaded', info: INFO, preferredMode: null },
+        {
+          type: 'past/loaded',
+          cwd: null,
+          archived: false,
+          items: [PAST],
+          hasMore: false,
+          nextOffset: 1,
+          append: false,
+        },
+      ]),
+      0,
+    );
+    assert.equal(menu().hidden, true);
   });
 
   it('stays closed until asked and does not open the session', () => {
@@ -113,18 +137,18 @@ describe('past row menu', () => {
     assert.equal(trigger('p1').getAttribute('aria-expanded'), 'true');
   });
 
-  it('offers Archive and Delete for a session, with focus on the first', () => {
+  it('offers Rename, Archive and Delete for a session, with focus on the first', () => {
     openMenu('p1');
     assert.deepEqual(
       items().map((item) => item.textContent),
-      ['Archive', 'Delete…'],
+      ['Rename', 'Archive', 'Delete…'],
     );
     assert.equal(focused(), items()[0]);
-    assert.equal(items()[1].className, 'menu-item menu-danger');
+    assert.equal(items()[2].className, 'menu-item menu-danger');
     assert.equal(menu().getAttribute('role'), 'menu');
     assert.deepEqual(
       items().map((item) => item.getAttribute('role')),
-      ['menuitem', 'menuitem'],
+      ['menuitem', 'menuitem', 'menuitem'],
     );
   });
 
@@ -132,16 +156,17 @@ describe('past row menu', () => {
     openMenu('p2');
     assert.deepEqual(
       items().map((item) => item.textContent),
-      ['Unarchive', 'Delete…'],
+      ['Rename', 'Unarchive', 'Delete…'],
     );
   });
 
   /** @type {Record<string, [string, number, string]>} */
   const choices = {
-    archives: ['p1', 0, 'archive p1'],
-    unarchives: ['p2', 0, 'unarchive p2'],
-    'asks to delete': ['p1', 1, 'delete p1'],
-    'asks to delete an archived session': ['p2', 1, 'delete p2'],
+    renames: ['p1', 0, 'rename p1'],
+    archives: ['p1', 1, 'archive p1'],
+    unarchives: ['p2', 1, 'unarchive p2'],
+    'asks to delete': ['p1', 2, 'delete p1'],
+    'asks to delete an archived session': ['p2', 2, 'delete p2'],
   };
   for (const [name, [sessionId, index, want]] of Object.entries(choices)) {
     it(`${name}, closes the menu and returns focus to its button`, () => {
@@ -172,11 +197,11 @@ describe('past row menu', () => {
   /** @type {Record<string, [number, string, number]>} */
   const moves = {
     'down moves on': [0, 'ArrowDown', 1],
-    'down wraps to the first': [1, 'ArrowDown', 0],
-    'up wraps to the last': [0, 'ArrowUp', 1],
+    'down wraps to the first': [2, 'ArrowDown', 0],
+    'up wraps to the last': [0, 'ArrowUp', 2],
     'up moves back': [1, 'ArrowUp', 0],
-    'Home jumps to the first': [1, 'Home', 0],
-    'End jumps to the last': [0, 'End', 1],
+    'Home jumps to the first': [2, 'Home', 0],
+    'End jumps to the last': [0, 'End', 2],
   };
   for (const [name, [from, key, target]] of Object.entries(moves)) {
     it(`arrow keys: ${name}`, () => {
@@ -200,7 +225,7 @@ describe('past row menu', () => {
     openMenu('p3');
     assert.equal(trigger('p1').getAttribute('aria-expanded'), 'false');
     assert.equal(trigger('p3').getAttribute('aria-expanded'), 'true');
-    items()[1].click();
+    items()[2].click();
     assert.deepEqual(calls, ['delete p3']);
   });
 
@@ -249,7 +274,7 @@ describe('archived sessions', () => {
   });
 
   it('mutes archived rows and marks them', () => {
-    const rows = all(sidebar.el, '.session-row');
+    const rows = all(sidebar.el, '.session-row').slice(1);
     assert.deepEqual(
       rows.map((row) => row.className),
       ['session-row', 'session-row is-archived', 'session-row'],
@@ -260,7 +285,7 @@ describe('archived sessions', () => {
 
   it('updates a row when its archived state changes', () => {
     show([{ ...PAST, archived: true }, ARCHIVED, OTHER]);
-    assert.equal(all(sidebar.el, '.session-row')[0].className, 'session-row is-archived');
+    assert.equal(all(sidebar.el, '.session-row')[1].className, 'session-row is-archived');
   });
 });
 
@@ -376,7 +401,7 @@ describe('session cards', () => {
     const cases = {
       'live card': {
         sessionId: 's1',
-        wanted: ['Opus 5.5Accept editsfeat/cards', '42%$1.503 turns'],
+        wanted: ['Opus 5.5Accept editsfeat/cards', '$1.503 turns'],
       },
       'past card': { sessionId: 'p1', wanted: ['main'] },
       'past card with nothing to add': { sessionId: 'p3', wanted: [] },
@@ -411,7 +436,7 @@ describe('session cards', () => {
   it('redraws a card when a detail changes', () => {
     showCards();
     showCards([], { ...LIVE, costUsd: 2.25 });
-    assert.equal(details('s1')[1], '42%$2.253 turns');
+    assert.equal(details('s1')[1], '$2.253 turns');
   });
 });
 

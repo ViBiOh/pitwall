@@ -137,6 +137,17 @@ describe('createApi', () => {
       method: 'GET',
       url: '/api/history/a%2Fb/images/u1/2',
     },
+    renameSession: {
+      call: (api) => api.renameSession('a/b', 'New name'),
+      method: 'POST',
+      url: '/api/history/a%2Fb/title',
+      body: { title: 'New name' },
+    },
+    skills: {
+      call: (api) => api.skills('a/b'),
+      method: 'GET',
+      url: '/api/sessions/a%2Fb/skills',
+    },
     archiveSession: {
       call: (api) => api.archiveSession('a/b', true),
       method: 'POST',

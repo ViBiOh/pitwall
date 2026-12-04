@@ -60,6 +60,15 @@
  * @property {string} description       clamped to MODEL_TEXT_MAX_CHARS, may be empty
  */
 
+/**
+ * A skill or custom command of the session, from supportedCommands; Claude Code's own commands and MCP prompts are left out.
+ * @typedef {object} Skill
+ * @property {string} name               what follows the slash, clamped to SKILL_TEXT_MAX_CHARS
+ * @property {string} description        clamped to SKILL_TEXT_MAX_CHARS, may be empty
+ * @property {string} argumentHint       e.g. "<file>", clamped to SKILL_TEXT_MAX_CHARS, may be empty
+ */
+/** @typedef {{skills: Skill[]}} SkillsResult  GET /api/sessions/:id/skills, sorted by name, at most MAX_SKILLS */
+
 /** @typedef {'connected'|'failed'|'needs-auth'|'pending'|'disabled'} McpStatus */
 /**
  * What the UI may know about an MCP server of a live session. Built from the SDK status; the
@@ -108,6 +117,7 @@
  * @property {ImageMediaType[]} imageMediaTypes   what the server accepts, checked against the file signature
  * @property {number} traceMaxEntries    size of the per session trace ring
  * @property {number} cleanupMaxSessions  most sessions one cleanup call acts on; a count equal to it means there may be more
+ * @property {number} maxTitleChars      longest session title, after trimming
  */
 
 /** @typedef {{oldStart: number, oldLines: number, newStart: number, newLines: number, lines: string[]}} PatchHunk */
@@ -172,6 +182,7 @@
 /** @typedef {{url: string}} McpCallbackBody  POST /api/sessions/:id/mcp/:name/auth/callback; the address the browser ended on, at most MCP_AUTH_URL_MAX_CHARS. Answers 200 McpServersResult, or 400 bad_callback or state_mismatch, 409 no_auth_flow or auth_failed */
 /** @typedef {{status: 'pending', authUrl: string, paste: boolean, openedOnHost: boolean, expiresAt: number, servers: McpServerView[]} | {status: 'authorized', servers: McpServerView[]}} McpAuthResult  POST /api/sessions/:id/mcp/:name/auth, no body; paste is false for a claude.ai connector, which finishes on claude.ai; openedOnHost is true when the host's browser opener took the sign in page; 409 auth_unavailable when the server refuses OAuth here, 429 rate_limited */
 /** @typedef {{servers: McpServerView[]}} McpServersResult  GET /api/sessions/:id/mcp and the answer of POST .../mcp/:name/reconnect and POST .../mcp/:name/enabled ({enabled: boolean}); 404 not_found for an unknown session or server, 409 not_live, 429 rate_limited for reconnects of one server */
+/** @typedef {{title: string}} RenameBody  POST /api/history/:id/title, 200 {title} with the title as saved: trimmed, 1 to maxTitleChars characters, no control or format characters; works for a live session too */
 /** @typedef {{action: 'archive'|'delete', cwd?: string, olderThanDays: number, includeArchived?: boolean, dryRun?: boolean}} CleanupBody  POST /api/history/cleanup; olderThanDays is an integer 0 to 3650 (0 is every past session); cwd limits it to one project inside the root; includeArchived only matters for delete; live sessions are skipped */
 /** @typedef {{count: number, ids: string[]}} CleanupResult  count is what was done, or with dryRun what would be, at most the per call cap; ids lists at most the first CLEANUP_MAX_IDS of them */
 export {};

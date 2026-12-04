@@ -49,7 +49,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  * @property {boolean} showArchived     list archived past sessions too
  * @property {string[]} attention
  * @property {'off'|'on'|'denied'|'unsupported'} notify
- * @property {{drawerOpen: boolean, helpOpen: boolean, pickerOpen: boolean, tasksOpen: boolean, mcpOpen: boolean, terminalOpen: boolean, compactOpen: boolean, activityOpen: boolean, dialog: Dialog|null, toast: string|null, undoId: string|null, forceId: string|null}} ui  undoId is the session the toast offers to unarchive, forceId the one it offers to archive anyway
+ * @property {{drawerOpen: boolean, helpOpen: boolean, pickerOpen: boolean, tasksOpen: boolean, mcpOpen: boolean, skillsOpen: boolean, terminalOpen: boolean, compactOpen: boolean, activityOpen: boolean, dialog: Dialog|null, toast: string|null, undoId: string|null, forceId: string|null, renameId: string|null}} ui  undoId is the session the toast offers to unarchive, forceId the one it offers to archive anyway, renameId the session whose title is being edited
  */
 /**
  * @typedef {{type: 'boot/login', error: string|null}
@@ -92,6 +92,8 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  *   | {type: 'ui/picker', open: boolean}
  *   | {type: 'ui/tasks', open: boolean}
  *   | {type: 'ui/mcp', open: boolean}
+ *   | {type: 'ui/skills', open: boolean}
+ *   | {type: 'ui/rename', sessionId: string|null}
  *   | {type: 'ui/terminal', open: boolean}
  *   | {type: 'ui/compact', open: boolean}
  *   | {type: 'ui/activity', open: boolean}
@@ -134,6 +136,7 @@ export const initialState = {
     pickerOpen: false,
     tasksOpen: false,
     mcpOpen: false,
+    skillsOpen: false,
     terminalOpen: false,
     compactOpen: false,
     activityOpen: false,
@@ -141,6 +144,7 @@ export const initialState = {
     toast: null,
     undoId: null,
     forceId: null,
+    renameId: null,
   },
 };
 
@@ -366,8 +370,14 @@ export function reducer(state, action) {
           drawerOpen: false,
           tasksOpen: false,
           mcpOpen: false,
+          skillsOpen: false,
           terminalOpen: false,
           compactOpen: false,
+          // A rename asked from the sidebar opens its session first, so it survives that route
+          renameId:
+            action.route.view === 'session' && action.route.id === state.ui.renameId
+              ? state.ui.renameId
+              : null,
         },
       };
     case 'past/loading':
@@ -455,6 +465,10 @@ export function reducer(state, action) {
       return { ...state, ui: { ...state.ui, tasksOpen: action.open } };
     case 'ui/mcp':
       return { ...state, ui: { ...state.ui, mcpOpen: action.open } };
+    case 'ui/skills':
+      return { ...state, ui: { ...state.ui, skillsOpen: action.open } };
+    case 'ui/rename':
+      return { ...state, ui: { ...state.ui, renameId: action.sessionId } };
     case 'ui/terminal':
       return { ...state, ui: { ...state.ui, terminalOpen: action.open } };
     case 'ui/compact':

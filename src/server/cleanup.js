@@ -110,6 +110,26 @@ export function createCleanup({ agent, history, liveIds, lock, onChange, log, pr
     },
 
     /**
+     * A rename never pulls a session away from a terminal, so a recent change does not block it.
+     * @param {string} sessionId
+     * @param {string} title
+     */
+    async rename(sessionId, title) {
+      const release = lock(sessionId);
+      try {
+        const session = await history.getPast(sessionId);
+        if (!session) {
+          throw new DomainError('not_found', 'No such session');
+        }
+        await agent.renameSession(sessionId, title, { dir: session.cwd });
+      } finally {
+        release();
+      }
+      log.info(`history rename: ${sessionsOf(1)}`);
+      onChange();
+    },
+
+    /**
      * @param {string} sessionId
      * @param {{force?: boolean}} [options]
      */

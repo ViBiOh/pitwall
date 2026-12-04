@@ -20,6 +20,7 @@ import { toContextUsage, toModelOptions } from './models.js';
 import { createNormalizer } from './normalize.js';
 import { createPermissionBroker } from './permission-broker.js';
 import { createScrubber } from './scrub.js';
+import { toSkills } from './skills.js';
 import { createTrace } from './trace.js';
 
 /** @typedef {import('./sdk.js').Agent} Agent */
@@ -33,6 +34,7 @@ import { createTrace } from './trace.js';
 /** @typedef {import('../protocol.js').BackgroundTask} BackgroundTask */
 /** @typedef {import('../protocol.js').ModelOption} ModelOption */
 /** @typedef {import('../protocol.js').ContextUsage} ContextUsage */
+/** @typedef {import('../protocol.js').Skill} Skill */
 
 /**
  * @param {string | undefined} value
@@ -69,6 +71,7 @@ export class LiveSession {
   #gitBranch = null;
   #resumedFromBranch;
   #scrub;
+  #agent;
   #query;
   #title;
   #titled;
@@ -140,6 +143,7 @@ export class LiveSession {
   }) {
     this.id = sessionId;
     this.cwd = cwd;
+    this.#agent = agent;
     this.trace = createTrace({ now, secrets });
     this.#scrub = createScrubber(secrets);
     this.#normalizer = createNormalizer({
@@ -352,6 +356,28 @@ export class LiveSession {
     this.broker.forgetApprovals();
     this.#onChange();
     return this.#mode;
+  }
+
+  /**
+   * A running Claude Code holds the title in memory, so it is told directly; the transcript file
+   * is renamed only when no running Claude Code can take the request.
+   * @param {string} title
+   */
+  async rename(title) {
+    const transcriptId = this.#sdkSessionId ?? this.id;
+    if (!this.#failed && typeof this.#query.renameSession === 'function') {
+      await this.#query.renameSession(title, transcriptId);
+    } else {
+      await this.#agent.renameSession(transcriptId, title, { dir: this.cwd });
+    }
+    this.#title = title;
+    this.#titled = true;
+    this.#onChange();
+  }
+
+  /** @returns {Promise<Skill[]>} */
+  async skills() {
+    return toSkills(await this.#query.supportedCommands());
   }
 
   /**

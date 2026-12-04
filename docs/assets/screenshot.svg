@@ -32,9 +32,8 @@
 <text x="166.6" y="219" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#c17b72" text-anchor="start">feat/retry</text>
 <rect x="21" y="235" width="44" height="8" rx="4" fill="#1e2024" stroke="#34373c" stroke-width="1"/>
 <rect x="21" y="235" width="16.72" height="8" rx="4" fill="#5fb98a" stroke="none" stroke-width="1"/>
-<text x="72" y="243" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">38%</text>
-<text x="106" y="243" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">$1.24</text>
-<text x="151" y="243" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">9 turns</text>
+<text x="72" y="243" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">$1.24</text>
+<text x="117" y="243" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">9 turns</text>
 <rect x="8.5" y="264.5" width="255" height="84" rx="10" fill="#17181b" stroke="#26282c" stroke-width="1"/>
 <circle cx="25" cy="282" r="4" fill="#e0825f"/>
 <text x="37" y="287" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="14" font-weight="400" fill="#e8e9eb" text-anchor="start">Migrate tests to n…</text>
@@ -45,9 +44,8 @@
 <text x="127.0" y="311" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#c17b72" text-anchor="start">main</text>
 <rect x="21" y="327" width="44" height="8" rx="4" fill="#1e2024" stroke="#34373c" stroke-width="1"/>
 <rect x="21" y="327" width="26.84" height="8" rx="4" fill="#5fb98a" stroke="none" stroke-width="1"/>
-<text x="72" y="335" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">61%</text>
-<text x="106" y="335" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">$3.02</text>
-<text x="151" y="335" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">14 turns</text>
+<text x="72" y="335" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">$3.02</text>
+<text x="117" y="335" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">14 turns</text>
 <rect x="8.5" y="356.5" width="255" height="84" rx="10" fill="#17181b" stroke="#26282c" stroke-width="1"/>
 <circle cx="25" cy="374" r="3" fill="none" stroke="#e0825f" stroke-width="2"/>
 <text x="37" y="379" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="14" font-weight="400" fill="#e8e9eb" text-anchor="start">Nightly dependen…</text>
@@ -60,9 +58,8 @@
 <text x="120.4" y="403" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#c17b72" text-anchor="start">chore/deps</text>
 <rect x="21" y="419" width="44" height="8" rx="4" fill="#1e2024" stroke="#34373c" stroke-width="1"/>
 <rect x="21" y="419" width="9.68" height="8" rx="4" fill="#5fb98a" stroke="none" stroke-width="1"/>
-<text x="72" y="427" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">22%</text>
-<text x="106" y="427" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">$0.31</text>
-<text x="151" y="427" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">3 turns</text>
+<text x="72" y="427" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">$0.31</text>
+<text x="117" y="427" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">3 turns</text>
 <rect x="8.5" y="448.5" width="255" height="56" rx="10" fill="#17181b" stroke="#26282c" stroke-width="1"/>
 <text x="21" y="471" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="14" font-weight="400" fill="#9a9ea6" text-anchor="start">Fix flaky login test</text>
 <text x="255" y="470" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#868a92" text-anchor="end">2h ago</text>
@@ -94,6 +91,8 @@
 <rect x="548" y="12" width="62" height="22" rx="11" fill="#1e2024" stroke="none" stroke-width="1"/>
 <circle cx="562" cy="23" r="3.5" fill="#5fb98a"/>
 <text x="572" y="27" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="500" fill="#9a9ea6" text-anchor="start">MCP</text>
+<rect x="618" y="12" width="52" height="22" rx="11" fill="#1e2024" stroke="none" stroke-width="1"/>
+<text x="644" y="27" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="500" fill="#9a9ea6" text-anchor="middle">Skills</text>
 <g transform="translate(290 35) scale(0.5000)" fill="none" stroke="#9a9ea6" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></g>
 <text x="306" y="45" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">web-shop</text>
 <g transform="translate(370 35) scale(0.5000)" fill="none" stroke="#c17b72" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v10"/><path d="M7 18a2 2 0 1 0 0 .01"/><path d="M17 6a2 2 0 1 0 0 .01"/><path d="M17 8c0 5-10 3-10 6"/></g>

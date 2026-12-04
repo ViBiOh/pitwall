@@ -26,7 +26,9 @@ import { createModeSelect } from './mode-select.js';
 import { createModelSelect } from './model-select.js';
 import { createCompactPopover } from './compact-popover.js';
 import { createTaskPopover } from './task-popover.js';
+import { createSkillsPopover } from './skills-popover.js';
 import { createTerminalPopover } from './terminal-popover.js';
+import { createTitleEditor } from './title-editor.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
@@ -50,6 +52,11 @@ const STATUS_LABELS = {
  * @param {() => void} deps.onBell
  * @param {(open: boolean) => void} deps.onTasks
  * @param {(open: boolean) => void} deps.onMcp
+ * @param {(open: boolean) => void} deps.onSkills
+ * @param {(sessionId: string) => Promise<import('../../../protocol.js').Skill[]|string>} deps.loadSkills the skills, or why they could not be read
+ * @param {(sessionId: string) => void} deps.onRenameStart
+ * @param {(sessionId: string, title: string) => Promise<string|null>} deps.onRename the server's complaint, else null once renamed
+ * @param {() => void} deps.onRenameEnd
  * @param {(open: boolean) => void} deps.onActivity
  * @param {(open: boolean) => void} deps.onTerminal
  * @param {(open: boolean) => void} deps.onCompactOpen
@@ -66,6 +73,11 @@ export function createHeader({
   onBell,
   onTasks,
   onMcp,
+  onSkills,
+  loadSkills,
+  onRenameStart,
+  onRename,
+  onRenameEnd,
   onActivity,
   onTerminal,
   onCompactOpen,
@@ -77,7 +89,11 @@ export function createHeader({
     { type: 'button', class: 'icon-button menu-button', 'aria-label': 'Open menu' },
     icon('menu', ICON_XLARGE),
   );
-  const title = make('h1', { class: 'topbar-title' });
+  const titleEditor = createTitleEditor({
+    onStart: () => onRenameStart(sessionId),
+    onSave: (title) => onRename(sessionId, title),
+    onCancel: () => onRenameEnd(),
+  });
   const project = make('span', { class: 'topbar-project', hidden: true });
   const branch = make('span', { class: 'topbar-project topbar-branch', hidden: true });
   const branchWarning = make('span', { class: 'topbar-branch-warning', hidden: true });
@@ -118,6 +134,18 @@ export function createHeader({
     onSignIn: (name) => mcp.startMcpAuth(sessionId, name),
     onFinish: (name, address) => mcp.finishMcpAuth(sessionId, name, address),
   });
+  const skillsButton = make(
+    'button',
+    {
+      type: 'button',
+      class: 'pill pill-skills',
+      'aria-haspopup': 'dialog',
+      'aria-expanded': 'false',
+      hidden: true,
+    },
+    'Skills',
+  );
+  const skillsPopover = createSkillsPopover({ onLoad: loadSkills });
   const contextMeter = /** @type {HTMLProgressElement} */ (
     make('progress', { class: 'context-meter', max: String(CONTEXT_FULL_PERCENT), hidden: true })
   );
@@ -186,6 +214,7 @@ export function createHeader({
   let live = false;
   let tasksOpen = false;
   let mcpOpen = false;
+  let skillsOpen = false;
   let terminalOpen = false;
   let compactOpen = false;
   let activityOpen = false;
@@ -210,6 +239,7 @@ export function createHeader({
   menu.addEventListener('click', () => onMenu());
   backgroundPill.addEventListener('click', () => onTasks(!tasksOpen));
   mcpButton.addEventListener('click', () => onMcp(!mcpOpen));
+  skillsButton.addEventListener('click', () => onSkills(!skillsOpen));
   terminal.addEventListener('click', () => onTerminal(!terminalOpen));
   compactButton.addEventListener('click', () => onCompactOpen(!compactOpen));
   activityToggle.addEventListener('click', () => onActivity(!activityOpen));
@@ -224,13 +254,14 @@ export function createHeader({
     make(
       'div',
       { class: 'topbar-heading' },
-      title,
+      titleEditor.el,
       make('div', { class: 'topbar-meta' }, project, branch, branchWarning),
     ),
     pill,
     queuedPill,
     backgroundPill,
     mcpButton,
+    skillsButton,
     make('span', { class: 'spacer' }),
     modelSelect.el,
     modeSelect.el,
@@ -244,6 +275,7 @@ export function createHeader({
     bell,
     popover.el,
     mcpPanel.el,
+    skillsPopover.el,
     terminalPopover.el,
     compactPopover.el,
   );
@@ -270,6 +302,9 @@ export function createHeader({
     if (mcpOpen && !mcpPanel.el.contains(target) && !mcpButton.contains(target)) {
       onMcp(false);
     }
+    if (skillsOpen && !skillsPopover.el.contains(target) && !skillsButton.contains(target)) {
+      onSkills(false);
+    }
     if (terminalOpen && !terminalPopover.el.contains(target) && !terminal.contains(target)) {
       onTerminal(false);
     }
@@ -280,7 +315,7 @@ export function createHeader({
 
   /** @param {boolean} wasOpen */
   function syncOutsideListener(wasOpen) {
-    const isOpen = tasksOpen || mcpOpen || terminalOpen || compactOpen;
+    const isOpen = tasksOpen || mcpOpen || skillsOpen || terminalOpen || compactOpen;
     if (isOpen && !wasOpen) {
       document.addEventListener('pointerdown', closeOnOutside, true);
     } else if (!isOpen && wasOpen) {
@@ -303,16 +338,25 @@ export function createHeader({
       let heading = 'pitwall';
       let pillText = '';
       let cwd = null;
+      let named = false;
       if (route.view === 'draft') {
         heading = 'New session';
         cwd = newSessionCwd(state);
       } else if (route.view === 'session') {
         const past = state.past.items.find((item) => item.id === route.id);
-        heading = summary?.title ?? past?.title ?? 'Session';
+        const known = summary?.title ?? past?.title;
+        named = known !== undefined;
+        heading = known ?? 'Session';
         pillText = summary ? STATUS_LABELS[summary.status] : 'Read-only';
         cwd = openCwd(state);
       }
-      title.textContent = oneLine(revealInvisible(heading), TITLE_MAX_CHARS);
+      titleEditor.update({
+        shown: oneLine(revealInvisible(heading), TITLE_MAX_CHARS),
+        title: heading,
+        canRename: named,
+        editing: named && state.ui.renameId === sessionId,
+        maxChars: state.info?.limits.maxTitleChars ?? TITLE_MAX_CHARS,
+      });
       const busyElsewhere = summary?.status === 'background';
       pill.hidden = pillText === '' || busyElsewhere;
       pill.textContent = pillText;
@@ -325,7 +369,7 @@ export function createHeader({
       backgroundPill.hidden = taskCount === 0;
       setChildren(backgroundLabelNode, backgroundLabel(taskCount));
       shownTasks = route.view === 'session' ? (state.tasks[route.id] ?? []) : [];
-      const wasOutsideListening = tasksOpen || mcpOpen || terminalOpen || compactOpen;
+      const wasOutsideListening = tasksOpen || mcpOpen || skillsOpen || terminalOpen || compactOpen;
       const open = state.ui.tasksOpen && taskCount > 0;
       if (open !== tasksOpen) {
         tasksOpen = open;
@@ -341,6 +385,12 @@ export function createHeader({
       if (mcpShown !== mcpOpen) {
         mcpOpen = mcpShown;
         mcpButton.setAttribute('aria-expanded', String(mcpShown));
+      }
+      const showSkills = route.view === 'session' && live;
+      const skillsShown = state.ui.skillsOpen && showSkills;
+      if (skillsShown !== skillsOpen) {
+        skillsOpen = skillsShown;
+        skillsButton.setAttribute('aria-expanded', String(skillsShown));
       }
       const transcriptId = summary?.sdkSessionId ?? (route.view === 'session' ? route.id : '');
       const command = cwd === null ? '' : (resumeCommand(cwd, transcriptId) ?? '');
@@ -371,6 +421,8 @@ export function createHeader({
       mcpDot.className = `mcp-dot mcp-${mcpState.tone}`;
       mcpLabel.textContent = `: ${mcpState.label}`;
       mcpPanel.update(sessionId, servers, mcpShown, mcpState.label);
+      skillsButton.hidden = !showSkills;
+      skillsPopover.update(sessionId, skillsShown);
 
       project.hidden = cwd === null;
       project.title = cwd ?? '';

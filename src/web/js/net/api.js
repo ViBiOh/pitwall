@@ -15,6 +15,8 @@ import { HTTP_NO_CONTENT, HTTP_UNAUTHORIZED, REQUEST_TIMEOUT_MS } from '../const
 /** @typedef {import('../../../protocol.js').CleanupBody} CleanupBody */
 /** @typedef {import('../../../protocol.js').CleanupResult} CleanupResult */
 /** @typedef {import('../../../protocol.js').McpServersResult} McpServersResult */
+/** @typedef {import('../../../protocol.js').RenameBody} RenameBody */
+/** @typedef {import('../../../protocol.js').SkillsResult} SkillsResult */
 /** @typedef {import('../lib/mcp.js').McpAuthStart} McpAuthStart */
 
 export class ApiError extends Error {
@@ -193,6 +195,11 @@ export function createApi({
      */
     decide: (sessionId, requestId, body) =>
       request('POST', `${session(sessionId)}/permissions/${encodeURIComponent(requestId)}`, body),
+    /**
+     * @param {string} sessionId
+     * @returns {Promise<SkillsResult>}
+     */
+    skills: (sessionId) => request('GET', `${session(sessionId)}/skills`),
     /** @param {string} sessionId */
     close: (sessionId) => request('DELETE', session(sessionId)),
     /**
@@ -244,6 +251,13 @@ export function createApi({
      */
     deleteSession: (sessionId, force = false) =>
       request('DELETE', `${past(sessionId)}${force ? '?force=true' : ''}`),
+    /**
+     * Works for a live session too.
+     * @param {string} sessionId
+     * @param {string} title
+     * @returns {Promise<RenameBody>} the title as the server saved it
+     */
+    renameSession: (sessionId, title) => request('POST', `${past(sessionId)}/title`, { title }),
     /**
      * @param {CleanupBody} body
      * @returns {Promise<CleanupResult>}

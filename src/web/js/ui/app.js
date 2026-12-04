@@ -64,6 +64,11 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(open: boolean) => void} setPicker
  * @property {(open: boolean) => void} setTasks
  * @property {(open: boolean) => void} setMcp
+ * @property {(open: boolean) => void} setSkills
+ * @property {(sessionId: string) => Promise<import('../../../protocol.js').Skill[]|string>} loadSkills  the skills, or why they could not be read
+ * @property {(sessionId: string) => void} startRename  opens the session with its title ready to edit
+ * @property {(sessionId: string, title: string) => Promise<string|null>} renameSession  the server's complaint, else null once renamed
+ * @property {() => void} endRename
  * @property {(open: boolean) => void} setTerminal
  * @property {(open: boolean) => void} setCompact
  * @property {(sessionId: string) => Promise<void>} compact
@@ -94,6 +99,7 @@ export function createApp({ store, actions, root }) {
     onShowArchived: actions.setShowArchived,
     onArchive: actions.archiveSession,
     onDelete: actions.askDelete,
+    onRename: actions.startRename,
     onCleanup: actions.openCleanup,
     onSignOut: actions.signOut,
   });
@@ -107,6 +113,11 @@ export function createApp({ store, actions, root }) {
     onBell: actions.toggleNotify,
     onTasks: actions.setTasks,
     onMcp: actions.setMcp,
+    onSkills: actions.setSkills,
+    loadSkills: actions.loadSkills,
+    onRenameStart: actions.startRename,
+    onRename: actions.renameSession,
+    onRenameEnd: actions.endRename,
     onActivity: actions.setActivity,
     onTerminal: actions.setTerminal,
     onCompactOpen: actions.setCompact,
@@ -294,6 +305,7 @@ export function createApp({ store, actions, root }) {
           state.ui.dialog !== null ||
           state.ui.tasksOpen ||
           state.ui.mcpOpen ||
+          state.ui.skillsOpen ||
           state.ui.terminalOpen ||
           state.ui.compactOpen ||
           activity.hasFocus(),
@@ -326,6 +338,8 @@ export function createApp({ store, actions, root }) {
             actions.setTasks(false);
           } else if (state.ui.mcpOpen) {
             actions.setMcp(false);
+          } else if (state.ui.skillsOpen) {
+            actions.setSkills(false);
           } else if (state.ui.terminalOpen) {
             actions.setTerminal(false);
           } else if (state.ui.compactOpen) {

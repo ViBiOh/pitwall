@@ -21,6 +21,8 @@ import {
   LOGIN_CODE_RE,
   MCP_AUTH_URL_MAX_CHARS,
   PERMISSION_MODES,
+  TITLE_MAX_CHARS,
+  UNPRINTABLE_RE,
   UUID_RE,
 } from './constants.js';
 import { HttpError } from './http.js';
@@ -222,6 +224,23 @@ export function parseSetMode(body, modes) {
 export function parseSetModel(body) {
   const raw = readObject(body, ['model']);
   return { model: readText(raw.model, 'model', MODEL_TEXT_MAX_CHARS) };
+}
+
+/**
+ * @param {unknown} body
+ * @returns {import('../protocol.js').RenameBody}
+ */
+export function parseRename(body) {
+  const raw = readObject(body, ['title']);
+  const title = readText(
+    typeof raw.title === 'string' ? raw.title.trim() : raw.title,
+    'title',
+    TITLE_MAX_CHARS,
+  );
+  if (UNPRINTABLE_RE.test(title)) {
+    throw badRequest('"title" must not contain control or format characters');
+  }
+  return { title };
 }
 
 /** @param {unknown} body */
