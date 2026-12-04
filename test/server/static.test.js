@@ -23,13 +23,7 @@ function entryOf(files, path) {
 const fakeFile = (encodings) => ({
   body: Buffer.from('plain'),
   type: 'text/css',
-  etag: '"hash"',
-  encoded: new Map(
-    encodings.map((encoding) => [
-      encoding,
-      { body: Buffer.from(encoding), etag: `"hash-${encoding}"` },
-    ]),
-  ),
+  encoded: new Map(encodings.map((encoding) => [encoding, Buffer.from(encoding)])),
 });
 
 test('loadStatic maps listed files to their content types', async (t) => {
@@ -72,16 +66,14 @@ test('a missing listed file is a startup error', async (t) => {
   await assert.rejects(loadStatic(await makeTmpDir(t)), { code: 'ENOENT' });
 });
 
-test('loadStatic keeps a compressed copy only where it is smaller, with its own ETag', async (t) => {
+test('loadStatic keeps a compressed copy only where it is smaller', async (t) => {
   const files = await loadStatic(await makeCompressibleWebRoot(t));
   const page = entryOf(files, '/index.html');
-  const hash = page.etag.slice(1, -1);
   const decoders = { br: brotliDecompressSync, gzip: gunzipSync };
   assert.deepEqual([...page.encoded.keys()].sort(), ['br', 'gzip']);
-  for (const [encoding, variant] of page.encoded) {
-    assert.equal(variant.etag, `"${hash}-${encoding}"`, encoding);
-    assert.ok(variant.body.length < page.body.length, encoding);
-    assert.deepEqual(decoders[encoding](variant.body), page.body, encoding);
+  for (const [encoding, body] of page.encoded) {
+    assert.ok(body.length < page.body.length, encoding);
+    assert.deepEqual(decoders[encoding](body), page.body, encoding);
   }
   assert.equal(entryOf(files, '/'), page);
   for (const path of ['/noise.js', '/tiny.css']) {
@@ -114,7 +106,6 @@ test('pickVariant honors the preference order, q=0 and the wildcard', () => {
   for (const [name, { header, expected }] of Object.entries(cases)) {
     const picked = pickVariant(file, header);
     assert.equal(picked.encoding, expected, name);
-    assert.equal(picked.etag, expected ? `"hash-${expected}"` : '"hash"', name);
     assert.deepEqual(picked.body, expected ? Buffer.from(expected) : file.body, name);
   }
 });

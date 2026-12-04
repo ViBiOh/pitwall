@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
@@ -10,10 +9,9 @@ export const CONTENT_TYPES = new Map([
   ['.svg', 'image/svg+xml'],
 ]);
 
-/** @typedef {{body: Buffer, etag: string}} Variant */
 /**
- * body and etag are the file as it is; a compressed copy exists only where it is smaller.
- * @typedef {{body: Buffer, type: string, etag: string, encoded: Map<'br' | 'gzip', Variant>}} StaticFile
+ * body is the file as it is; a compressed copy exists only where it is smaller.
+ * @typedef {{body: Buffer, type: string, encoded: Map<'br' | 'gzip', Buffer>}} StaticFile
  */
 
 /** @type {('br' | 'gzip')[]} the encodings in the order they are preferred */
@@ -41,24 +39,23 @@ function accepts(header, encoding) {
 /**
  * @param {StaticFile} file
  * @param {string | undefined} acceptEncoding the request's Accept-Encoding header
- * @returns {{encoding: 'br' | 'gzip' | null, body: Buffer, etag: string}}
+ * @returns {{encoding: 'br' | 'gzip' | null, body: Buffer}}
  */
 export function pickVariant(file, acceptEncoding) {
   for (const encoding of ENCODINGS) {
-    const variant = file.encoded.get(encoding);
-    if (variant && accepts(acceptEncoding, encoding)) {
-      return { encoding, ...variant };
+    const body = file.encoded.get(encoding);
+    if (body && accepts(acceptEncoding, encoding)) {
+      return { encoding, body };
     }
   }
-  return { encoding: null, body: file.body, etag: file.etag };
+  return { encoding: null, body: file.body };
 }
 
 /**
  * @param {Buffer} body
- * @param {string} hash
- * @returns {Map<'br' | 'gzip', Variant>}
+ * @returns {Map<'br' | 'gzip', Buffer>}
  */
-function compress(body, hash) {
+function compress(body) {
   const copies = {
     br: brotliCompressSync(body, {
       params: {
@@ -70,9 +67,7 @@ function compress(body, hash) {
   };
   return new Map(
     ENCODINGS.flatMap((encoding) =>
-      copies[encoding].length < body.length
-        ? [[encoding, { body: copies[encoding], etag: `"${hash}-${encoding}"` }]]
-        : [],
+      copies[encoding].length < body.length ? [[encoding, copies[encoding]]] : [],
     ),
   );
 }
@@ -83,8 +78,7 @@ function compress(body, hash) {
  * @returns {StaticFile}
  */
 export function toStaticFile(body, type) {
-  const hash = createHash('sha256').update(body).digest('base64url');
-  return { body, type, etag: `"${hash}"`, encoded: compress(body, hash) };
+  return { body, type, encoded: compress(body) };
 }
 
 /**

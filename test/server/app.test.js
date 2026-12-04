@@ -131,44 +131,27 @@ test('headers: every response carries the security headers', async (t) => {
   };
   for (const [name, response] of Object.entries(responses)) {
     for (const [header, value] of Object.entries(SECURITY_HEADERS)) {
-      const expected = name === 'static' && header === 'Cache-Control' ? 'no-cache' : value;
-      assert.equal(response.headers[header.toLowerCase()], expected, `${name} ${header}`);
+      assert.equal(response.headers[header.toLowerCase()], value, `${name} ${header}`);
     }
   }
 });
 
-test('static: an ETag is served and a matching If-None-Match gets a bodyless 304', async (t) => {
+test('static: a file is never kept by the browser, even with an If-None-Match', async (t) => {
   const { socketPath } = await start(t);
-  const first = await request(socketPath, { path: '/styles.css' });
-  const etag = first.headers.etag;
-  assert.match(String(etag), /^"[^"]+"$/);
-  assert.equal(first.headers['cache-control'], 'no-cache');
-  for (const header of [etag, `"other", ${etag}`, '*']) {
-    const cached = await request(socketPath, {
-      path: '/styles.css',
-      headers: { 'If-None-Match': String(header) },
-    });
-    assert.equal(cached.status, 304, String(header));
-    assert.equal(cached.headers.etag, etag);
-    assert.equal(cached.text, '');
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
-      if (name !== 'Cache-Control') {
-        assert.equal(cached.headers[name.toLowerCase()], value, name);
-      }
-    }
-  }
-  const stale = await request(socketPath, {
+  const served = await request(socketPath, {
     path: '/styles.css',
-    headers: { 'If-None-Match': '"stale"' },
+    headers: { 'If-None-Match': '*' },
   });
-  assert.equal(stale.status, 200);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers['cache-control'], 'no-store');
+  assert.equal(served.headers.etag, undefined);
+  assert.equal(served.text, 'body{}');
 });
 
-test('static compression: the best accepted encoding is served with its own ETag, Vary and 304', async (t) => {
+test('static compression: the best accepted encoding is served with Vary', async (t) => {
   const files = await loadStatic(await makeCompressibleWebRoot(t));
   const { socketPath } = await start(t, { app: { files } });
   const identity = await request(socketPath, { path: '/index.html' });
-  const identityEtag = String(identity.headers.etag);
   const decoders = { br: brotliDecompressSync, gzip: gunzipSync };
   /** @type {Record<string, {header: string | undefined, encoding: 'br' | 'gzip' | null}>} */
   const cases = {
@@ -186,51 +169,11 @@ test('static compression: the best accepted encoding is served with its own ETag
   for (const [name, { header, encoding }] of Object.entries(cases)) {
     const headers = header === undefined ? {} : { 'Accept-Encoding': header };
     const served = await request(socketPath, { path: '/', headers });
-    const etag = encoding ? `${identityEtag.slice(0, -1)}-${encoding}"` : identityEtag;
     assert.equal(served.status, 200, name);
     assert.equal(served.headers['content-encoding'], encoding ?? undefined, name);
     assert.equal(served.headers.vary, 'Accept-Encoding', name);
-    assert.equal(served.headers.etag, etag, name);
     assert.equal(served.headers['content-length'], String(served.body.length), name);
     assert.deepEqual(encoding ? decoders[encoding](served.body) : served.body, identity.body, name);
-
-    const cached = await request(socketPath, {
-      path: '/',
-      headers: { ...headers, 'If-None-Match': etag },
-    });
-    assert.equal(cached.status, 304, name);
-    assert.equal(cached.headers.etag, etag, name);
-    assert.equal(cached.headers.vary, 'Accept-Encoding', name);
-    assert.equal(cached.body.length, 0, name);
-  }
-});
-
-test('static compression: an ETag of another encoding is not a match', async (t) => {
-  const files = await loadStatic(await makeCompressibleWebRoot(t));
-  const { socketPath } = await start(t, { app: { files } });
-  const etags = {
-    identity: String((await request(socketPath, { path: '/' })).headers.etag),
-    br: String(
-      (await request(socketPath, { path: '/', headers: { 'Accept-Encoding': 'br' } })).headers.etag,
-    ),
-    gzip: String(
-      (await request(socketPath, { path: '/', headers: { 'Accept-Encoding': 'gzip' } })).headers
-        .etag,
-    ),
-  };
-  assert.equal(new Set(Object.values(etags)).size, 3);
-  const cases = {
-    'the br ETag for gzip': { accept: 'gzip', etag: etags.br },
-    'the gzip ETag for br': { accept: 'br', etag: etags.gzip },
-    'the identity ETag for br': { accept: 'br', etag: etags.identity },
-    'the gzip ETag for no encoding': { accept: 'identity', etag: etags.gzip },
-  };
-  for (const [name, { accept, etag }] of Object.entries(cases)) {
-    const served = await request(socketPath, {
-      path: '/',
-      headers: { 'Accept-Encoding': accept, 'If-None-Match': etag },
-    });
-    assert.equal(served.status, 200, name);
   }
 });
 
@@ -247,7 +190,6 @@ test('static compression: noise and tiny files stay identity for every Accept-En
     assert.equal(served.status, 200, path);
     assert.equal(served.headers['content-encoding'], undefined, path);
     assert.equal(served.headers.vary, 'Accept-Encoding', path);
-    assert.equal(served.headers.etag, expected.etag, path);
     assert.deepEqual(served.body, expected.body, path);
   }
 });

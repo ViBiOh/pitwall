@@ -41,17 +41,6 @@ function splitUrl(url) {
 }
 
 /**
- * @param {string | undefined} header
- * @param {string} etag
- */
-function matchesEtag(header, etag) {
-  return (header ?? '')
-    .split(',')
-    .map((candidate) => candidate.trim())
-    .some((candidate) => candidate === '*' || candidate === etag);
-}
-
-/**
  * @param {object} deps
  * @param {Parameters<typeof createRoutes>[0]['config'] & Parameters<typeof createSessionManager>[0]['config'] & {stateDir: string}} deps.config
  * @param {import('./sdk.js').Agent} deps.agent
@@ -204,14 +193,9 @@ export function createApp({
     if (!file) {
       throw new HttpError(HTTP_STATUS.NOT_FOUND, 'not_found', 'Not found');
     }
-    const { encoding, body, etag } = pickVariant(file, req.headers['accept-encoding']);
-    const headers = { 'Cache-Control': 'no-cache', ETag: etag, Vary: 'Accept-Encoding' };
-    if (matchesEtag(req.headers['if-none-match'], etag)) {
-      sendEmpty(res, HTTP_STATUS.NOT_MODIFIED, headers);
-      return;
-    }
+    const { encoding, body } = pickVariant(file, req.headers['accept-encoding']);
     res.writeHead(HTTP_STATUS.OK, {
-      ...headers,
+      Vary: 'Accept-Encoding',
       ...(encoding && { 'Content-Encoding': encoding }),
       'Content-Type': file.type,
       'Content-Length': body.length,
