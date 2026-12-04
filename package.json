@@ -11,13 +11,13 @@
     "remote-development",
     "self-hosted"
   ],
-  "homepage": "https://codeberg.org/ViBiOh/pitwall#readme",
+  "homepage": "https://github.com/ViBiOh/pitwall#readme",
   "bugs": {
-    "url": "https://codeberg.org/ViBiOh/pitwall/issues"
+    "url": "https://github.com/ViBiOh/pitwall/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://codeberg.org/ViBiOh/pitwall.git"
+    "url": "git+https://github.com/ViBiOh/pitwall.git"
   },
   "license": "MIT",
   "author": "Vincent Boutour",
