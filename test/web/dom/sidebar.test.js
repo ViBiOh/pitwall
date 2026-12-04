@@ -78,7 +78,6 @@ beforeEach(() => {
     onRename: (sessionId) => calls.push(`rename ${sessionId}`),
     onCleanup: (cwd) => calls.push(`cleanup ${cwd}`),
     onSignOut: () => calls.push('sign out'),
-    onTheme: (theme) => calls.push(`theme ${theme}`),
   });
   show([PAST, ARCHIVED, OTHER]);
 });
@@ -530,31 +529,19 @@ describe('keyed rows', () => {
 });
 
 describe('theme', () => {
-  const themeSelect = () => /** @type {any} */ (one(sidebar.el, 'select[name="theme"]'));
   const brand = () => one(sidebar.el, '.sidebar-brand');
-
-  it('offers every theme and reports a pick', () => {
-    assert.deepEqual(
-      all(themeSelect(), 'option').map((option) => option.textContent),
-      ['Default', 'JARVIS', 'Christmas'],
-    );
-    themeSelect().value = 'jarvis';
-    themeSelect().dispatchEvent(fakeEvent('change'));
-    assert.deepEqual(calls, ['theme jarvis']);
-  });
-
   const cases = [
-    { theme: 'default', text: 'pitwall', glyphs: 0, trees: 0 },
-    { theme: 'jarvis', text: 'JARVIS', glyphs: 1, trees: 0 },
-    { theme: 'christmas', text: 'pitwall', glyphs: 0, trees: 1 },
+    { theme: 'default', text: 'pitwall', glyphs: 0, emblem: null },
+    { theme: 'jarvis', text: 'JARVIS', glyphs: 1, emblem: null },
+    { theme: 'christmas', text: 'pitwall', glyphs: 0, emblem: 'icon icon-tree' },
+    { theme: 'halloween', text: 'pitwall', glyphs: 0, emblem: 'icon icon-pumpkin' },
   ];
-  for (const { theme, text, glyphs, trees } of cases) {
+  for (const { theme, text, glyphs, emblem } of cases) {
     it(`shows the ${theme} wordmark and keeps the New button`, () => {
       show([PAST], [{ type: 'theme/changed', theme: /** @type {any} */ (theme) }]);
-      assert.equal(themeSelect().value, theme);
       assert.equal(brand().textContent, text);
       assert.equal(all(brand(), '.wordmark-glyphs').length, glyphs);
-      assert.equal(all(brand(), '.icon-tree').length, trees);
+      assert.equal(brand().querySelector('.icon')?.getAttribute('class') ?? null, emblem);
       assert.equal(all(one(sidebar.el, '.sidebar-head'), 'button').length, 1);
     });
   }

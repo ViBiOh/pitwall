@@ -11,7 +11,6 @@ import { projectName, projectOptions } from '../lib/projects.js';
 import { modelName, openCwd, serverProjects, sidebarGroups } from '../lib/selectors.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
 import { nameHue, hostTitle } from '../lib/host.js';
-import { THEMES, THEME_LABELS } from '../lib/theme.js';
 import { make, reconcile, setChildren, setCss } from './dom.js';
 import { icon } from './icons.js';
 import { wordmark } from './wordmark.js';
@@ -41,7 +40,6 @@ const CONNECTION_LABELS = {
  * @param {(sessionId: string) => void} deps.onRename
  * @param {(cwd: string|null) => void} deps.onCleanup the project to clean up, null for every project
  * @param {() => void} deps.onSignOut
- * @param {(theme: import('../lib/theme.js').Theme) => void} deps.onTheme
  */
 export function createSidebar({
   onNew,
@@ -54,7 +52,6 @@ export function createSidebar({
   onRename,
   onCleanup,
   onSignOut,
-  onTheme,
 }) {
   const groups = make('div', { class: 'project-groups' });
   const empty = make('p', { class: 'muted sidebar-empty' });
@@ -99,16 +96,6 @@ export function createSidebar({
     'button',
     { type: 'button', class: 'link-button sign-out', on: { click: () => onSignOut() } },
     'Sign out',
-  );
-  const themeSelect = /** @type {HTMLSelectElement} */ (
-    make(
-      'select',
-      { class: 'theme-select', name: 'theme', 'aria-label': 'Theme' },
-      THEMES.map((theme) => make('option', { value: theme }, THEME_LABELS[theme])),
-    )
-  );
-  themeSelect.addEventListener('change', () =>
-    onTheme(/** @type {import('../lib/theme.js').Theme} */ (themeSelect.value)),
   );
   const brand = make(
     'span',
@@ -160,7 +147,7 @@ export function createSidebar({
       { class: 'sidebar-foot' },
       make('div', { class: 'foot-row' }, hostLabel, make('span', { class: 'spacer' }), connection),
       make('code', { class: 'sidebar-cwd-wrap' }, cwd),
-      make('div', { class: 'foot-row' }, signOut, make('span', { class: 'spacer' }), themeSelect),
+      signOut,
     ),
   );
 
@@ -639,7 +626,6 @@ export function createSidebar({
       archivedToggle.checked = state.showArchived;
       if (themeKey !== state.theme) {
         themeKey = state.theme;
-        themeSelect.value = state.theme;
         setChildren(brand, wordmark(state.theme, 'wordmark-small', 'span'));
       }
       updateFilter(state);

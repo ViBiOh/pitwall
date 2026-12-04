@@ -111,7 +111,6 @@ export function createApp({ store, actions, root }) {
     onRename: actions.startRename,
     onCleanup: actions.openCleanup,
     onSignOut: actions.signOut,
-    onTheme: actions.setTheme,
   });
   const header = createHeader({
     onMenu: () => actions.setDrawer(true),
@@ -121,6 +120,7 @@ export function createApp({ store, actions, root }) {
     onResume: actions.resume,
     onClose: actions.closeSession,
     onBell: actions.toggleNotify,
+    onTheme: actions.setTheme,
     onTasks: actions.setTasks,
     onMcp: actions.setMcp,
     onSkills: actions.setSkills,

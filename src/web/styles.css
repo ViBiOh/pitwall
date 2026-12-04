@@ -180,6 +180,42 @@
   --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px #f2c14e;
 }
 
+/* Halloween: a purple night lit by pumpkins, dark only like the other dressed up themes. */
+:root[data-theme='halloween'] {
+  color-scheme: dark;
+  --bg: #120b17;
+  --bg-elev: #1b1222;
+  --bg-sunken: #0c0710;
+  --bg-hover: #26192f;
+  --border: #2f2139;
+  --border-strong: #46314f;
+  --text: #f3e9f7;
+  --text-muted: #c0afcc;
+  --text-faint: #a895b5;
+  --accent: #ff7a1a;
+  --accent-text: #ff9a4d;
+  --accent-hover: #ff9040;
+  --accent-soft: rgb(255 122 26 / 0.15);
+  --on-accent: #1a0800;
+  --branch: #b98cff;
+  --ok: #8be04e;
+  --warn: #ffcf3d;
+  --warn-soft: rgb(255 207 61 / 0.14);
+  --danger: #ff4f6d;
+  --danger-hover: #ff7088;
+  --on-danger: #1a0207;
+  --danger-soft: rgb(255 79 109 / 0.14);
+  --diff-add-bg: rgb(139 224 78 / 0.12);
+  --diff-del-bg: rgb(255 79 109 / 0.13);
+  --diff-add-mark: #8be04e;
+  --diff-del-mark: #ff4f6d;
+  --code-bg: #0c0710;
+  --scrim: rgb(0 0 0 / 0.6);
+  --shadow-1: 0 1px 0 rgb(0 0 0 / 0.5);
+  --shadow-2: 0 12px 32px rgb(0 0 0 / 0.5), 0 0 24px rgb(169 112 255 / 0.12);
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px #b98cff;
+}
+
 @media (max-width: 640px) {
   :root {
     --text-md: 16px;
@@ -3048,12 +3084,14 @@ a.secondary {
 
 /* Theme picker and wordmark */
 .theme-select {
-  height: 26px;
-  padding: 0 var(--space-1);
+  flex: none;
+  max-width: 120px;
+  height: 32px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background-color: var(--bg-elev);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .sidebar-brand {
@@ -3167,30 +3205,73 @@ a.secondary {
   letter-spacing: 0.08em;
 }
 
-/* Christmas dressing: snow dots behind everything, small trees only where they do not sit under text. */
-:root[data-theme='christmas'] body {
-  background:
-    radial-gradient(circle at 20% 30%, rgb(255 255 255 / 0.5) 1px, transparent 1.5px) 0 0 / 90px
-      90px,
-    radial-gradient(circle at 70% 80%, rgb(255 255 255 / 0.35) 1px, transparent 1.5px) 0 0 / 130px
-      130px,
-    var(--bg);
-}
-
-:root[data-theme='christmas'] .wordmark-christmas {
+/* Themes with an emblem in front of the wordmark */
+.wordmark-emblem {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
 }
 
-:root[data-theme='christmas'] .wordmark-christmas .icon-tree {
-  color: var(--ok);
-  fill: rgb(111 208 140 / 0.25);
-}
-
-:root[data-theme='christmas'] .wordmark.wordmark-christmas .icon-tree {
+.wordmark.wordmark-emblem .icon {
   width: 28px;
   height: 28px;
+}
+
+/* Christmas dressing: two layers of snow fall behind the content, trees sit only where no text is. */
+:root[data-theme='christmas'] body::before,
+:root[data-theme='christmas'] body::after {
+  content: '';
+  position: fixed;
+  inset: -200px 0 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+:root[data-theme='christmas'] body::before {
+  background:
+    radial-gradient(circle at 10% 20%, rgb(255 255 255 / 0.55) 1px, transparent 1.6px),
+    radial-gradient(circle at 45% 70%, rgb(255 255 255 / 0.45) 1px, transparent 1.6px),
+    radial-gradient(circle at 80% 40%, rgb(255 255 255 / 0.5) 1px, transparent 1.6px);
+  background-size: 100px 100px;
+  animation:
+    snow-fall-near 9s linear infinite,
+    snow-sway 4s ease-in-out infinite alternate;
+}
+
+:root[data-theme='christmas'] body::after {
+  background:
+    radial-gradient(circle at 25% 15%, rgb(255 255 255 / 0.8) 1.6px, transparent 2.4px),
+    radial-gradient(circle at 70% 60%, rgb(255 255 255 / 0.7) 2px, transparent 2.8px);
+  background-size: 200px 200px;
+  animation:
+    snow-fall-far 11s linear infinite,
+    snow-sway 6s ease-in-out -3s infinite alternate;
+}
+
+@keyframes snow-fall-near {
+  to {
+    transform: translateY(100px);
+  }
+}
+
+@keyframes snow-fall-far {
+  to {
+    transform: translateY(200px);
+  }
+}
+
+@keyframes snow-sway {
+  from {
+    translate: -10px 0;
+  }
+  to {
+    translate: 10px 0;
+  }
+}
+
+:root[data-theme='christmas'] .wordmark-emblem .icon {
+  color: var(--ok);
+  fill: rgb(111 208 140 / 0.25);
 }
 
 :root[data-theme='christmas'] .home::after {
@@ -3210,4 +3291,108 @@ a.secondary {
 :root[data-theme='christmas'] .topbar {
   border-bottom: 2px solid transparent;
   border-image: repeating-linear-gradient(90deg, #e0443f 0 14px, #f5f1e6 14px 28px) 1;
+}
+
+/* Halloween dressing: a moon, fog and a cobweb behind the content, two flocks of bats crossing it. */
+:root[data-theme='halloween'] body {
+  background:
+    radial-gradient(
+      circle at 78% 26%,
+      #f5e9c8 0 26px,
+      rgb(245 233 200 / 0.14) 28px,
+      transparent 110px
+    ),
+    url('/cobweb.svg') right 0 top var(--topbar-height) / 170px 170px no-repeat,
+    linear-gradient(to top, rgb(139 224 78 / 0.08), transparent 35%),
+    radial-gradient(ellipse 70% 50% at 20% 0%, rgb(169 112 255 / 0.14), transparent 70%),
+    var(--bg);
+}
+
+:root[data-theme='halloween'] body::before,
+:root[data-theme='halloween'] body::after {
+  content: '';
+  position: fixed;
+  left: 0;
+  z-index: -1;
+  width: 240px;
+  height: 90px;
+  pointer-events: none;
+  background:
+    url('/bat.svg') 0 30px / 64px 32px no-repeat,
+    url('/bat.svg') 90px 0 / 44px 22px no-repeat,
+    url('/bat.svg') 170px 50px / 32px 16px no-repeat;
+}
+
+:root[data-theme='halloween'] body::before {
+  top: 18%;
+  animation:
+    bat-fly 24s linear infinite,
+    bat-bob 2.6s ease-in-out infinite alternate;
+}
+
+:root[data-theme='halloween'] body::after {
+  top: 58%;
+  scale: 0.7;
+  animation:
+    bat-fly 34s linear -14s infinite,
+    bat-bob 3.4s ease-in-out infinite alternate;
+}
+
+@keyframes bat-fly {
+  from {
+    transform: translateX(-260px);
+  }
+  to {
+    transform: translateX(100vw);
+  }
+}
+
+@keyframes bat-bob {
+  from {
+    translate: 0 -14px;
+  }
+  to {
+    translate: 0 14px;
+  }
+}
+
+:root[data-theme='halloween'] .wordmark-emblem .icon {
+  color: var(--accent);
+  fill: rgb(255 122 26 / 0.2);
+}
+
+:root[data-theme='halloween'] .home::after {
+  content: '';
+  width: 180px;
+  height: 44px;
+  background: url('/pumpkin.svg') center / 48px 44px space no-repeat;
+}
+
+:root[data-theme='halloween'] .sidebar-foot::before {
+  content: '';
+  height: 20px;
+  margin-bottom: var(--space-1);
+  background: url('/pumpkin.svg') left center / 22px 20px space no-repeat;
+}
+
+:root[data-theme='halloween'] .topbar {
+  border-bottom: 2px solid transparent;
+  border-image: linear-gradient(90deg, #a970ff, #ff7a1a, #8be04e) 1;
+}
+
+:root[data-theme='halloween'] .theme-greeting {
+  text-shadow: 0 0 10px rgb(255 122 26 / 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme='christmas'] body::before,
+  :root[data-theme='christmas'] body::after {
+    animation: none;
+  }
+
+  :root[data-theme='halloween'] body::before,
+  :root[data-theme='halloween'] body::after {
+    animation: none;
+    transform: translateX(55vw);
+  }
 }

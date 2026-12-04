@@ -4,6 +4,9 @@ import { icon } from './icons.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+/** @type {Partial<Record<import('../lib/theme.js').Theme, string>>} */
+const EMBLEMS = { christmas: 'tree', halloween: 'pumpkin' };
+
 // Hand drawn on a 10x14 grid per letter so the HUD lettering needs no web font, which the CSP forbids.
 const JARVIS_STROKES = [
   'M3 0H10V11L7 14H3L0 11V9',
@@ -25,11 +28,12 @@ const JARVIS_STROKES = [
  * @returns {HTMLElement}
  */
 export function wordmark(theme, className, tag) {
-  if (theme === 'christmas') {
+  const emblem = EMBLEMS[theme];
+  if (emblem) {
     return make(
       tag,
-      { class: `${className} wordmark-christmas` },
-      icon('tree', ICON_MEDIUM),
+      { class: `${className} wordmark-emblem` },
+      icon(emblem, ICON_MEDIUM),
       'pitwall',
     );
   }

@@ -1,20 +1,26 @@
-/** @typedef {'default'|'jarvis'|'christmas'} Theme */
+/** @typedef {'default'|'jarvis'|'christmas'|'halloween'} Theme */
 
 export const THEME_KEY = 'pitwall.theme';
 
 /** @type {Theme[]} */
-export const THEMES = ['default', 'jarvis', 'christmas'];
+export const THEMES = ['default', 'jarvis', 'christmas', 'halloween'];
 
 /** @type {Record<Theme, string>} */
-export const THEME_LABELS = { default: 'Default', jarvis: 'JARVIS', christmas: 'Christmas' };
+export const THEME_LABELS = {
+  default: 'Default',
+  jarvis: 'JARVIS',
+  christmas: 'Christmas',
+  halloween: 'Halloween',
+};
 
 /** @type {Partial<Record<Theme, string>>} the default theme keeps the light and dark colors of index.html */
-export const THEME_COLORS = { jarvis: '#050a12', christmas: '#0d1a13' };
+export const THEME_COLORS = { jarvis: '#050a12', christmas: '#0d1a13', halloween: '#120b17' };
 
 /** @type {Partial<Record<Theme, string>>} */
 export const GREETINGS = {
   jarvis: 'Hello sir, how may I help you today?',
   christmas: 'Ho ho ho! What shall we build today?',
+  halloween: 'Happy haunting! What shall we conjure up tonight?',
 };
 
 /**

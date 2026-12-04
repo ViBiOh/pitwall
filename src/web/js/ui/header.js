@@ -18,7 +18,7 @@ import {
 import { mcpSummary } from '../lib/mcp.js';
 import { projectLabels, projectName } from '../lib/projects.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
-import { productName } from '../lib/theme.js';
+import { THEMES, THEME_LABELS, productName } from '../lib/theme.js';
 import { knownDirectories, newSessionCwd, openCwd } from '../lib/selectors.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
@@ -51,6 +51,7 @@ const STATUS_LABELS = {
  * @param {(id: string) => void} deps.onResume
  * @param {(id: string) => void} deps.onClose
  * @param {() => void} deps.onBell
+ * @param {(theme: import('../lib/theme.js').Theme) => void} deps.onTheme
  * @param {(open: boolean) => void} deps.onTasks
  * @param {(open: boolean) => void} deps.onMcp
  * @param {(open: boolean) => void} deps.onSkills
@@ -72,6 +73,7 @@ export function createHeader({
   onResume,
   onClose,
   onBell,
+  onTheme,
   onTasks,
   onMcp,
   onSkills,
@@ -207,6 +209,16 @@ export function createHeader({
     icon('terminal', ICON_LARGE),
   );
   const terminalPopover = createTerminalPopover();
+  const themeSelect = /** @type {HTMLSelectElement} */ (
+    make(
+      'select',
+      { class: 'theme-select', name: 'theme', 'aria-label': 'Theme', title: 'Theme' },
+      THEMES.map((theme) => make('option', { value: theme }, THEME_LABELS[theme])),
+    )
+  );
+  themeSelect.addEventListener('change', () =>
+    onTheme(/** @type {import('../lib/theme.js').Theme} */ (themeSelect.value)),
+  );
   const bell = /** @type {HTMLButtonElement} */ (
     make('button', { type: 'button', class: 'icon-button', 'aria-label': 'Notifications' })
   );
@@ -274,6 +286,7 @@ export function createHeader({
     activityToggle,
     close,
     bell,
+    themeSelect,
     popover.el,
     mcpPanel.el,
     skillsPopover.el,
@@ -480,6 +493,7 @@ export function createHeader({
       activityToggle.hidden = summary === undefined;
       activityToggle.setAttribute('aria-pressed', String(activityOpen));
 
+      themeSelect.value = state.theme;
       bell.hidden = state.notify === 'unsupported';
       bell.disabled = state.notify === 'denied';
       bell.title =

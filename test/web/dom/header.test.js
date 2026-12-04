@@ -53,6 +53,7 @@ beforeEach(() => {
     onResume: () => {},
     onClose: () => {},
     onBell: () => {},
+    onTheme: (theme) => calls.push(`theme ${theme}`),
     onTasks: (open) => calls.push(`tasks ${open}`),
     onMcp: (open) => calls.push(`mcp ${open}`),
     onSkills: (open) => calls.push(`skills ${open}`),
@@ -731,4 +732,40 @@ describe('compact', () => {
     header.update(withContext({ autoCompact: true }, {}, true));
     assert.equal(popover().hidden, true);
   });
+});
+
+describe('theme picker', () => {
+  const themeSelect = () => /** @type {any} */ (one(header.el, 'select[name="theme"]'));
+  const home = (/** @type {any} */ theme) =>
+    run([
+      { type: 'route/changed', route: { view: 'home' } },
+      { type: 'theme/changed', theme },
+    ]);
+
+  it('sits at the right end of the top bar and reports a pick', () => {
+    header.update(home('default'));
+    assert.deepEqual(
+      all(themeSelect(), 'option').map((option) => option.value),
+      ['default', 'jarvis', 'christmas', 'halloween'],
+    );
+    const nodes = /** @type {any} */ (header.el).childNodes;
+    const bell = one(header.el, 'button[aria-label="Notifications"]');
+    assert.equal(nodes.indexOf(themeSelect()), nodes.indexOf(bell) + 1);
+    themeSelect().value = 'halloween';
+    themeSelect().dispatchEvent(fakeEvent('change'));
+    assert.deepEqual(calls, ['theme halloween']);
+  });
+
+  const cases = [
+    { theme: 'default', heading: 'pitwall' },
+    { theme: 'jarvis', heading: 'JARVIS' },
+    { theme: 'halloween', heading: 'pitwall' },
+  ];
+  for (const { theme, heading } of cases) {
+    it(`shows ${theme} as picked and names the home view ${heading}`, () => {
+      header.update(home(theme));
+      assert.equal(themeSelect().value, theme);
+      assert.equal(one(header.el, '.topbar-title').textContent, heading);
+    });
+  }
 });
