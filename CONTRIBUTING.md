@@ -40,6 +40,8 @@ A theme is a folder `src/web/themes/<id>/` with a `theme.json` and the SVG files
 - `productName`: shown instead of pitwall in the top bar and the wordmarks.
 - `greeting`: a line under the wordmark on the home view.
 - `themeColor`: `#rrggbb` for the browser chrome.
+- `wakeWord`: 2 to 30 letters. Once a prompt that contains it, in any case, is sent, the page carries `data-summoned` for 2.4 s, which `style` can target with `&[data-summoned] …`. The prompt is sent unchanged.
+- `wakeReplies`: a list of strings, one of them shown at random as a toast on a wake call. Only with `wakeWord`.
 - `style`: CSS as an object, scoped to `:root[data-theme='<id>']` and emitted with CSS nesting. A string is a declaration (custom properties like `--bg` override the colors of `styles.css`), a list of strings is a comma separated value such as a background of several layers, and an object is a nested rule: a selector, or an `@media`, `@supports` or `@container` rule. Images use absolute paths such as `url('/themes/<id>/tree.svg')`.
 - `keyframes`: `{name: {stop: {property: value}}}`. Names are global, so they must be unique among all themes.
 

@@ -10,6 +10,8 @@ export const DEFAULT_THEME = {
   productName: null,
   greeting: null,
   themeColor: null,
+  wakeWord: null,
+  wakeReplies: [],
 };
 
 /**
@@ -35,4 +37,22 @@ export function currentTheme(state) {
  */
 export function productName(theme) {
   return theme.productName ?? 'pitwall';
+}
+
+/**
+ * @param {ThemeInfo} theme
+ * @param {string} text
+ * @returns {boolean}
+ */
+export function isWakeCall(theme, text) {
+  return theme.wakeWord !== null && text.toLowerCase().includes(theme.wakeWord.toLowerCase());
+}
+
+/**
+ * @param {ThemeInfo} theme
+ * @param {number} random in [0, 1), as Math.random returns
+ * @returns {string|null}
+ */
+export function pickReply(theme, random) {
+  return theme.wakeReplies[Math.floor(random * theme.wakeReplies.length)] ?? null;
 }

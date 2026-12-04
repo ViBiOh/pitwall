@@ -10,12 +10,22 @@ const THEMES_DIR = 'themes';
 const THEME_FILE = 'theme.json';
 // The built in look of styles.css, which follows the system light or dark setting
 const RESERVED_ID = 'default';
-const FIELDS = new Set(['label', 'productName', 'greeting', 'themeColor', 'style', 'keyframes']);
+const FIELDS = new Set([
+  'label',
+  'productName',
+  'greeting',
+  'themeColor',
+  'wakeWord',
+  'wakeReplies',
+  'style',
+  'keyframes',
+]);
 const NAME_RE = /^[a-z][a-z0-9-]*$/;
 const ASSET_RE = /^[a-z0-9][a-z0-9-]*\.svg$/;
 const PROPERTY_RE = /^(--)?[a-z][a-z0-9-]*$/;
 const AT_RULE_RE = /^@(media|supports|container)\s/;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
+const WAKE_WORD_RE = /^[a-z]{2,30}$/i;
 // Each of these could close the rule it sits in, or comment out the themes after it
 const BREAKOUT_RE = /[{};\\]|\/\*/;
 
@@ -108,6 +118,27 @@ function optionalText(where, value, pattern) {
 
 /**
  * @param {string} where
+ * @param {unknown} value
+ * @param {string|null} wakeWord
+ * @returns {string[]}
+ */
+function wakeReplies(where, value, wakeWord) {
+  if (value === undefined) {
+    return [];
+  }
+  if (
+    wakeWord === null ||
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    value.some((reply) => typeof reply !== 'string' || reply.trim() === '')
+  ) {
+    throw new Error(`${where}: a non empty list of strings, next to a wakeWord`);
+  }
+  return value;
+}
+
+/**
+ * @param {string} where
  * @param {string} themeId
  * @param {string} content
  * @param {Set<string>} taken
@@ -131,6 +162,7 @@ function parseTheme(where, themeId, content, taken) {
   if (label === null) {
     throw new Error(`${where}: label is missing`);
   }
+  const wakeWord = optionalText(`${where} wakeWord`, parsed.wakeWord, WAKE_WORD_RE);
   return {
     theme: {
       id: themeId,
@@ -138,6 +170,8 @@ function parseTheme(where, themeId, content, taken) {
       productName: optionalText(`${where} productName`, parsed.productName, null),
       greeting: optionalText(`${where} greeting`, parsed.greeting, null),
       themeColor: optionalText(`${where} themeColor`, parsed.themeColor, COLOR_RE),
+      wakeWord,
+      wakeReplies: wakeReplies(`${where} wakeReplies`, parsed.wakeReplies, wakeWord),
     },
     css: [
       `:root[data-theme='${themeId}'] {`,

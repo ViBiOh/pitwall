@@ -5,6 +5,7 @@ import {
   HTTP_NOT_FOUND,
   TOAST_MS,
   UNDO_MS,
+  WAKE_EFFECT_MS,
 } from './constants.js';
 import { SIGNED_OUT, TOKEN_KEY, createAuth } from './lib/auth.js';
 import { chromeOf } from './lib/chrome.js';
@@ -18,7 +19,7 @@ import { parseRoute } from './lib/route.js';
 import { cleanupCap, needsNewStream, newSessionCwd } from './lib/selectors.js';
 import { createSessionActions } from './lib/session-actions.js';
 import { createStore, initialState, reducer } from './lib/store.js';
-import { DEFAULT_THEME, THEME_KEY, currentTheme } from './lib/theme.js';
+import { DEFAULT_THEME, THEME_KEY, currentTheme, isWakeCall, pickReply } from './lib/theme.js';
 import { transcriptFromEvents } from './lib/transcript.js';
 import { ApiError, createApi, explain } from './net/api.js';
 import { openStream } from './net/stream.js';
@@ -84,6 +85,33 @@ function toast(message, offer = {}) {
     () => dispatch({ type: 'ui/toast', message: null }),
     lasting ? UNDO_MS : TOAST_MS,
   );
+}
+
+/** @type {ReturnType<typeof setTimeout>|null} */
+let wakeTimer = null;
+
+/** @param {string} text a prompt that went out */
+function answerWakeCall(text) {
+  const theme = currentTheme(store.getState());
+  if (!isWakeCall(theme, text)) {
+    return;
+  }
+  const root = document.documentElement;
+  // Removing the attribute first restarts the animation of a call made while one still plays
+  delete root.dataset.summoned;
+  void root.offsetWidth;
+  root.dataset.summoned = '';
+  if (wakeTimer !== null) {
+    clearTimeout(wakeTimer);
+  }
+  wakeTimer = setTimeout(() => {
+    delete root.dataset.summoned;
+    wakeTimer = null;
+  }, WAKE_EFFECT_MS);
+  const reply = pickReply(theme, Math.random());
+  if (reply !== null) {
+    toast(reply);
+  }
 }
 
 /** @param {string} hash */
@@ -453,7 +481,13 @@ const actions = {
     dispatch({ type: 'history/invalidate', sessionId });
     loadHistory(sessionId);
   },
-  send: sessionActions.send,
+  async send(text, images) {
+    const sent = await sessionActions.send(text, images);
+    if (sent) {
+      answerWakeCall(text);
+    }
+    return sent;
+  },
   async interrupt() {
     const sessionId = openSessionId();
     if (sessionId === null) {

@@ -25,8 +25,18 @@ export const INFO = {
       productName: 'JARVIS',
       greeting: 'Hello sir',
       themeColor: '#050a12',
+      wakeWord: 'Jarvis',
+      wakeReplies: ['At your service, sir.', 'Right away, sir.'],
     },
-    { id: 'snow', label: 'Snow', productName: null, greeting: null, themeColor: null },
+    {
+      id: 'snow',
+      label: 'Snow',
+      productName: null,
+      greeting: null,
+      themeColor: null,
+      wakeWord: null,
+      wakeReplies: [],
+    },
   ],
 };
 

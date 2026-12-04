@@ -3,6 +3,14 @@
   "productName": "JARVIS",
   "greeting": "Hello sir, how may I help you today?",
   "themeColor": "#050a12",
+  "wakeWord": "Jarvis",
+  "wakeReplies": [
+    "At your service, sir.",
+    "Right away, sir.",
+    "As you wish.",
+    "On it, sir. Shall I alert the press?",
+    "Of course, sir. Running the numbers."
+  ],
   "style": {
     "color-scheme": "dark",
     "--radius-sm": "3px",
@@ -109,6 +117,19 @@
         "border-right": "0",
         "animation": "none"
       }
+    },
+    "&[data-summoned]": {
+      ".wordmark, .wordmark-small": {
+        "border-radius": "var(--radius-pill)",
+        "animation": "jarvis-summon 1.2s ease-out 2"
+      }
+    },
+    "@media (prefers-reduced-motion: reduce)": {
+      "&[data-summoned]": {
+        ".wordmark, .wordmark-small": {
+          "animation": "none"
+        }
+      }
     }
   },
   "keyframes": {
@@ -117,6 +138,22 @@
     },
     "jarvis-caret": {
       "50%": { "border-color": "transparent" }
+    },
+    "jarvis-summon": {
+      "0%": {
+        "filter": "drop-shadow(0 0 3px rgb(63 208 255 / 0.7))",
+        "box-shadow": "0 0 0 0 rgb(63 208 255 / 0.55)",
+        "scale": "1"
+      },
+      "35%": {
+        "filter": "drop-shadow(0 0 14px rgb(126 227 255 / 1))",
+        "scale": "1.08"
+      },
+      "100%": {
+        "filter": "drop-shadow(0 0 3px rgb(63 208 255 / 0.7))",
+        "box-shadow": "0 0 0 18px rgb(63 208 255 / 0)",
+        "scale": "1"
+      }
     }
   }
 }

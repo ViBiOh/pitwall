@@ -97,3 +97,4 @@ export const ICON_MEDIUM = 16;
 export const ICON_LARGE = 18;
 export const ICON_XLARGE = 20;
 export const COMMAND_MENU_MAX = 50;
+export const WAKE_EFFECT_MS = 2400;

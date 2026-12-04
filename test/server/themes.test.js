@@ -54,6 +54,8 @@ describe('loadThemes', () => {
         productName: 'NEON',
         greeting: 'Hi',
         themeColor: '#101010',
+        wakeWord: 'Neo',
+        wakeReplies: ['Follow the white rabbit.'],
         style: {
           '--bg': '#101010',
           '.topbar': { background: ['url(/themes/neon/glow.svg)', 'var(--bg)'] },
@@ -66,8 +68,24 @@ describe('loadThemes', () => {
     });
     const loaded = await loadThemes(root);
     assert.deepEqual(loaded.themes, [
-      { id: 'autumn', label: 'Autumn', productName: null, greeting: null, themeColor: null },
-      { id: 'neon', label: 'Neon', productName: 'NEON', greeting: 'Hi', themeColor: '#101010' },
+      {
+        id: 'autumn',
+        label: 'Autumn',
+        productName: null,
+        greeting: null,
+        themeColor: null,
+        wakeWord: null,
+        wakeReplies: [],
+      },
+      {
+        id: 'neon',
+        label: 'Neon',
+        productName: 'NEON',
+        greeting: 'Hi',
+        themeColor: '#101010',
+        wakeWord: 'Neo',
+        wakeReplies: ['Follow the white rabbit.'],
+      },
     ]);
     assert.equal(
       cssOf(loaded),
@@ -107,6 +125,22 @@ describe('loadThemes', () => {
     'an unknown field': { 'neon/theme.json': { label: 'Neon', colors: {} } },
     'a theme color that is not #rrggbb': {
       'neon/theme.json': { label: 'Neon', themeColor: 'red' },
+    },
+    'a wake word with a space': {
+      'neon/theme.json': { label: 'Neon', wakeWord: 'hey neo' },
+    },
+    'a wake word of one letter': { 'neon/theme.json': { label: 'Neon', wakeWord: 'n' } },
+    'wake replies without a wake word': {
+      'neon/theme.json': { label: 'Neon', wakeReplies: ['Hi'] },
+    },
+    'wake replies that are a string': {
+      'neon/theme.json': { label: 'Neon', wakeWord: 'Neo', wakeReplies: 'Hi' },
+    },
+    'an empty list of wake replies': {
+      'neon/theme.json': { label: 'Neon', wakeWord: 'Neo', wakeReplies: [] },
+    },
+    'a blank wake reply': {
+      'neon/theme.json': { label: 'Neon', wakeWord: 'Neo', wakeReplies: ['Hi', ' '] },
     },
     'a value that closes its rule': {
       'neon/theme.json': { label: 'Neon', style: { color: 'red; } body { color: blue' } },
