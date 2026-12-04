@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 920" width="1440" height="920" role="img" aria-labelledby="title desc">
+<title id="title">pitwall in a browser tab</title>
+<desc id="desc">The pitwall page with made up data. The sidebar lists sessions as cards grouped by project: one needs an answer, one runs, one idles with two background tasks, and past sessions show their branch. The open session shows its tool calls, finished background tasks, and a question from Claude with three options above the composer.</desc>
+<defs><clipPath id="frame"><rect width="1440" height="920" rx="16"/></clipPath></defs>
+<g clip-path="url(#frame)">
+<rect x="0" y="0" width="1440" height="920" rx="0" fill="#0f1012" stroke="none" stroke-width="1"/>
+<rect x="0" y="0" width="272" height="920" rx="0" fill="#0a0b0c" stroke="none" stroke-width="1"/>
+<line x1="272.5" y1="0" x2="272.5" y2="920" stroke="#26282c"/>
+<text x="18" y="32" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="16" font-weight="600" fill="#e8e9eb" text-anchor="start">pitwall</text>
+<rect x="196" y="13" width="64" height="27" rx="6" fill="#e0825f" stroke="none" stroke-width="1"/>
+<g transform="translate(206 19.5) scale(0.5833)" fill="none" stroke="#1a0f0a" stroke-width="3.43" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></g>
+<text x="224" y="31" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="600" fill="#1a0f0a" text-anchor="start">New</text>
+<rect x="12.5" y="62.5" width="247" height="30" rx="6" fill="none" stroke="#34373c" stroke-width="1"/>
+<g transform="translate(22 70.5) scale(0.5833)" fill="none" stroke="#9a9ea6" stroke-width="2.57" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></g>
+<text x="44" y="82" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="400" fill="#9a9ea6" text-anchor="start">All projects</text>
+<g transform="translate(238 70.5) scale(0.5833)" fill="none" stroke="#9a9ea6" stroke-width="2.57" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></g>
+<rect x="14.5" y="108.5" width="13" height="13" rx="3" fill="none" stroke="#34373c" stroke-width="1"/>
+<text x="36" y="119" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="400" fill="#9a9ea6" text-anchor="start">Show archived</text>
+<g transform="translate(186 108) scale(0.5417)" fill="none" stroke="#e0825f" stroke-width="2.77" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4l5 5"/><path d="M18 7l-7 7"/><path d="M11 14l-4 .5L4 20l8-1.5z"/></g>
+<text x="203" y="119" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="400" fill="#e0825f" text-anchor="start">Clean up…</text>
+<g transform="translate(18 149) scale(0.5833)" fill="none" stroke="#9a9ea6" stroke-width="2.57" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></g>
+<text x="40" y="160" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="600" fill="#e8e9eb" text-anchor="start">web-shop</text>
+<rect x="8.5" y="172.5" width="255" height="84" rx="10" fill="#17181b" stroke="#e0825f" stroke-width="1"/>
+<rect x="9" y="173" width="254" height="83" rx="10" fill="#e0825f" fill-opacity="0.14" stroke="none" stroke-width="1"/>
+<circle cx="25" cy="190" r="4" fill="#d9a441"/>
+<text x="37" y="195" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="14" font-weight="400" fill="#e8e9eb" text-anchor="start">Retry failed payme…</text>
+<circle cx="200" cy="190" r="4" fill="#e0825f"/>
+<text x="255" y="194" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#868a92" text-anchor="end">just now</text>
+<text x="21" y="219" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">Opus</text>
+<text x="59.4" y="219" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">Accept edits</text>
+<g transform="translate(150.6 209) scale(0.5000)" fill="none" stroke="#c17b72" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v10"/><path d="M7 18a2 2 0 1 0 0 .01"/><path d="M17 6a2 2 0 1 0 0 .01"/><path d="M17 8c0 5-10 3-10 6"/></g>
+<text x="166.6" y="219" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#c17b72" text-anchor="start">feat/retry</text>
+<rect x="21" y="235" width="44" height="8" rx="4" fill="#1e2024" stroke="#34373c" stroke-width="1"/>
+<rect x="21" y="235" width="16.72" height="8" rx="4" fill="#5fb98a" stroke="none" stroke-width="1"/>
+<text x="72" y="243" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">38%</text>
+<text x="106" y="243" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">$1.24</text>
+<text x="151" y="243" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">9 turns</text>
+<rect x="8.5" y="264.5" width="255" height="84" rx="10" fill="#17181b" stroke="#26282c" stroke-width="1"/>
+<circle cx="25" cy="282" r="4" fill="#e0825f"/>
+<text x="37" y="287" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="14" font-weight="400" fill="#e8e9eb" text-anchor="start">Migrate tests to n…</text>
+<text x="255" y="286" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#868a92" text-anchor="end">1m ago</text>
+<text x="21" y="311" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">Sonnet</text>
+<text x="72.6" y="311" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">Auto</text>
+<g transform="translate(111.0 301) scale(0.5000)" fill="none" stroke="#c17b72" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v10"/><path d="M7 18a2 2 0 1 0 0 .01"/><path d="M17 6a2 2 0 1 0 0 .01"/><path d="M17 8c0 5-10 3-10 6"/></g>
+<text x="127.0" y="311" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#c17b72" text-anchor="start">main</text>
+<rect x="21" y="327" width="44" height="8" rx="4" fill="#1e2024" stroke="#34373c" stroke-width="1"/>
+<rect x="21" y="327" width="26.84" height="8" rx="4" fill="#5fb98a" stroke="none" stroke-width="1"/>
+<text x="72" y="335" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">61%</text>
+<text x="106" y="335" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">$3.02</text>
+<text x="151" y="335" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">14 turns</text>
+<rect x="8.5" y="356.5" width="255" height="84" rx="10" fill="#17181b" stroke="#26282c" stroke-width="1"/>
+<circle cx="25" cy="374" r="3" fill="none" stroke="#e0825f" stroke-width="2"/>
+<text x="37" y="379" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="14" font-weight="400" fill="#e8e9eb" text-anchor="start">Nightly dependen…</text>
+<g transform="translate(190 367) scale(0.5000)" fill="none" stroke="#9a9ea6" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></g>
+<text x="204" y="378" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="11" font-weight="400" fill="#9a9ea6" text-anchor="start">2</text>
+<text x="255" y="378" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#868a92" text-anchor="end">6m ago</text>
+<text x="21" y="403" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">Haiku</text>
+<text x="66.0" y="403" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">Plan</text>
+<g transform="translate(104.4 393) scale(0.5000)" fill="none" stroke="#c17b72" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v10"/><path d="M7 18a2 2 0 1 0 0 .01"/><path d="M17 6a2 2 0 1 0 0 .01"/><path d="M17 8c0 5-10 3-10 6"/></g>
+<text x="120.4" y="403" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#c17b72" text-anchor="start">chore/deps</text>
+<rect x="21" y="419" width="44" height="8" rx="4" fill="#1e2024" stroke="#34373c" stroke-width="1"/>
+<rect x="21" y="419" width="9.68" height="8" rx="4" fill="#5fb98a" stroke="none" stroke-width="1"/>
+<text x="72" y="427" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">22%</text>
+<text x="106" y="427" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">$0.31</text>
+<text x="151" y="427" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">3 turns</text>
+<rect x="8.5" y="448.5" width="255" height="56" rx="10" fill="#17181b" stroke="#26282c" stroke-width="1"/>
+<text x="21" y="471" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="14" font-weight="400" fill="#9a9ea6" text-anchor="start">Fix flaky login test</text>
+<text x="255" y="470" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#868a92" text-anchor="end">2h ago</text>
+<g transform="translate(21 483) scale(0.5000)" fill="none" stroke="#c17b72" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v10"/><path d="M7 18a2 2 0 1 0 0 .01"/><path d="M17 6a2 2 0 1 0 0 .01"/><path d="M17 8c0 5-10 3-10 6"/></g>
+<text x="37" y="493" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#c17b72" text-anchor="start">fix/login-flake</text>
+<g transform="translate(18 531) scale(0.5833)" fill="none" stroke="#9a9ea6" stroke-width="2.57" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></g>
+<text x="40" y="542" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="600" fill="#e8e9eb" text-anchor="start">api-gateway</text>
+<rect x="8.5" y="554.5" width="255" height="56" rx="10" fill="#17181b" stroke="#26282c" stroke-width="1"/>
+<text x="21" y="577" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="14" font-weight="400" fill="#9a9ea6" text-anchor="start">Rate limiter design</text>
+<text x="255" y="576" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#868a92" text-anchor="end">1d ago</text>
+<g transform="translate(21 589) scale(0.5000)" fill="none" stroke="#c17b72" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v10"/><path d="M7 18a2 2 0 1 0 0 .01"/><path d="M17 6a2 2 0 1 0 0 .01"/><path d="M17 8c0 5-10 3-10 6"/></g>
+<text x="37" y="599" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#c17b72" text-anchor="start">docs/rate-limits</text>
+<rect x="8.5" y="618.5" width="255" height="56" rx="10" fill="#17181b" stroke="#26282c" stroke-width="1"/>
+<text x="21" y="641" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="14" font-weight="400" fill="#9a9ea6" text-anchor="start">Bump Go to 1.25</text>
+<text x="255" y="640" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#868a92" text-anchor="end">3d ago</text>
+<g transform="translate(21 653) scale(0.5000)" fill="none" stroke="#c17b72" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v10"/><path d="M7 18a2 2 0 1 0 0 .01"/><path d="M17 6a2 2 0 1 0 0 .01"/><path d="M17 8c0 5-10 3-10 6"/></g>
+<text x="37" y="663" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#c17b72" text-anchor="start">main</text>
+<line x1="0" y1="836.5" x2="272" y2="836.5" stroke="#26282c"/>
+<circle cx="22" cy="856" r="4" fill="#d46a9a"/>
+<text x="32" y="861" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="500" fill="#e8e9eb" text-anchor="start">devbox</text>
+<circle cx="192" cy="856" r="4" fill="#5fb98a"/>
+<text x="202" y="861" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">Connected</text>
+<text x="18" y="884" font-family="ui-monospace, &#x27;SF Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">/home/dev/web-shop</text>
+<text x="18" y="908" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="400" fill="#e0825f" text-anchor="start">Sign out</text>
+<line x1="272" y1="52.5" x2="1440" y2="52.5" stroke="#26282c"/>
+<text x="290" y="25" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="15" font-weight="600" fill="#e8e9eb" text-anchor="start">Retry failed payments</text>
+<rect x="462" y="12" width="78" height="22" rx="11" fill="#d9a441" fill-opacity="0.14" stroke="none" stroke-width="1"/>
+<text x="501" y="27" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="500" fill="#d9a441" text-anchor="middle">Needs you</text>
+<rect x="548" y="12" width="62" height="22" rx="11" fill="#1e2024" stroke="none" stroke-width="1"/>
+<circle cx="562" cy="23" r="3.5" fill="#5fb98a"/>
+<text x="572" y="27" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="500" fill="#9a9ea6" text-anchor="start">MCP</text>
+<g transform="translate(290 35) scale(0.5000)" fill="none" stroke="#9a9ea6" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></g>
+<text x="306" y="45" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">web-shop</text>
+<g transform="translate(370 35) scale(0.5000)" fill="none" stroke="#c17b72" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v10"/><path d="M7 18a2 2 0 1 0 0 .01"/><path d="M17 6a2 2 0 1 0 0 .01"/><path d="M17 8c0 5-10 3-10 6"/></g>
+<text x="386" y="45" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#c17b72" text-anchor="start">feat/retry</text>
+<rect x="1010.5" y="11.5" width="92" height="30" rx="6" fill="none" stroke="#34373c" stroke-width="1"/>
+<text x="1022" y="31" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="400" fill="#e8e9eb" text-anchor="start">Opus ★</text>
+<g transform="translate(1080 19.5) scale(0.5833)" fill="none" stroke="#9a9ea6" stroke-width="2.57" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></g>
+<rect x="1110.5" y="11.5" width="120" height="30" rx="6" fill="none" stroke="#34373c" stroke-width="1"/>
+<text x="1122" y="31" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="400" fill="#e8e9eb" text-anchor="start">Accept edits</text>
+<g transform="translate(1208 19.5) scale(0.5833)" fill="none" stroke="#9a9ea6" stroke-width="2.57" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></g>
+<rect x="1242" y="22" width="56" height="8" rx="4" fill="#1e2024" stroke="#34373c" stroke-width="1"/>
+<rect x="1242" y="22" width="21.28" height="8" rx="4" fill="#5fb98a" stroke="none" stroke-width="1"/>
+<text x="1306" y="31" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="400" fill="#9a9ea6" text-anchor="start">$1.24</text>
+<g transform="translate(1352 18) scale(0.6667)" fill="none" stroke="#9a9ea6" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z"/><path d="M7.5 10l3 2-3 2"/><path d="M12.5 14.5h4"/></g>
+<g transform="translate(1384 18) scale(0.6667)" fill="none" stroke="#9a9ea6" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></g>
+<g transform="translate(1414 18) scale(0.6667)" fill="none" stroke="#9a9ea6" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7.5 2 7.5H4S6 15 6 9"/><path d="M10 20a2 2 0 0 0 4 0"/></g>
+<rect x="856.5" y="72.5" width="409" height="62" rx="14" fill="#17181b" stroke="#26282c" stroke-width="1"/>
+<text x="873" y="98" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="14" font-weight="400" fill="#e8e9eb" text-anchor="start">Payments fail on a timeout now and then. Retry them</text>
+<text x="873" y="120" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="14" font-weight="400" fill="#e8e9eb" text-anchor="start">with backoff, and cover it with tests.</text>
+<text x="446" y="166" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="15" font-weight="400" fill="#e8e9eb" text-anchor="start">I’ll check how the payment client is called first.</text>
+<rect x="446.5" y="184.5" width="819" height="38" rx="10" fill="#17181b" stroke="#26282c" stroke-width="1"/>
+<g transform="translate(460 196) scale(0.5833)" fill="none" stroke="#5fb98a" stroke-width="3.43" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></g>
+<text x="484" y="208" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="600" fill="#e8e9eb" text-anchor="start">Read</text>
+<text x="524" y="208" font-family="ui-monospace, &#x27;SF Mono&#x27;, Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#9a9ea6" text-anchor="start">src/checkout/payment.js</text>
+<rect x="446.5" y="230.5" width="819" height="38" rx="10" fill="#17181b" stroke="#26282c" stroke-width="1"/>
+<g transform="translate(460 242) scale(0.5833)" fill="none" stroke="#5fb98a" stroke-width="3.43" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></g>
+<text x="484" y="254" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="600" fill="#e8e9eb" text-anchor="start">Grep</text>
+<text x="524" y="254" font-family="ui-monospace, &#x27;SF Mono&#x27;, Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#9a9ea6" text-anchor="start">chargeCard\(</text>
+<rect x="446.5" y="276.5" width="819" height="38" rx="10" fill="#17181b" stroke="#26282c" stroke-width="1"/>
+<g transform="translate(460 288) scale(0.5833)" fill="none" stroke="#5fb98a" stroke-width="3.43" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></g>
+<text x="484" y="300" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="600" fill="#e8e9eb" text-anchor="start">Edit</text>
+<text x="524" y="300" font-family="ui-monospace, &#x27;SF Mono&#x27;, Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#9a9ea6" text-anchor="start">src/checkout/payment.js</text>
+<text x="1252" y="300" font-family="ui-monospace, &#x27;SF Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#5fb98a" text-anchor="end">+18</text>
+<text x="1221.8" y="300" font-family="ui-monospace, &#x27;SF Mono&#x27;, Menlo, Consolas, monospace" font-size="12" font-weight="400" fill="#ef6b6b" text-anchor="end">−4</text>
+<rect x="446.5" y="322.5" width="819" height="38" rx="10" fill="#17181b" stroke="#26282c" stroke-width="1"/>
+<g transform="translate(460 334) scale(0.5833)" fill="none" stroke="#5fb98a" stroke-width="3.43" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></g>
+<text x="484" y="346" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="600" fill="#e8e9eb" text-anchor="start">Agent</text>
+<text x="532" y="346" font-family="ui-monospace, &#x27;SF Mono&#x27;, Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#9a9ea6" text-anchor="start">Review retry edge cases · code-reviewer</text>
+<text x="856.0" y="374" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#868a92" text-anchor="middle">Background task completed: Review retry edge cases</text>
+<rect x="446.5" y="390.5" width="819" height="38" rx="10" fill="#17181b" stroke="#26282c" stroke-width="1"/>
+<g transform="translate(460 402) scale(0.5833)" fill="none" stroke="#5fb98a" stroke-width="3.43" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></g>
+<text x="484" y="414" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="600" fill="#e8e9eb" text-anchor="start">Bash</text>
+<text x="524" y="414" font-family="ui-monospace, &#x27;SF Mono&#x27;, Menlo, Consolas, monospace" font-size="13" font-weight="400" fill="#9a9ea6" text-anchor="start">npm test -- checkout</text>
+<text x="856.0" y="442" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#868a92" text-anchor="middle">Background task completed: Run the checkout tests</text>
+<text x="446" y="478" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="15" font-weight="400" fill="#e8e9eb" text-anchor="start">All 18 checkout tests pass. One choice is yours before I set the default:</text>
+<rect x="446.5" y="534.5" width="819" height="286" rx="10" fill="#17181b" stroke="#34373c" stroke-width="1"/>
+<rect x="446" y="534" width="3" height="287" rx="0" fill="#e0825f" stroke="none" stroke-width="1"/>
+<g transform="translate(464 550) scale(0.6667)" fill="none" stroke="#e0825f" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.5"/><path d="M12 16.5h.01"/></g>
+<text x="488" y="563" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="14" font-weight="600" fill="#e8e9eb" text-anchor="start">Claude has a question</text>
+<rect x="656" y="549" width="58" height="20" rx="10" fill="#1e2024" stroke="none" stroke-width="1"/>
+<text x="685" y="563" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="middle">Retries</text>
+<text x="464" y="594" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="14" font-weight="500" fill="#e8e9eb" text-anchor="start">How many attempts should a failed payment get?</text>
+<rect x="464.5" y="610.5" width="783" height="50" rx="6" fill="#e0825f" fill-opacity="0.14" stroke="#e0825f" stroke-width="1"/>
+<rect x="464.5" y="610.5" width="783" height="50" rx="6" fill="none" stroke="#e0825f" stroke-width="1"/>
+<circle cx="484" cy="635" r="7" fill="none" stroke="#e0825f" stroke-width="1.5"/>
+<circle cx="484" cy="635" r="3.5" fill="#e0825f"/>
+<text x="502" y="631" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="500" fill="#e8e9eb" text-anchor="start">3 attempts (Recommended)</text>
+<text x="502" y="649" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">Covers short outages and keeps checkout under 5 seconds</text>
+<rect x="464.5" y="668.5" width="783" height="50" rx="6" fill="none" stroke="#26282c" stroke-width="1"/>
+<circle cx="484" cy="693" r="7" fill="none" stroke="#34373c" stroke-width="1.5"/>
+<text x="502" y="689" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="500" fill="#e8e9eb" text-anchor="start">5 attempts</text>
+<text x="502" y="707" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">More resilient, but a real failure takes longer to show</text>
+<rect x="464.5" y="726.5" width="783" height="50" rx="6" fill="none" stroke="#26282c" stroke-width="1"/>
+<circle cx="484" cy="751" r="7" fill="none" stroke="#34373c" stroke-width="1.5"/>
+<text x="502" y="747" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="500" fill="#e8e9eb" text-anchor="start">Only retry timeouts</text>
+<text x="502" y="765" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">Card declines fail at once, timeouts get 3 attempts</text>
+<rect x="464" y="790" width="90" height="32" rx="6" fill="#e0825f" stroke="none" stroke-width="1"/>
+<text x="509" y="811" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="600" fill="#1a0f0a" text-anchor="middle">Answer</text>
+<rect x="562.5" y="790.5" width="70" height="31" rx="6" fill="none" stroke="#34373c" stroke-width="1"/>
+<text x="597" y="811" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="13" font-weight="500" fill="#e8e9eb" text-anchor="middle">Skip</text>
+<rect x="446.5" y="840.5" width="819" height="60" rx="14" fill="#17181b" stroke="#34373c" stroke-width="1"/>
+<text x="464" y="876" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="15" font-weight="400" fill="#868a92" text-anchor="start">Message Claude…</text>
+<g transform="translate(1174 860) scale(0.7500)" fill="none" stroke="#9a9ea6" stroke-width="2.00" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></g>
+<rect x="1208" y="852" width="42" height="36" rx="8" fill="#e0825f" stroke="none" stroke-width="1"/>
+<g transform="translate(1220 861) scale(0.7500)" fill="none" stroke="#1a0f0a" stroke-width="2.67" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></g>
+</g></svg>

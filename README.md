@@ -9,6 +9,8 @@ pitwall runs on a remote host (a dev box, a VM, a server) next to your code, and
 - A panel for each session's MCP servers (status, reconnect, enable, sign in), background tasks and images in messages.
 - No build step, no database, no account: one Node process and files in your state directory.
 
+<p align="center"><img src="docs/assets/screenshot.svg" alt="The pitwall page with made up data. The sidebar lists sessions as cards grouped by project, each with its status, model, mode, branch, context use, cost and turns: one session needs an answer, one is running, one is idle with two background tasks. The open session shows its file reads, an edit, a review subagent and a test run that finished in the background, and a question from Claude with three options above the composer." width="100%"></p>
+
 ## How it works
 
 <p align="center"><img src="docs/assets/architecture.svg" alt="The browser on your laptop opens 127.0.0.1:33044, which ssh forwards through the SSH tunnel to a Unix socket with mode 0600 on the remote host. pitwall, one Node process, checks every request and drives Claude Code sessions through the Claude Agent SDK. The sessions use your repositories, tools, hooks, MCP servers and settings on the host, and reach the Anthropic API as Claude Code does in a terminal." width="100%"></p>
