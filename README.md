@@ -131,7 +131,7 @@ Using the page:
 - **Model and context:** the model selector shows the model of the session and switches it among those Claude Code offers. The bar next to the cost fills with the context in use; hover it for the percentage and token counts. When autocompact is off in Claude Code, a Compact button appears next to it once the bar turns yellow (70%), and asks before it compacts.
 - **Skills:** start a message with `/` in a live session to pick one of its skills or custom commands. The list narrows as you type; Up and Down move, Tab or Enter fills in the name, Esc closes the list.
 - **Earlier messages:** in an empty message box, Up brings back your last message in the session, ready to edit and send again, and Up again goes further back; Down comes forward, back to an empty box. Editing a recalled message makes it yours: the arrows then move the caret.
-- **Go to session:** Alt+K searches every project for a session by words of its title or project, live sessions first, then past ones as far as the sidebar has loaded them (all projects, or the one its filter shows). Up and Down move, Enter opens, Esc closes.
+- **Go to session:** Alt+K (or Cmd+K on macOS) searches every project for a session by words of its title or project, live sessions first, then past ones as far as the sidebar has loaded them (all projects, or the one its filter shows). Up and Down move, Enter opens, Esc closes.
 - **Images:** paste, drop or attach up to 4 images per message. Click an image of a sent message to view it.
 - **Background work:** a session with background tasks (subagents, shells, monitors) shows as running in the background while idle. The progress lines of subagents come from extra model calls that Claude Code makes (`agentProgressSummaries`), which count against your usage.
 - **Approvals:** requests appear in a card above the composer.
@@ -150,7 +150,7 @@ Using the page:
 | Alt+Shift+N       | New session in a chosen directory               |
 | Alt+L             | Show or hide the activity panel                 |
 | Alt+Up / Alt+Down | Previous or next session                        |
-| Alt+K             | Go to any session by title or project           |
+| Alt+K, or Cmd+K   | Go to any session by title or project           |
 | Up / Down         | In an empty message box: earlier messages       |
 | Ctrl+V or Cmd+V   | Paste an image into the message                 |
 | /                 | Focus the message box                           |

@@ -103,6 +103,11 @@ export function resolveKey(input, ctx) {
     return command ? { command, prevent: true } : null;
   }
 
+  // Cmd+K, the switcher key of most Mac apps; only Ctrl+K belongs to the browser there
+  if (metaKey && !ctrlKey && !shiftKey && code === 'KeyK') {
+    return repeat ? null : { command: 'quickSwitch', prevent: true };
+  }
+
   if (ctrlKey || metaKey) {
     return null;
   }

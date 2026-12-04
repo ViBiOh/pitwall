@@ -152,6 +152,27 @@ describe('resolveKey', () => {
       { inEditable: true },
       null,
     ],
+    'Cmd+K opens the switcher, even from a message being written': [
+      { key: 'k', code: 'KeyK', metaKey: true },
+      { inComposer: true, inEditable: true },
+      { command: 'quickSwitch', prevent: true },
+    ],
+    'Cmd+K held down opens the switcher once': [
+      { key: 'k', code: 'KeyK', metaKey: true, repeat: true },
+      {},
+      null,
+    ],
+    'Cmd+Shift+K is left to the browser': [
+      { key: 'k', code: 'KeyK', metaKey: true, shiftKey: true },
+      {},
+      null,
+    ],
+    'Ctrl+K is left to the browser': [{ key: 'k', code: 'KeyK', ctrlKey: true }, {}, null],
+    'Cmd with another key is left to the browser': [
+      { key: 'l', code: 'KeyL', metaKey: true },
+      {},
+      null,
+    ],
     'Alt with an unknown key does nothing': [
       { code: 'KeyZ', altKey: true },
       { pending: PENDING },
