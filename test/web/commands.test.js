@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { COMMAND_MENU_MAX } from '../../src/web/js/constants.js';
-import { commandQuery, completeCommand, matchCommands } from '../../src/web/js/lib/commands.js';
+import {
+  commandQuery,
+  completeCommand,
+  matchCommands,
+  shellCommandOf,
+} from '../../src/web/js/lib/commands.js';
 
 /** @param {string} name @param {string} [description] */
 const skill = (name, description = '') => ({ name, description, argumentHint: '' });
@@ -13,6 +18,23 @@ const SKILLS = [
   skill('review', 'Review a pull request'),
   skill('simplify', 'Clean up the code'),
 ];
+
+describe('shellCommandOf', () => {
+  const cases = {
+    'a command': { text: '!ls -la', want: 'ls -la' },
+    'spaces around it': { text: '!  make test \n', want: 'make test' },
+    'a lone mark': { text: '!', want: '' },
+    'a message': { text: 'ls', want: null },
+    'a space first': { text: ' !ls', want: null },
+    'a mark later': { text: 'say !hi', want: null },
+    'an empty message': { text: '', want: null },
+  };
+  for (const [name, { text, want }] of Object.entries(cases)) {
+    it(name, () => {
+      assert.equal(shellCommandOf(text), want);
+    });
+  }
+});
 
 describe('commandQuery', () => {
   const cases = {

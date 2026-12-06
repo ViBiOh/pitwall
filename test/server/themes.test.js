@@ -32,7 +32,9 @@ const cssOf = (loaded) => String(loaded.files.get(THEMES_CSS)?.body);
 describe('loadThemes', () => {
   it('loads every theme shipped under src/web/themes', async () => {
     const loaded = await loadThemes(WEB_ROOT);
-    const folders = (await readdir(join(WEB_ROOT, 'themes'))).sort();
+    const folders = (await readdir(join(WEB_ROOT, 'themes')))
+      .filter((name) => !name.startsWith('.'))
+      .sort();
     assert.deepEqual(loaded.themes.map((theme) => theme.id).sort(), folders);
     for (const folder of folders) {
       assert.ok(cssOf(loaded).includes(`:root[data-theme='${folder}'] {`), folder);
@@ -45,6 +47,20 @@ describe('loadThemes', () => {
     assert.deepEqual(loaded.themes, []);
     assert.deepEqual([...loaded.files.keys()], [THEMES_CSS]);
     assert.equal(cssOf(loaded), '\n');
+  });
+
+  it('skips dot files such as .DS_Store, and does not serve them', async (t) => {
+    const root = await webRootWith(t, {
+      '.DS_Store': 'x',
+      'neon/theme.json': { label: 'Neon' },
+      'neon/.DS_Store': 'x',
+    });
+    const loaded = await loadThemes(root);
+    assert.deepEqual(
+      loaded.themes.map((theme) => theme.id),
+      ['neon'],
+    );
+    assert.deepEqual([...loaded.files.keys()], [THEMES_CSS]);
   });
 
   it('builds the stylesheet, the list by label and the SVG files of each theme', async (t) => {

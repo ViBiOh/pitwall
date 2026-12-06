@@ -20,6 +20,7 @@ import { toContextUsage, toModelOptions } from './models.js';
 import { createNormalizer } from './normalize.js';
 import { createPermissionBroker } from './permission-broker.js';
 import { createScrubber } from './scrub.js';
+import { shellContent } from './shell-tags.js';
 import { toSkills } from './skills.js';
 import { createTrace } from './trace.js';
 
@@ -35,12 +36,42 @@ import { createTrace } from './trace.js';
 /** @typedef {import('../protocol.js').ModelOption} ModelOption */
 /** @typedef {import('../protocol.js').ContextUsage} ContextUsage */
 /** @typedef {import('../protocol.js').Skill} Skill */
+/** @typedef {import('./shell.js').ShellResult} ShellResult */
+/**
+ * A message the server keeps until Claude Code is done with what came before it: a `!` command,
+ * or a message sent after one that has not run yet.
+ * @typedef {{kind: 'shell', uuid: string, command: string, bytes: number}
+ *   | {kind: 'message', uuid: string, text: string, images: ImageAttachment[], bytes: number}} HeldItem
+ */
+/** @typedef {{uuid: string, command: string, kill: () => void, cancelled: boolean}} RunningShell */
+
+/** @type {Omit<ShellResult, 'durationMs'>} */
+const NEVER_RAN = {
+  stdout: '',
+  stderr: '',
+  exitCode: null,
+  signal: null,
+  timedOut: false,
+  cancelled: true,
+  truncated: false,
+};
 
 /**
  * @param {string | undefined} value
  * @returns {PermissionMode | undefined}
  */
 const knownMode = (value) => PERMISSION_MODES.find((mode) => mode === value);
+
+/** @param {ShellResult} result */
+function shellOutcome({ exitCode, signal, timedOut, cancelled }) {
+  if (cancelled) {
+    return 'cancelled';
+  }
+  if (timedOut) {
+    return 'timed out';
+  }
+  return exitCode === null ? `signal ${signal ?? 'unknown'}` : `exit ${exitCode}`;
+}
 
 /** @param {string} text */
 const toTitle = (text) => text.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX_CHARS);
@@ -84,6 +115,11 @@ export class LiveSession {
   #unstarted = 0;
   /** @type {number[]} bytes of every message that waits for its turn, oldest first */
   #queuedSizes = [];
+  /** @type {HeldItem[]} oldest first; Claude Code has not seen them */
+  #held = [];
+  /** @type {RunningShell | null} */
+  #shell = null;
+  #shellRunner;
   #prefillTrimmed;
   #turns = 0;
   #lastActivityAt;
@@ -119,10 +155,12 @@ export class LiveSession {
    * @param {boolean} deps.resume
    * @param {string | null} deps.resumedFromBranch branch the transcript recorded last, null for a new session
    * @param {(cwd: string) => Promise<string | null>} deps.readBranch
+   * @param {import('./shell.js').CreateShellRunner} deps.createShell
    * @param {string | null} deps.title
    * @param {{events: SessionEvent[], trimmed: boolean} | null} deps.prefill
    * @param {string | null} deps.prompt
    * @param {ImageAttachment[]} deps.images
+   * @param {boolean} [deps.shell] the prompt is a `!` command
    * @param {string | null} [deps.model] picked once Claude Code offers it, as after a restart
    * @param {number | null} [deps.costUsd] spent before a restart, which a new Claude Code process does not count
    */
@@ -141,10 +179,12 @@ export class LiveSession {
     resume,
     resumedFromBranch,
     readBranch,
+    createShell,
     title,
     prefill,
     prompt,
     images,
+    shell = false,
     model = null,
     costUsd = null,
   }) {
@@ -153,6 +193,7 @@ export class LiveSession {
     this.#agent = agent;
     this.trace = createTrace({ now, secrets });
     this.#scrub = createScrubber(secrets);
+    this.#shellRunner = createShell({ env, cwd, scrub: this.#scrub });
     this.#normalizer = createNormalizer({
       mode: 'live',
       now,
@@ -221,7 +262,7 @@ export class LiveSession {
       void this.#measureContext();
     }
     if (prompt || images.length > 0) {
-      this.send(prompt ?? '', images);
+      this.send(prompt ?? '', images, { shell });
     }
     void this.#pump(log);
     void this.#refreshBranch();
@@ -256,7 +297,8 @@ export class LiveSession {
       turns: this.#turns,
       pending: this.broker.pendingCount(),
       // The first message still waiting for an answer is the one the running turn works on
-      queued: this.#turnActive ? Math.max(0, this.#queuedSizes.length - 1) : 0,
+      queued:
+        (this.#turnActive ? Math.max(0, this.#queuedSizes.length - 1) : 0) + this.#held.length,
       backgroundTasks: this.#tasks.length,
       attention: this.broker.oldestPending(),
       costUsd: this.#costUsd,
@@ -298,58 +340,87 @@ export class LiveSession {
   }
 
   /**
-   * @param {string} text
+   * A `!` command waits for everything sent before it, and whatever is sent after it waits for
+   * its output, which goes to Claude as one message once the command ends.
+   * @param {string} text the command itself when shell is set
    * @param {ImageAttachment[]} [images]
+   * @param {{shell?: boolean}} [options]
    * @returns {string}
    */
-  send(text, images = []) {
+  send(text, images = [], { shell = false } = {}) {
     if (this.#failed) {
       throw new DomainError('not_live', 'Session has failed; resume it');
+    }
+    if (shell && (images.length > 0 || text.trim() === '')) {
+      throw new DomainError('bad_request', 'A shell command needs a command and no images');
     }
     const bytes = images.reduce((sum, image) => sum + image.data.length, text.length);
     this.#assertRoom(bytes);
     const uuid = randomUUID();
     if (!this.#titled) {
-      const title = toTitle(text);
+      const title = toTitle(shell ? `!${text}` : text);
       if (title !== '') {
         this.#title = title;
         this.#titled = true;
       }
     }
-    this.#log.append({
-      type: 'user',
-      uuid,
-      text,
-      ...(images.length > 0 && { images: images.map(imageMeta) }),
-    });
-    this.#turnActive = true;
-    this.#unstarted += 1;
-    this.#queuedSizes.push(bytes);
-    this.#input.push({
-      type: 'user',
-      message: { role: 'user', content: toContent(text, images) },
-      parent_tool_use_id: null,
-      origin: { kind: 'human' },
-      uuid,
-    });
+    if (shell) {
+      this.#log.append({ type: 'shell', uuid, command: text });
+      this.#held.push({ kind: 'shell', uuid, command: text, bytes });
+    } else {
+      this.#log.append({
+        type: 'user',
+        uuid,
+        text,
+        ...(images.length > 0 && { images: images.map(imageMeta) }),
+      });
+      if (this.#held.length > 0 || this.#shell !== null) {
+        this.#held.push({ kind: 'message', uuid, text, images, bytes });
+      } else {
+        this.#deliver(uuid, toContent(text, images), bytes);
+      }
+    }
     this.#touch();
+    this.#drainHeld();
     return uuid;
   }
 
+  /**
+   * A hard stop: the running command is killed, and nothing queued runs, neither what the server
+   * holds nor what Claude Code has queued. Claude Code is asked to stop only when it works: an
+   * interrupt it never needed would label a later, unrelated failure as interrupted.
+   */
   async interrupt() {
-    const busy = this.#turnActive || this.#unstarted > 0 || this.broker.pendingCount() > 0;
-    if (this.#failed || !busy) {
+    const claudeBusy = this.#turnActive || this.#unstarted > 0 || this.broker.pendingCount() > 0;
+    if (this.#failed || (!claudeBusy && this.#shell === null && this.#held.length === 0)) {
       return;
     }
-    this.#interruptRequested = true;
-    this.broker.cancelAll();
-    try {
-      await this.#query.interrupt();
-    } catch (err) {
-      this.#interruptRequested = false;
-      throw err;
+    if (this.#shell) {
+      this.#shell.cancelled = true;
+      this.#shell.kill();
     }
-    this.#log.append({ type: 'notice', level: 'info', text: 'Interrupted' });
+    let dropped = this.#held.filter((item) => item.kind === 'message').length;
+    this.#cancelHeldShells();
+    this.#held = [];
+    if (claudeBusy) {
+      this.#interruptRequested = true;
+      this.broker.cancelAll();
+      try {
+        const receipt = await this.#query.interrupt({ cancelQueued: true });
+        dropped += receipt?.cancelled?.length ?? 0;
+      } catch (err) {
+        this.#interruptRequested = false;
+        this.#onChange();
+        throw err;
+      }
+    }
+    const plural = dropped === 1 ? '' : 's';
+    this.#log.append({
+      type: 'notice',
+      level: 'info',
+      text: dropped > 0 ? `Interrupted, ${dropped} queued message${plural} dropped` : 'Interrupted',
+    });
+    this.#onChange();
   }
 
   /**
@@ -394,7 +465,8 @@ export class LiveSession {
     return {
       id: this.#sdkSessionId ?? this.id,
       permissionMode: this.#mode,
-      model: this.#model,
+      // A restored model is only applied once the model list loads, and must survive a restart before
+      model: this.#model ?? this.#wantedModel,
       costUsd: this.#costUsd,
     };
   }
@@ -431,6 +503,9 @@ export class LiveSession {
       return;
     }
     this.#closing = true;
+    this.#shell?.kill();
+    this.#shell = null;
+    this.#held = [];
     this.broker.cancelAll();
     this.#input.close();
     this.#query.close();
@@ -440,10 +515,14 @@ export class LiveSession {
     }
   }
 
-  /** @param {number} bytes */
+  /**
+   * Held messages count apart from #queuedSizes, which follows what Claude Code reports.
+   * @param {number} bytes
+   */
   #assertRoom(bytes) {
-    const queuedBytes = this.#queuedSizes.reduce((sum, size) => sum + size, 0);
-    if (this.#queuedSizes.length >= MAX_QUEUED_MESSAGES || queuedBytes + bytes > MAX_QUEUED_BYTES) {
+    const sizes = [...this.#queuedSizes, ...this.#held.map((item) => item.bytes)];
+    const queuedBytes = sizes.reduce((sum, size) => sum + size, 0);
+    if (sizes.length >= MAX_QUEUED_MESSAGES || queuedBytes + bytes > MAX_QUEUED_BYTES) {
       throw new DomainError(
         'queue_full',
         'Too many messages are waiting for Claude Code; wait for the current turn',
@@ -458,10 +537,106 @@ export class LiveSession {
     if (this.broker.pendingCount() > 0) {
       return 'awaiting';
     }
-    if (this.#turnActive) {
+    if (this.#turnActive || this.#shell !== null) {
       return 'running';
     }
     return this.#tasks.length > 0 ? 'background' : 'idle';
+  }
+
+  /**
+   * @param {string} uuid
+   * @param {unknown} content
+   * @param {number} bytes
+   */
+  #deliver(uuid, content, bytes) {
+    this.#turnActive = true;
+    this.#unstarted += 1;
+    this.#queuedSizes.push(bytes);
+    this.#input.push({
+      type: 'user',
+      message: { role: 'user', content },
+      parent_tool_use_id: null,
+      origin: { kind: 'human' },
+      uuid,
+    });
+  }
+
+  /**
+   * Claude Code takes every message it is given at once and folds them into its turns, so a
+   * command can only wait for it here: it starts once nothing is outstanding.
+   */
+  #drainHeld() {
+    if (
+      this.#closing ||
+      this.#failed ||
+      this.#turnActive ||
+      this.#unstarted > 0 ||
+      this.broker.pendingCount() > 0 ||
+      this.#shell !== null
+    ) {
+      return;
+    }
+    const head = this.#held[0];
+    if (head?.kind === 'message') {
+      this.#releaseMessages();
+    } else if (head?.kind === 'shell') {
+      this.#held.shift();
+      this.#startShell(head);
+    }
+  }
+
+  // Messages up to the next command go to Claude Code, which keeps them in order behind its work
+  #releaseMessages() {
+    while (this.#held[0]?.kind === 'message') {
+      const item = /** @type {Extract<HeldItem, {kind: 'message'}>} */ (this.#held.shift());
+      this.#deliver(item.uuid, toContent(item.text, item.images), item.bytes);
+    }
+  }
+
+  /** @param {Extract<HeldItem, {kind: 'shell'}>} item */
+  #startShell({ uuid, command }) {
+    const { promise, kill } = this.#shellRunner.run(command);
+    const running = { uuid, command, kill, cancelled: false };
+    this.#shell = running;
+    this.#onChange();
+    promise.then(
+      (result) => this.#shellDone(running, result),
+      (err) => {
+        this.#traceFailure('shell failed', err);
+        this.#shellDone(running, { ...NEVER_RAN, durationMs: 0 });
+      },
+    );
+  }
+
+  /**
+   * @param {RunningShell} running
+   * @param {ShellResult} result
+   */
+  #shellDone(running, result) {
+    if (this.#shell !== running || this.#closing || this.#failed) {
+      return;
+    }
+    this.#shell = null;
+    // A command that ended right before the interrupt reached it still counts as cancelled
+    const final = { ...result, cancelled: result.cancelled || running.cancelled };
+    this.#log.append({ type: 'shell_result', uuid: running.uuid, ...final });
+    this.trace.add('tool', `shell ${shellOutcome(final)}`, null);
+    if (!final.cancelled) {
+      const content = shellContent(running.command, result);
+      const bytes = content.reduce((sum, block) => sum + block.text.length, 0);
+      this.#deliver(running.uuid, content, bytes);
+      this.#releaseMessages();
+    }
+    this.#touch();
+    this.#drainHeld();
+  }
+
+  #cancelHeldShells() {
+    const shells = this.#held.filter((item) => item.kind === 'shell');
+    this.#held = this.#held.filter((item) => item.kind !== 'shell');
+    for (const { uuid } of shells) {
+      this.#log.append({ type: 'shell_result', uuid, ...NEVER_RAN, durationMs: 0 });
+    }
   }
 
   /** @param {BackgroundTask[]} tasks */
@@ -545,6 +720,8 @@ export class LiveSession {
         this.#onChange();
         void this.#measureContext();
         void this.#refreshBranch();
+        // A result without a queued count reads as idle above, so it must free held items too
+        this.#drainHeld();
         break;
       case 'working':
         if (!this.#turnActive) {
@@ -563,6 +740,9 @@ export class LiveSession {
           this.#unstarted = 0;
         }
         this.#onChange();
+        if (output.state === 'idle') {
+          this.#drainHeld();
+        }
         break;
     }
   }
@@ -648,6 +828,18 @@ export class LiveSession {
     }
     this.#failed = true;
     this.#error = message;
+    if (this.#shell) {
+      this.#shell.kill();
+      this.#log.append({
+        type: 'shell_result',
+        uuid: this.#shell.uuid,
+        ...NEVER_RAN,
+        durationMs: 0,
+      });
+      this.#shell = null;
+    }
+    this.#cancelHeldShells();
+    this.#held = [];
     this.#log.append({ type: 'notice', level: 'error', text: message });
     this.broker.cancelAll();
     this.#query.close();

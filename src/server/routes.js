@@ -125,8 +125,11 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
       '/api/sessions/:id/messages',
       ({ params, body }) => {
         const session = requireSession(params.id);
-        const { text, images } = parseSendMessage(body);
-        return { status: HTTP_STATUS.ACCEPTED, body: { uuid: session.send(text, images) } };
+        const { text, images, shell } = parseSendMessage(body);
+        return {
+          status: HTTP_STATUS.ACCEPTED,
+          body: { uuid: session.send(text, images, { shell: shell === true }) },
+        };
       },
       MAX_IMAGE_BODY_BYTES,
     ],

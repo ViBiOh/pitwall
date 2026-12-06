@@ -246,6 +246,48 @@ describe('transcript reducer', () => {
     assert.equal(toolItem(after, 't:t1').rev, toolItem(before, 't:t1').rev + 1);
   });
 
+  it('shows a ! command as one item that its result completes', () => {
+    const shellResult = {
+      stdout: 'out',
+      stderr: '',
+      exitCode: 1,
+      signal: null,
+      timedOut: false,
+      cancelled: false,
+      truncated: true,
+      durationMs: 40,
+    };
+    const cases = {
+      'command then result': [
+        event('shell', { uuid: 'c1', command: 'make' }),
+        event('shell_result', { uuid: 'c1', ...shellResult }),
+      ],
+      'a result alone, as from a history cut before its command': [
+        event('shell_result', { uuid: 'c1', ...shellResult }),
+      ],
+    };
+    for (const [name, events] of Object.entries(cases)) {
+      const next = run(events);
+      assert.deepEqual(next.order, ['s:c1'], name);
+      const item = next.items['s:c1'];
+      assert.equal(item.kind, 'shell', name);
+      assert.deepEqual(item.kind === 'shell' && item.result, shellResult, name);
+    }
+    const waiting = run([event('shell', { uuid: 'c2', command: 'ls' })]);
+    const item = waiting.items['s:c2'];
+    assert.deepEqual(item.kind === 'shell' && [item.command, item.result], ['ls', null]);
+  });
+
+  it('keeps a command in its place among messages', () => {
+    const next = run([
+      event('user', { uuid: 'u1', text: 'hi' }),
+      event('shell', { uuid: 'c1', command: 'ls' }),
+      event('user', { uuid: 'u2', text: 'then' }),
+      event('shell', { uuid: 'c1', command: 'ls' }),
+    ]);
+    assert.deepEqual(next.order, ['u:u1', 's:c1', 'u:u2']);
+  });
+
   it('builds a transcript from history events', () => {
     const events = [
       event('user', { uuid: 'u1', text: 'hi' }, 1),

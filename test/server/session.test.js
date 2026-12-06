@@ -422,6 +422,12 @@ test('the cost spent before a restart stays, and the new spend adds to it', asyn
   assert.equal(session.liveEntry().costUsd, 1.75);
 });
 
+test('a restored model is saved for the next restart before the model list applies it', async () => {
+  const { manager } = setup();
+  const session = await manager.create({ model: 'opus' });
+  assert.equal(session.liveEntry().model, 'opus');
+});
+
 test('the first init loads the models once and measures the context', async () => {
   const { manager, queries } = setup();
   const session = await manager.create({});

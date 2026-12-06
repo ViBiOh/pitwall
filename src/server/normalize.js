@@ -1,5 +1,6 @@
 import { MILLIS_PER_SECOND } from './constants.js';
 import { imageMeta, isImageMediaType } from './images.js';
+import { parseShellText } from './shell-tags.js';
 import { clipTaskText, createTaskTracker } from './tasks.js';
 
 /** @typedef {import('./sdk.js').SDKMessage} SDKMessage */
@@ -141,6 +142,9 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
   /** @type {Map<string, string[]>} */
   const blockQueues = new Map();
   let currentMessageId = '';
+  // Claude Code writes the output of a `!` command as a message of its own after the command
+  /** @type {string | null} */
+  let shellAwaitingOutput = null;
 
   /**
    * @param {StreamMessage} msg
@@ -263,6 +267,11 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
     if (mode === 'live' || msg.isSynthetic || (text === '' && images.length === 0)) {
       return [];
     }
+    const shell = images.length === 0 ? parseShellText(text) : null;
+    if (shell) {
+      return shellEvents(msg.uuid, shell);
+    }
+    shellAwaitingOutput = null;
     return [
       asEvent({
         type: 'user',
@@ -271,6 +280,39 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
         ...(images.length > 0 && { images }),
       }),
     ];
+  }
+
+  /**
+   * @param {string} uuid
+   * @param {NonNullable<ReturnType<typeof parseShellText>>} shell
+   * @returns {Output[]}
+   */
+  function shellEvents(uuid, { command, output }) {
+    /** @type {Output[]} */
+    const out = [];
+    let shellUuid = uuid;
+    if (command === null) {
+      shellUuid = shellAwaitingOutput ?? uuid;
+    } else {
+      out.push(asEvent({ type: 'shell', uuid, command }));
+    }
+    shellAwaitingOutput = command !== null && output === null ? uuid : null;
+    if (output) {
+      out.push(
+        asEvent({
+          type: 'shell_result',
+          uuid: shellUuid,
+          ...output,
+          exitCode: null,
+          signal: null,
+          timedOut: false,
+          cancelled: false,
+          truncated: false,
+          durationMs: 0,
+        }),
+      );
+    }
+    return out;
   }
 
   /**

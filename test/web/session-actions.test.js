@@ -31,8 +31,8 @@ beforeEach(() => {
   sendFails = null;
   actions = createSessionActions({
     api: {
-      send: async (sessionId, text, images = []) => {
-        log.push(`send ${sessionId} ${text} ${images.length}`);
+      send: async (sessionId, text, images = [], shell = false) => {
+        log.push(`send ${sessionId} ${text} ${images.length}${shell ? ' shell' : ''}`);
         if (sendFails) {
           throw sendFails;
         }
@@ -57,6 +57,23 @@ describe('session actions send', () => {
   it('sends to the live session on screen', async () => {
     assert.equal(await actions.send('hi', []), true);
     assert.deepEqual(log, ['send s1 hi 0']);
+  });
+
+  it('sends a command with the shell flag to a live, a new and a past session', async () => {
+    assert.equal(await actions.send('ls', [], { shell: true }), true);
+    assert.deepEqual(log, ['send s1 ls 0 shell']);
+
+    state = draftState();
+    await actions.send('pwd', [], { shell: true });
+    state = run([{ type: 'route/changed', route: { view: 'session', id: PAST_ID } }], state);
+    await actions.send('git log', [], { shell: true });
+    assert.deepEqual(
+      created.map(({ resume, prompt, shell, images }) => ({ resume, prompt, shell, images })),
+      [
+        { resume: undefined, prompt: 'pwd', shell: true, images: undefined },
+        { resume: PAST_ID, prompt: 'git log', shell: true, images: undefined },
+      ],
+    );
   });
 
   it('starts a session from the draft, with the chosen mode and directory', async () => {

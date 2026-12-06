@@ -26,7 +26,14 @@ import {
  * @typedef {object} RenameControl
  * @property {(title: string, sessionId?: string) => Promise<void>} [renameSession]
  */
-/** @typedef {AsyncIterable<SDKMessage> & Pick<Query, 'interrupt' | 'setPermissionMode' | 'setModel' | 'supportedModels' | 'supportedCommands' | 'getContextUsage' | 'close' | 'mcpServerStatus' | 'reconnectMcpServer' | 'toggleMcpServer'> & import('./mcp-auth.js').McpAuthControls & RenameControl} AgentQuery */
+/**
+ * The SDK wrapper sends `cancelQueued` as the interrupt's `cancel_queued`, which drops what
+ * Claude Code has queued, but sdk.d.ts declares interrupt without arguments. A CLI without the
+ * `interrupt_cancel_queued_v1` capability ignores it and answers no `cancelled`.
+ * @typedef {object} InterruptControl
+ * @property {(options?: {cancelQueued?: boolean}) => Promise<import('@anthropic-ai/claude-agent-sdk').SDKControlInterruptResponse | undefined>} interrupt
+ */
+/** @typedef {AsyncIterable<SDKMessage> & InterruptControl & Pick<Query, 'setPermissionMode' | 'setModel' | 'supportedModels' | 'supportedCommands' | 'getContextUsage' | 'close' | 'mcpServerStatus' | 'reconnectMcpServer' | 'toggleMcpServer'> & import('./mcp-auth.js').McpAuthControls & RenameControl} AgentQuery */
 /**
  * @typedef {object} Agent
  * @property {(params: {prompt: AsyncIterable<SDKUserMessage>, options: Options}) => AgentQuery} query

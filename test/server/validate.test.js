@@ -280,6 +280,50 @@ test('send message', () => {
   });
 });
 
+test('the shell flag needs a command and no images', () => {
+  check(parseSendMessage, {
+    'a command': {
+      input: { text: 'ls -la', shell: true },
+      expected: { text: 'ls -la', images: [], shell: true },
+    },
+    'false is a plain message': {
+      input: { text: '!ls', shell: false },
+      expected: { text: '!ls', images: [] },
+    },
+    'false with an image': {
+      input: { text: '', images: [attachment()], shell: false },
+      expected: { text: '', images: [attachment()] },
+    },
+    'a blank command': { input: { text: '   ', shell: true }, error: BAD },
+    'an empty command': { input: { text: '', shell: true }, error: BAD },
+    'no command': { input: { shell: true }, error: BAD },
+    'a command with an image': {
+      input: { text: 'ls', images: [attachment()], shell: true },
+      error: BAD,
+    },
+    'a flag that is not a boolean': { input: { text: 'ls', shell: 'yes' }, error: BAD },
+    'a flag of 1': { input: { text: 'ls', shell: 1 }, error: BAD },
+  });
+  check((body) => parseCreateSession(body, MODES), {
+    'a first command': {
+      input: { prompt: 'make test', shell: true },
+      expected: { prompt: 'make test', shell: true },
+    },
+    'a first command on resume': {
+      input: { resume: UUID, prompt: 'git log -1', shell: true },
+      expected: { resume: UUID, prompt: 'git log -1', shell: true },
+    },
+    'false is a plain prompt': {
+      input: { prompt: 'hi', shell: false },
+      expected: { prompt: 'hi' },
+    },
+    'no prompt': { input: { shell: true }, error: BAD },
+    'a blank prompt': { input: { prompt: ' ', shell: true }, error: BAD },
+    'an image': { input: { prompt: 'ls', images: [attachment()], shell: true }, error: BAD },
+    'a flag that is not a boolean': { input: { prompt: 'ls', shell: 'true' }, error: BAD },
+  });
+});
+
 test('set mode', () => {
   check((body) => parseSetMode(body, MODES), {
     'a known mode': {

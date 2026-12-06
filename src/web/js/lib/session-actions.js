@@ -16,9 +16,13 @@ function modeOf(state) {
 /**
  * @param {string} text
  * @param {ImageAttachment[]} images
- * @returns {{prompt: string, images?: ImageAttachment[]}}
+ * @param {boolean} shell
+ * @returns {{prompt: string, images?: ImageAttachment[], shell?: boolean}}
  */
-function promptOf(text, images) {
+function promptOf(text, images, shell) {
+  if (shell) {
+    return { prompt: text, shell: true };
+  }
   return images.length > 0 ? { prompt: text, images } : { prompt: text };
 }
 
@@ -36,19 +40,20 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
     /**
      * @param {string} text
      * @param {ImageAttachment[]} images
+     * @param {{shell?: boolean}} [options] shell: text is a `!` command, without the `!`
      * @returns {Promise<boolean>} whether the message went out
      */
-    async send(text, images) {
+    async send(text, images, { shell = false } = {}) {
       const state = getState();
       const { route } = state;
       try {
         if (route.view === 'session' && state.sessions.some((item) => item.id === route.id)) {
-          await api.send(route.id, text, images);
+          await api.send(route.id, text, images, shell);
         } else if (route.view === 'draft') {
           const created = await api.createSession({
             ...modeOf(state),
             cwd: newSessionCwd(state),
-            ...promptOf(text, images),
+            ...promptOf(text, images, shell),
           });
           adopt(created.session);
         } else if (route.view === 'session') {
@@ -56,7 +61,7 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
             const resumed = await api.createSession({
               resume: route.id,
               ...modeOf(state),
-              ...promptOf(text, images),
+              ...promptOf(text, images, shell),
             });
             adopt(resumed.session);
           } catch (err) {
@@ -64,7 +69,7 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
             if (!(err instanceof ApiError && err.code === 'already_live')) {
               throw err;
             }
-            await api.send(route.id, text, images);
+            await api.send(route.id, text, images, shell);
             navigate(`#/s/${route.id}`);
           }
         } else {

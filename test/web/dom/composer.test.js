@@ -29,7 +29,7 @@ const png = (/** @type {string} */ name = 'shot.png') => file(name, 'image/png',
 let dom;
 /** @type {ReturnType<typeof trackObjectUrls>} */
 let urls;
-/** @type {{text: string, images: {mediaType: string, data: string}[]}[]} */
+/** @type {{text: string, images: {mediaType: string, data: string}[], shell?: boolean}[]} */
 let sent;
 /** @type {string[]} */
 let notices;
@@ -100,8 +100,8 @@ beforeEach(() => {
   skillsAnswer = [];
   composer = createComposer({
     onDraft: (key, text) => drafts.push([key, text]),
-    onSend: async (text, images) => {
-      sent.push({ text, images });
+    onSend: async (text, images, { shell }) => {
+      sent.push({ text, images, shell });
       return accept;
     },
     onInterrupt: () => {},
@@ -179,6 +179,93 @@ describe('composer send', () => {
     await waitFor(() => sendButton().disabled === false, 'the button back');
     assert.equal(thumbs().length, 1);
     assert.equal(urls.live.size, 1);
+  });
+});
+
+describe('growing with the text', () => {
+  it('writes no style while the text keeps its lines, and holds the box while it shrinks', () => {
+    const box = one(composer.el, '.composer-box');
+    /** @type {string[]} */
+    const steps = [];
+    for (const [name, element] of /** @type {const} */ ([
+      ['box', box],
+      ['text', textarea()],
+    ])) {
+      const { setProperty } = element.style;
+      element.style.setProperty = (/** @type {string} */ prop, /** @type {string} */ value) => {
+        steps.push(`${name} ${prop} ${value}`);
+        setProperty(prop, value);
+      };
+    }
+    type('hello');
+    type('hello world');
+    assert.deepEqual(steps, [], 'typing on the same line lays nothing out');
+    type('hello');
+    assert.deepEqual(steps, [
+      'box min-height 100px',
+      'text height auto',
+      'text height 100px',
+      'box min-height ',
+    ]);
+  });
+});
+
+describe('shell commands', () => {
+  const badge = () => one(composer.el, '.shell-badge');
+  const box = () => one(composer.el, '.composer-box');
+
+  it('marks a draft that starts with ! as a shell command, and only then', () => {
+    const cases = {
+      'a command': { text: '!ls', shell: true },
+      'a lone mark': { text: '!', shell: true },
+      'a message': { text: 'ls', shell: false },
+      'a mark later on': { text: 'run !ls', shell: false },
+      'a space before the mark': { text: ' !ls', shell: false },
+      'an empty box': { text: '', shell: false },
+    };
+    for (const [name, { text, shell }] of Object.entries(cases)) {
+      type(text);
+      assert.equal(badge().hidden, !shell, name);
+      assert.equal(box().hasAttribute('data-shell'), shell, name);
+    }
+  });
+
+  it('sends the command without the mark, with the shell flag', async () => {
+    type('!  git status  ');
+    sendButton().click();
+    await waitFor(() => sent.length === 1, 'a send');
+    assert.deepEqual(sent[0], { text: 'git status', images: [], shell: true });
+    await waitFor(() => textarea().value === '', 'a cleared box');
+    assert.equal(badge().hidden, true);
+  });
+
+  it('sends a message as a message', async () => {
+    type('hello');
+    sendButton().click();
+    await waitFor(() => sent.length === 1, 'a send');
+    assert.deepEqual(sent[0], { text: 'hello', images: [], shell: false });
+  });
+
+  it('cannot send a mark alone', () => {
+    type('!   ');
+    assert.equal(sendButton().disabled, true);
+  });
+
+  it('refuses a command with images and keeps both', async () => {
+    paste([png()]);
+    await attached(1);
+    type('!ls');
+    await composer.submit();
+    assert.deepEqual(sent, []);
+    assert.equal(notices.length, 1);
+    assert.equal(textarea().value, '!ls');
+    assert.equal(thumbs().length, 1);
+  });
+
+  it('shows the mark of a saved draft when switching to it', () => {
+    show(sessionState([{ type: 'draft/changed', key: 'new', text: '!make' }]));
+    show(draftState([{ type: 'draft/changed', key: 'new', text: '!make' }]));
+    assert.equal(badge().hidden, false);
   });
 });
 
@@ -377,6 +464,19 @@ describe('slash commands', () => {
     type('/');
     await waitFor(() => skillLoads.length > 0, 'a load');
     assert.deepEqual(skillLoads, ['s1']);
+  });
+
+  it('asks again once the store drops the skills, as after a server restart', async () => {
+    type('/');
+    await waitFor(() => skillLoads.length === 1, 'a load');
+    show(withSkills());
+    assert.deepEqual(names(), ['/code-review [target]', '/deploy', '/review']);
+    type('');
+    show(sessionState());
+    type('/');
+    assert.equal(status().textContent, 'Loading skills…');
+    await waitFor(() => skillLoads.length === 2, 'a second load');
+    assert.deepEqual(skillLoads, ['s1', 's1']);
   });
 
   it('narrows the list as the name is typed, and marks what matched', () => {

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { createApp } from '../../src/server/app.js';
 import { PERMISSION_MODES } from '../../src/server/constants.js';
 import { listenOnSocket } from '../../src/server/listen.js';
+import { createFakeShell } from './fake-shell.js';
 import { openSse, request } from './http.js';
 import { makeTmpDir } from './tmp.js';
 
@@ -53,11 +54,13 @@ export async function makeCompressibleWebRoot(t) {
  * @param {Record<string, string | undefined>} [options.env]
  * @param {() => number} [options.now]
  * @param {string} [options.dir] the project root; a new temporary directory by default
+ * @param {import('../../src/server/shell.js').CreateShellRunner} [options.createShell] a fake by default, so no test spawns a shell by accident
  */
 export async function startTestApp(
   t,
-  { agent, files = new Map(), config = {}, env = {}, now, dir: givenDir },
+  { agent, files = new Map(), config = {}, env = {}, now, dir: givenDir, createShell },
 ) {
+  const shell = createFakeShell();
   const dir = givenDir ?? (await makeTmpDir(t));
   const socketPath = join(dir, 'tunnel.sock');
   const token = randomBytes(32).toString('base64url');
@@ -95,6 +98,7 @@ export async function startTestApp(
     files,
     log,
     now,
+    createShell: createShell ?? shell.createShell,
   });
   await listenOnSocket(app.server, socketPath);
   t.after(() => app.close());
@@ -102,6 +106,7 @@ export async function startTestApp(
   const call = (options) => request(socketPath, { token, ...options });
   return {
     app,
+    shell,
     dir,
     config: fullConfig,
     token,

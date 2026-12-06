@@ -17,7 +17,9 @@
  */
 /** @typedef {ItemBase & {kind: 'notice', level: 'info'|'warn'|'error', text: string}} NoticeItem */
 /** @typedef {ItemBase & {kind: 'turn', ok: boolean, subtype: string, durationMs: number, costUsd: number|null, errors: string[]}} TurnItem */
-/** @typedef {UserItem|TextItem|ThinkingItem|ToolItem|NoticeItem|TurnItem} Item */
+/** @typedef {{stdout: string, stderr: string, exitCode: number|null, signal: string|null, timedOut: boolean, cancelled: boolean, truncated: boolean, durationMs: number}} ShellResult */
+/** @typedef {ItemBase & {kind: 'shell', uuid: string, command: string, result: ShellResult|null, ts: number}} ShellItem  result is null while the command waits or runs */
+/** @typedef {UserItem|TextItem|ThinkingItem|ToolItem|NoticeItem|TurnItem|ShellItem} Item */
 /** @typedef {{request: PermissionRequest, truncated: boolean, resolution: {decision: string, scope: string|null}|null}} PermissionEntry */
 /**
  * @typedef {object} Transcript
@@ -153,6 +155,24 @@ function newTool(toolUseId, fields) {
     truncated: false,
     ...fields,
   };
+}
+
+/**
+ * @param {Transcript} draft
+ * @param {string} uuid
+ * @param {number} sentAt
+ * @returns {string} the key of the command's item
+ */
+function ensureShell(draft, uuid, sentAt) {
+  const key = `s:${uuid}`;
+  if (!draft.items[key]) {
+    addItem(
+      draft,
+      { key, rev: 1, kind: 'shell', uuid, command: '', result: null, ts: sentAt },
+      null,
+    );
+  }
+  return key;
 }
 
 /**
@@ -361,6 +381,14 @@ function reduceEvent(draft, event) {
     case 'retract':
       retract(draft, event.uuids);
       break;
+    case 'shell':
+      patchItem(draft, ensureShell(draft, event.uuid, event.ts), { command: event.command });
+      break;
+    case 'shell_result': {
+      const { seq: _seq, ts: sentAt, type: _type, uuid, ...result } = event;
+      patchItem(draft, ensureShell(draft, uuid, sentAt), { result });
+      break;
+    }
   }
 }
 

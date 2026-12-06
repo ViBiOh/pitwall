@@ -62,6 +62,17 @@ export const LOG_FILE_KEEP = 2;
 export const LOG_FILE_RETRY_MS = 1_000;
 export const LOG_FILE_RETRY_MAX_MS = 60_000;
 export const MAX_PROMPT_CHARS = 200_000;
+// The Bash tool of Claude Code has the same default timeout
+export const SHELL_TIMEOUT_MS = 120_000;
+export const SHELL_KILL_GRACE_MS = 2_000;
+// A background job that keeps the pipes open must not hold the result once the shell exited
+export const SHELL_DRAIN_MS = 250;
+// Per stream, head and tail together; well under MAX_STRING so the event log never cuts it again
+export const SHELL_OUTPUT_MAX_CHARS = 30_000;
+// How far a cut of long output moves back to a line end, so it splits no character or escape
+export const SHELL_OUTPUT_CUT_LOOKBACK_BYTES = 1_000;
+export const SHELL_NAMES = ['bash', 'zsh', 'sh', 'dash', 'ksh'];
+export const DEFAULT_SHELL = '/bin/sh';
 // A control character is escaped to six bytes in JSON, the widest a character gets
 const JSON_MAX_BYTES_PER_CHAR = 6;
 const JSON_IMAGE_OVERHEAD_BYTES = 128;

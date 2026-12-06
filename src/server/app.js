@@ -52,6 +52,7 @@ function splitUrl(url) {
  * @param {import('./log.js').Logger} deps.log
  * @param {() => number} [deps.now]
  * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens MCP sign in pages on the host
+ * @param {import('./shell.js').CreateShellRunner} [deps.createShell] runs the `!` commands of a session
  */
 export function createApp({
   config,
@@ -64,6 +65,7 @@ export function createApp({
   log,
   now = Date.now,
   openUrl = null,
+  createShell,
 }) {
   const root = createProjectRoot(config.root);
   const history = createHistory({ agent, root, now });
@@ -78,6 +80,7 @@ export function createApp({
     log,
     now,
     openUrl,
+    createShell,
     onLive: (entries) => live.save(entries),
   });
   const configDir = env.CLAUDE_CONFIG_DIR;
@@ -276,6 +279,10 @@ export function createApp({
   server.headersTimeout = HEADERS_TIMEOUT_MS;
   server.requestTimeout = REQUEST_TIMEOUT_MS;
 
+  // A restore cut short by close would save only the sessions it got to, so it saves nothing and
+  // the list read at start stays for the next one.
+  let closing = false;
+
   return {
     server,
 
@@ -288,6 +295,9 @@ export function createApp({
       const entries = enabled ? await live.load() : [];
       let restored = 0;
       for (const { id, permissionMode, model, costUsd } of entries) {
+        if (closing) {
+          return;
+        }
         try {
           await manager.create({
             resume: id,
@@ -307,10 +317,13 @@ export function createApp({
       if (entries.length > 0) {
         log.info(`restored ${restored} of ${entries.length} live sessions`);
       }
-      live.release();
+      if (!closing) {
+        live.release();
+      }
     },
 
     async close() {
+      closing = true;
       manager.closeAll();
       stream.closeAll();
       await new Promise((resolve) => {

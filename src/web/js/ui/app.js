@@ -50,7 +50,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {() => void} loadMore
  * @property {(sessionId: string) => void} retryHistory
  * @property {() => void} retryStream    reconnect after the server refused another stream
- * @property {(text: string, images: ImageAttachment[]) => Promise<boolean>} send
+ * @property {(text: string, images: ImageAttachment[], options: {shell: boolean}) => Promise<boolean>} send shell: text is a `!` command, without the `!`
  * @property {(message: string) => void} notify
  * @property {() => void} interrupt
  * @property {(sessionId: string, mode: PermissionMode) => Promise<PermissionMode|null>} setMode  the mode now in effect, null when the change failed

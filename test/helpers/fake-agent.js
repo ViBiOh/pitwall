@@ -20,6 +20,8 @@ import { randomUUID } from 'node:crypto';
  * @property {any[] | Error} commands what supportedCommands answers
  * @property {Record<string, any> | Error} contextUsage what getContextUsage answers
  * @property {Error | undefined} interruptError
+ * @property {{cancelQueued?: boolean}[]} interruptOptions what each interrupt was asked
+ * @property {{still_queued: string[], cancelled?: string[]} | undefined} interruptReceipt what interrupt answers
  */
 
 /** @typedef {ReturnType<typeof createFakeQuery>} FakeQueryHandle */
@@ -131,6 +133,10 @@ function createFakeQuery({ prompt, options }, mcp) {
       maxTokens: 200_000,
     }),
     interruptError: /** @type {Error | undefined} */ (undefined),
+    interruptOptions: /** @type {{cancelQueued?: boolean}[]} */ ([]),
+    interruptReceipt: /** @type {{still_queued: string[], cancelled?: string[]} | undefined} */ (
+      undefined
+    ),
     [Symbol.asyncIterator]: () => iterator,
     async nextUserMessage() {
       const { value } = await promptIterator.next();
@@ -172,11 +178,13 @@ function createFakeQuery({ prompt, options }, mcp) {
     },
     elicit: (/** @type {object} */ request) =>
       options.onElicitation(request, { signal: new AbortController().signal }),
-    async interrupt() {
+    async interrupt(/** @type {{cancelQueued?: boolean}} */ options = {}) {
       fake.calls.interrupt += 1;
+      fake.interruptOptions.push(options);
       if (fake.interruptError) {
         throw fake.interruptError;
       }
+      return fake.interruptReceipt;
     },
     async setPermissionMode(/** @type {string} */ mode) {
       fake.calls.setPermissionMode.push(mode);

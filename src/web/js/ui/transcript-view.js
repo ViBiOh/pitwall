@@ -1,6 +1,8 @@
 import {
   HOME_RECENT,
+  ICON_SMALL,
   PIN_THRESHOLD_PX,
+  READER_SCROLL_MS,
   STREAMING_RENDER_MS,
   TRANSCRIPT_RENDER_WINDOW,
   TRANSCRIPT_SHOW_EARLIER,
@@ -18,17 +20,23 @@ import { renderToolCard } from './tool-card.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../lib/transcript.js').Item} Item */
+/** @typedef {import('../lib/transcript.js').ShellItem} ShellItem */
+/** @typedef {import('../lib/transcript.js').ShellResult} ShellResult */
 /** @typedef {import('../lib/transcript.js').Transcript} Transcript */
 
 /**
  * @param {Item} item
  * @param {Record<string, Item>} items
  * @param {number} background tasks still running after this turn, for the latest turn line only
+ * @param {boolean} live
  * @returns {string}
  */
-function signature(item, items, background) {
+function signature(item, items, background, live) {
   if (item.kind === 'turn') {
     return `${item.rev}:${background}`;
+  }
+  if (item.kind === 'shell') {
+    return `${item.rev}:${live}`;
   }
   if (item.kind !== 'tool') {
     return String(item.rev);
@@ -50,8 +58,93 @@ function withLinks(text) {
 }
 
 /**
+ * @param {ShellResult} result
+ * @returns {{failed: boolean, labels: string[]}}
+ */
+function shellOutcome(result) {
+  const labels = [];
+  let failed = true;
+  if (result.cancelled) {
+    labels.push('Cancelled');
+  } else if (result.timedOut) {
+    labels.push(`Timed out after ${duration(result.durationMs)}`);
+  } else if (result.exitCode !== null && result.exitCode !== 0) {
+    labels.push(`Exit code ${result.exitCode}`);
+  } else if (result.signal !== null) {
+    labels.push(`Ended by ${result.signal}`);
+  } else {
+    failed = false;
+    if (result.durationMs > 0) {
+      labels.push(duration(result.durationMs));
+    }
+  }
+  if (result.truncated) {
+    labels.push('Output truncated');
+  }
+  if (result.stdout === '' && result.stderr === '' && !result.cancelled) {
+    labels.push('No output');
+  }
+  return { failed, labels };
+}
+
+/**
+ * A command the user ran, shown as what they did rather than as a tool of Claude's.
+ * @param {ShellItem} item
+ * @param {boolean} live whether a result can still come
+ * @returns {Node}
+ */
+function renderShell(item, live) {
+  const { result } = item;
+  /** @type {import('./dom.js').Child} */
+  let footer;
+  if (result === null) {
+    footer = live
+      ? make(
+          'div',
+          { class: 'shell-meta' },
+          make('span', { class: 'tool-status status-running' }, icon('spinner', ICON_SMALL)),
+          'Queued or running',
+        )
+      : make('div', { class: 'shell-meta' }, 'No result recorded');
+  } else {
+    const { failed, labels } = shellOutcome(result);
+    footer = make(
+      'div',
+      { class: 'shell-meta' },
+      make(
+        'span',
+        { class: `tool-status status-${failed ? 'error' : 'done'}` },
+        icon(failed ? 'x' : 'check', ICON_SMALL),
+      ),
+      labels.join(' · '),
+    );
+  }
+  return make(
+    'div',
+    { class: 'msg msg-shell' },
+    make(
+      'div',
+      { class: 'shell-card', 'aria-label': 'Shell command' },
+      make(
+        'div',
+        { class: 'shell-command' },
+        make('span', { class: 'shell-prompt', 'aria-hidden': 'true' }, '!'),
+        make('code', null, item.command),
+      ),
+      result !== null && result.stdout !== ''
+        ? make('pre', { class: 'shell-output' }, result.stdout)
+        : null,
+      result !== null && result.stderr !== ''
+        ? make('pre', { class: 'shell-output shell-stderr' }, result.stderr)
+        : null,
+      footer,
+    ),
+  );
+}
+
+/**
  * @param {Item} item
- * @param {{cwd: string, items: Record<string, Item>, openImage: (uuid: string, index: number, label: string) => void}} ctx
+ * @param {{cwd: string, live: boolean, items: Record<string, Item>, openImage: (uuid: string, index: number, label: string) => void}} ctx
  * @param {number} background
  * @param {Node|null} previous
  * @returns {Node}
@@ -125,8 +218,12 @@ function renderItem(item, ctx, background, previous) {
           : null,
       );
     }
+    case 'shell':
+      return renderShell(item, ctx.live);
   }
 }
+
+const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ']);
 
 /**
  * @param {object} deps
@@ -197,12 +294,54 @@ export function createTranscriptView({ actions }) {
       }
     });
   };
-  scroller.addEventListener('scroll', () => {
-    stick = nearBottom();
-    if (stick) {
-      pill.hidden = true;
+  // Only the reader takes the transcript away from the bottom. The layout moves it too, when the
+  // composer changes height or an item gets its real size, and that must not stop it following.
+  let readerAt = -Infinity;
+  let pointerHeld = false;
+  const markReader = () => {
+    readerAt = Date.now();
+  };
+  const readerScrolling = () => pointerHeld || Date.now() - readerAt < READER_SCROLL_MS;
+  for (const type of ['wheel', 'touchmove']) {
+    scroller.addEventListener(type, markReader, { passive: true });
+  }
+  // The scroll bar is part of the scroller, so dragging it starts here
+  scroller.addEventListener('pointerdown', () => {
+    pointerHeld = true;
+  });
+  for (const type of ['pointerup', 'pointercancel']) {
+    window.addEventListener(type, () => {
+      pointerHeld = false;
+    });
+  }
+  // Keys typed in a field never scroll the transcript; the paging keys elsewhere may
+  document.addEventListener('keydown', (event) => {
+    const target = /** @type {Element|null} */ (event.target);
+    if (
+      SCROLL_KEYS.has(event.key) &&
+      !target?.closest?.('textarea, input, select, [contenteditable]')
+    ) {
+      markReader();
     }
   });
+  scroller.addEventListener('scroll', () => {
+    if (nearBottom()) {
+      stick = true;
+      pill.hidden = true;
+    } else if (readerScrolling()) {
+      stick = false;
+    }
+  });
+  if (typeof ResizeObserver === 'function') {
+    // A composer that grows, or content that settles, moves the bottom without a render
+    const observer = new ResizeObserver(() => {
+      if (stick) {
+        scroller.scrollTop = scroller.scrollHeight;
+      }
+    });
+    observer.observe(scroller);
+    observer.observe(inner);
+  }
   pill.addEventListener('click', toBottom);
   earlier.addEventListener('click', () => {
     stick = false;
@@ -317,13 +456,14 @@ export function createTranscriptView({ actions }) {
    * @param {Transcript} transcript
    * @param {string} itemKey
    * @param {number} background
+   * @param {boolean} live
    * @returns {string}
    */
-  function signatureOf(transcript, itemKey, background) {
+  function signatureOf(transcript, itemKey, background, live) {
     const item = transcript.items[itemKey];
     if (item.kind !== 'text' || !item.streaming) {
       streamed.delete(itemKey);
-      return signature(item, transcript.items, background);
+      return signature(item, transcript.items, background, live);
     }
     const prior = streamed.get(itemKey);
     const now = Date.now();
@@ -430,8 +570,10 @@ export function createTranscriptView({ actions }) {
       resetReconcile(items);
     }
     const sessionId = state.route.view === 'session' ? state.route.id : '';
+    const live = summary !== undefined && summary.status !== 'failed';
     const ctx = {
       cwd,
+      live,
       items: transcript.items,
       /** @type {(uuid: string, index: number, label: string) => void} */
       openImage: (uuid, index, label) => actions.openImage(sessionId, uuid, index, label),
@@ -445,8 +587,8 @@ export function createTranscriptView({ actions }) {
     const lastTurn = transcript.order.findLast(
       (itemKey) => transcript.items[itemKey].kind === 'turn',
     );
-    const userKey = transcript.order.findLast(
-      (itemKey) => transcript.items[itemKey].kind === 'user',
+    const userKey = transcript.order.findLast((itemKey) =>
+      ['user', 'shell'].includes(transcript.items[itemKey].kind),
     );
     if (userKey !== lastUserKey) {
       lastUserKey = userKey;
@@ -458,7 +600,7 @@ export function createTranscriptView({ actions }) {
     reconcile(
       items,
       visible,
-      (itemKey) => signatureOf(transcript, itemKey, backgroundOf(itemKey)),
+      (itemKey) => signatureOf(transcript, itemKey, backgroundOf(itemKey), live),
       (itemKey, previous) =>
         renderItem(transcript.items[itemKey], ctx, backgroundOf(itemKey), previous),
     );

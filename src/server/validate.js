@@ -174,15 +174,45 @@ function readImages(value) {
 }
 
 /**
+ * A command runs with the text itself, so it cannot be blank and cannot carry images.
+ * @param {Record<string, unknown>} raw
+ * @param {string} textField
+ * @returns {boolean}
+ */
+function readShell(raw, textField) {
+  if (raw.shell === undefined) {
+    return false;
+  }
+  if (typeof raw.shell !== 'boolean') {
+    throw badRequest('"shell" must be true or false');
+  }
+  if (raw.shell && raw.images !== undefined) {
+    throw badRequest('"images" cannot be combined with "shell"');
+  }
+  if (raw.shell && raw[textField] === undefined) {
+    throw badRequest(`"shell" needs a "${textField}"`);
+  }
+  return raw.shell;
+}
+
+/**
  * @param {unknown} body
  * @param {PermissionMode[]} modes
- * @returns {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], cwd?: string}}
+ * @returns {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: true, cwd?: string}}
  */
 export function parseCreateSession(body, modes) {
-  const raw = readObject(body ?? {}, ['permissionMode', 'resume', 'prompt', 'images', 'cwd']);
+  const raw = readObject(body ?? {}, [
+    'permissionMode',
+    'resume',
+    'prompt',
+    'images',
+    'shell',
+    'cwd',
+  ]);
   if (raw.resume !== undefined && raw.cwd !== undefined) {
     throw badRequest('"cwd" cannot be combined with "resume": a resumed session keeps its own');
   }
+  const shell = readShell(raw, 'prompt');
   const images = raw.images === undefined ? [] : readImages(raw.images);
   return {
     ...(raw.permissionMode !== undefined && {
@@ -194,16 +224,22 @@ export function parseCreateSession(body, modes) {
       prompt: readText(raw.prompt, 'prompt', MAX_PROMPT_CHARS, { allowBlank: images.length > 0 }),
     }),
     ...(images.length > 0 && { images }),
+    ...(shell && { shell: true }),
   };
 }
 
-/** @param {unknown} body */
+/**
+ * @param {unknown} body
+ * @returns {{text: string, images: ImageAttachment[], shell?: true}}
+ */
 export function parseSendMessage(body) {
-  const raw = readObject(body, ['text', 'images']);
+  const raw = readObject(body, ['text', 'images', 'shell']);
+  const shell = readShell(raw, 'text');
   const images = raw.images === undefined ? [] : readImages(raw.images);
   return {
     text: readText(raw.text, 'text', MAX_PROMPT_CHARS, { allowBlank: images.length > 0 }),
     images,
+    ...(shell && { shell: true }),
   };
 }
 

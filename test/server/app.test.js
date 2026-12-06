@@ -354,6 +354,43 @@ test('with --allow-bypass the mode is accepted', async (t) => {
   assert.equal(response.json.session.permissionMode, 'bypassPermissions');
 });
 
+test('the shell flag of a body runs a command instead of sending a message', async (t) => {
+  const { call, shell, queries } = await start(t);
+  const created = await call({
+    method: 'POST',
+    path: '/api/sessions',
+    json: { prompt: 'git status', shell: true },
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.json.session.status, 'running');
+  const { id: sessionId } = created.json.session;
+  const path = `/api/sessions/${sessionId}/messages`;
+  const sent = await call({ method: 'POST', path, json: { text: 'ls -la', shell: true } });
+  assert.equal(sent.status, 202);
+  assert.deepEqual(
+    shell.runs.map((run) => run.command),
+    ['git status'],
+  );
+  shell.runs[0].finish({ stdout: 'clean' });
+  assert.deepEqual(
+    (await queries[0].nextUserMessage()).message.content.map(
+      (/** @type {any} */ block) => block.text,
+    ),
+    [
+      '<bash-input>git status</bash-input>',
+      '<bash-stdout>clean</bash-stdout><bash-stderr></bash-stderr>',
+    ],
+  );
+
+  for (const json of [
+    { text: '  ', shell: true },
+    { text: 'ls', shell: 'yes' },
+    { text: 'ls', shell: true, images: [{ mediaType: 'image/png', data: 'AA==' }] },
+  ]) {
+    assert.equal((await call({ method: 'POST', path, json })).status, 400, JSON.stringify(json));
+  }
+});
+
 test('router: wrong methods are 405 with Allow, unknown paths are 404 JSON', async (t) => {
   const { call } = await start(t);
   const put = await call({ method: 'PUT', path: '/api/sessions' });
@@ -851,6 +888,35 @@ test('restart: the live sessions are resumed with their mode, unless restore is 
   assert.deepEqual(await restart(false), []);
   assert.equal(queries.length, 2);
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), []);
+});
+
+test('restart: a stop during the restore keeps the whole list for the next start', async (t) => {
+  const sessionIds = ['00000000-0000-4000-8000-000000000000', UUID];
+  const { app, config, queries } = await start(t, {
+    agentOptions: (root) => ({
+      past: sessionIds.map((sessionId) => ({
+        sessionId,
+        summary: 'kept',
+        lastModified: 1,
+        cwd: root,
+      })),
+    }),
+  });
+  const file = join(config.stateDir, LIVE_LIST_FILE);
+  const entries = sessionIds.map((sessionId) => ({
+    id: sessionId,
+    permissionMode: 'default',
+    model: null,
+    costUsd: null,
+  }));
+  await writeFile(file, JSON.stringify(entries));
+  const restoring = app.restore(true);
+  await app.close();
+  await restoring;
+  // Closing again waits for any save the restore started after the first close
+  await app.close();
+  assert.equal(queries.length, 0);
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), entries);
 });
 
 test('routes: archive, delete and the archived filter', async (t) => {

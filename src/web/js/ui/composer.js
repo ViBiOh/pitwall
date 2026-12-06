@@ -1,6 +1,6 @@
 import { COMPOSER_MAX_HEIGHT_RATIO, ICON_LARGE, ICON_MEDIUM, ICON_SMALL } from '../constants.js';
 import { createAttachments } from '../lib/attachments.js';
-import { commandQuery, completeCommand, matchCommands } from '../lib/commands.js';
+import { commandQuery, completeCommand, matchCommands, shellCommandOf } from '../lib/commands.js';
 import { createAttachmentTray } from './attachment-tray.js';
 import { createCommandMenu } from './command-menu.js';
 import { make, setCss } from './dom.js';
@@ -27,7 +27,7 @@ function placeholderOf(failed, isHistory) {
 /**
  * @param {object} deps
  * @param {(key: string, text: string) => void} deps.onDraft
- * @param {(text: string, images: ImageAttachment[]) => Promise<boolean>} deps.onSend
+ * @param {(text: string, images: ImageAttachment[], options: {shell: boolean}) => Promise<boolean>} deps.onSend shell: text is a command to run on the host, without its `!`
  * @param {() => void} deps.onInterrupt
  * @param {(message: string) => void} deps.onNotice
  * @param {(sessionId: string) => Promise<Skill[]|string>} deps.loadSkills the skills land in the store; a string says why they could not be read
@@ -81,6 +81,16 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       icon('send', ICON_MEDIUM),
     )
   );
+  const shellBadge = make(
+    'span',
+    {
+      class: 'shell-badge',
+      hidden: true,
+      title: 'Runs on the host as you, without asking, and Claude answers its output',
+    },
+    icon('terminal', ICON_SMALL),
+    'Shell command',
+  );
   const menu = createCommandMenu({ input: textarea, onPick: pickCommand });
   const box = make(
     'div',
@@ -105,6 +115,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       { class: 'composer-row' },
       attach,
       picker,
+      shellBadge,
       make('span', { class: 'spacer' }),
       stop,
       send,
@@ -126,15 +137,36 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
   let commandsLive = false;
   /** @type {string|null} the text the command list was dismissed on */
   let dismissed = null;
-  /** @type {Set<string>} */
+  /** @type {Set<string>} sessions whose skills are being read; the store keeps what was read, and drops it when the server restarts, which asks again */
   const requested = new Set();
   /** @type {Map<string, string>} */
   const skillProblems = new Map();
 
+  let measuredLength = 0;
+  /** @type {string|null} */
+  let appliedHeight = null;
+  // Every style written here lays out the whole column, which the transcript above feels while it
+  // follows a reply. So typing that keeps the line count writes nothing, and only text that got
+  // shorter collapses the box to measure it, with the box held at its height meanwhile.
   function autosize() {
-    setCss(textarea, 'height', 'auto');
+    const shorter = textarea.value.length < measuredLength;
+    measuredLength = textarea.value.length;
+    if (!shorter && textarea.scrollHeight <= textarea.clientHeight) {
+      return;
+    }
+    if (shorter) {
+      setCss(box, 'min-height', `${box.getBoundingClientRect().height}px`);
+      setCss(textarea, 'height', 'auto');
+    }
     const max = Math.round(window.innerHeight * COMPOSER_MAX_HEIGHT_RATIO);
-    setCss(textarea, 'height', `${Math.min(textarea.scrollHeight, max)}px`);
+    const height = `${Math.min(textarea.scrollHeight, max)}px`;
+    if (shorter || height !== appliedHeight) {
+      setCss(textarea, 'height', height);
+      appliedHeight = height;
+    }
+    if (shorter) {
+      setCss(box, 'min-height', '');
+    }
   }
 
   async function requestSkills() {
@@ -143,9 +175,8 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       return;
     }
     requested.add(key);
-    const loaded = await loadSkills(key);
+    const loaded = await loadSkills(key).finally(() => requested.delete(key));
     if (typeof loaded === 'string') {
-      requested.delete(key);
       skillProblems.set(key, loaded);
       if (key === draftKey) {
         syncCommands();
@@ -238,8 +269,14 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
   }
 
   function syncSend() {
-    const empty = textarea.value.trim() === '' && attachments.list(draftKey).length === 0;
+    const command = shellCommandOf(textarea.value);
+    const shell = command !== null;
+    const empty = shell
+      ? command === ''
+      : textarea.value.trim() === '' && attachments.list(draftKey).length === 0;
     send.disabled = textarea.disabled || sending || empty;
+    shellBadge.hidden = !shell;
+    box.toggleAttribute('data-shell', shell);
   }
 
   function syncImages() {
@@ -284,9 +321,19 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
   }
 
   async function submit() {
-    const text = textarea.value.trim();
+    const typed = textarea.value.trim();
+    const command = shellCommandOf(textarea.value);
+    const text = command ?? typed;
     const queued = attachments.list(draftKey);
-    if ((text === '' && queued.length === 0) || textarea.disabled || sending) {
+    if (
+      (text === '' && (command !== null || queued.length === 0)) ||
+      textarea.disabled ||
+      sending
+    ) {
+      return;
+    }
+    if (command !== null && queued.length > 0) {
+      onNotice('A shell command cannot carry images: remove them, or the !');
       return;
     }
     sending = true;
@@ -294,7 +341,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     send.disabled = true;
     const sentKey = draftKey;
     const images = await encode(queued);
-    const sent = images !== null && (await onSend(text, images));
+    const sent = images !== null && (await onSend(text, images, { shell: command !== null }));
     sending = false;
     form.removeAttribute('aria-busy');
     if (sent) {
@@ -302,7 +349,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
         sentKey,
         queued.map((item) => item.key),
       );
-      if (sentKey === draftKey && textarea.value.trim() === text) {
+      if (sentKey === draftKey && textarea.value.trim() === typed) {
         textarea.value = '';
         onDraft(draftKey, '');
         autosize();

@@ -79,6 +79,8 @@ export const MAX_FEEDBACK_CHARS = 2000;
 export const MAX_ANSWER_CHARS = 4000;
 export const COLLAPSED_RESULT_LINES = 40;
 export const PIN_THRESHOLD_PX = 80;
+// How long after a wheel, touch or key the reader is taken to be the one scrolling, momentum included
+export const READER_SCROLL_MS = 800;
 export const COMPOSER_MAX_HEIGHT_RATIO = 0.4;
 export const FRAME_FLUSH_FALLBACK_MS = 50;
 export const HOME_RECENT = 5;

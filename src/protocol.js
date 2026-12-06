@@ -1,5 +1,5 @@
 /** @typedef {'default'|'acceptEdits'|'plan'|'auto'|'dontAsk'|'bypassPermissions'} PermissionMode */
-/** @typedef {'idle'|'running'|'awaiting'|'background'|'failed'} SessionStatus  background: no turn is running but background tasks are */
+/** @typedef {'idle'|'running'|'awaiting'|'background'|'failed'} SessionStatus  running: a turn or a `!` command runs; background: neither does but background tasks run */
 /** @typedef {'image/png'|'image/jpeg'|'image/gif'|'image/webp'} ImageMediaType */
 /** @typedef {{mediaType: ImageMediaType, data: string}} ImageAttachment  data is base64 without a data: prefix */
 /** @typedef {{mediaType: ImageMediaType, bytes: number}} ImageMeta  decoded size; the data itself is never logged or replayed */
@@ -43,7 +43,7 @@
  * @property {number} lastActivityAt     updated on send, turn end and permission events only
  * @property {number} turns              completed turns
  * @property {number} pending            pending permission requests
- * @property {number} queued             messages waiting behind the running turn; may count one Claude Code already took mid turn until that turn ends
+ * @property {number} queued             messages waiting behind the running turn or `!` command, `!` commands included; may count one Claude Code already took mid turn until that turn ends
  * @property {number} backgroundTasks    live background tasks (subagents, shells, monitors), at most MAX_TASKS
  * @property {string|null} attention     what the oldest pending request is about: the tool name, never text written by the model; "Sign in to <server>" for a link and "Auto mode: <tool>" for a classifier review
  * @property {number|null} costUsd       latest cumulative total_cost_usd, plus what a session restored after a restart had spent before it
@@ -166,7 +166,17 @@
 /** @typedef {EventBase & {type: 'turn_end', ok: boolean, subtype: string, durationMs: number, costUsd: number|null, numTurns: number, errors: string[]}} TurnEndEvent */
 /** @typedef {EventBase & {type: 'notice', level: 'info'|'warn'|'error', text: string}} NoticeEvent */
 /** @typedef {EventBase & {type: 'retract', uuids: string[]}} RetractEvent */
-/** @typedef {UserEvent|TextDeltaEvent|TextEvent|ThinkingEvent|ToolUseEvent|ToolResultEvent|PermissionRequestEvent|PermissionResolvedEvent|TurnEndEvent|NoticeEvent|RetractEvent} SessionEvent */
+/** @typedef {EventBase & {type: 'shell', uuid: string, command: string}} ShellEvent  a `!` command, logged when sent; queued or running until its shell_result */
+/**
+ * The end of a `!` command, with the uuid of its shell event. stdout and stderr are cleaned of
+ * escape sequences and control characters other than newline and tab, keep their head and tail
+ * when longer than SHELL_OUTPUT_MAX_CHARS (truncated), and hold "[binary output, N bytes]" for
+ * output with NUL bytes. exitCode is null when a signal ended it, it never started, or it comes
+ * from history; cancelled covers an interrupt before or while it ran. truncated takes the place
+ * of the EventBase flag, which would only say the same.
+ * @typedef {Omit<EventBase, 'truncated'> & {type: 'shell_result', uuid: string, stdout: string, stderr: string, exitCode: number|null, signal: string|null, timedOut: boolean, cancelled: boolean, truncated: boolean, durationMs: number}} ShellResultEvent
+ */
+/** @typedef {UserEvent|TextDeltaEvent|TextEvent|ThinkingEvent|ToolUseEvent|ToolResultEvent|PermissionRequestEvent|PermissionResolvedEvent|TurnEndEvent|NoticeEvent|RetractEvent|ShellEvent|ShellResultEvent} SessionEvent */
 
 /** Stream payloads (SSE event name → data) */
 /** @typedef {{protocol: 1, version: string, bootId: string, heartbeatMs: number}} HelloData */
@@ -179,8 +189,8 @@
 /** @typedef {{sessionId: string, entry: TraceEntry}} TraceData  only with ?trace=1; the whole retained ring is replayed oldest first after the tasks frame on every connect, then live entries */
 
 /** Request and response bodies */
-/** @typedef {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], cwd?: string}} CreateSessionBody  cwd is absolute and not allowed with resume; prompt may be blank only with images */
-/** @typedef {{text: string, images?: ImageAttachment[]}} SendMessageBody  1 to MAX_IMAGES images or omit; text may be blank only with images */
+/** @typedef {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string}} CreateSessionBody  cwd is absolute and not allowed with resume; prompt may be blank only with images; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images */
+/** @typedef {{text: string, images?: ImageAttachment[], shell?: boolean}} SendMessageBody  1 to MAX_IMAGES images or omit; text may be blank only with images; shell: true runs text (without the `!`) as a `!` command and needs non-blank text and no images */
 /** @typedef {{permissionMode: PermissionMode}} SetModeBody */
 /** @typedef {{model: string}} SetModelBody  a ModelOption value of the session; answers 200 the same shape with the model now in effect */
 /** @typedef {{decision: 'allow'|'deny', scope?: 'once'|'session', message?: string, answers?: Record<string, string>}} DecisionBody */

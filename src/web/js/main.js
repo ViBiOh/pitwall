@@ -479,9 +479,10 @@ const actions = {
     dispatch({ type: 'history/invalidate', sessionId });
     loadHistory(sessionId);
   },
-  async send(text, images) {
-    const sent = await sessionActions.send(text, images);
-    if (sent) {
+  async send(text, images, options) {
+    const sent = await sessionActions.send(text, images, options);
+    // A command is not a prompt, so it never calls the theme
+    if (sent && !options?.shell) {
       answerWakeCall(text);
     }
     return sent;

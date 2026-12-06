@@ -206,12 +206,16 @@ export async function loadThemes(webRoot) {
 
   for (const folder of folders.sort((a, b) => a.name.localeCompare(b.name))) {
     const themeId = folder.name;
+    // Finder and editors leave files like .DS_Store behind, which must not stop the server
+    if (themeId.startsWith('.')) {
+      continue;
+    }
     const where = `${THEMES_DIR}/${themeId}`;
     if (!folder.isDirectory() || !NAME_RE.test(themeId) || themeId === RESERVED_ID) {
       throw new Error(`${where}: a theme is a folder with a lowercase name other than default`);
     }
     for (const entry of await readdir(join(dir, themeId), { withFileTypes: true })) {
-      if (entry.name === THEME_FILE) {
+      if (entry.name === THEME_FILE || entry.name.startsWith('.')) {
         continue;
       }
       if (!entry.isFile() || !ASSET_RE.test(entry.name)) {

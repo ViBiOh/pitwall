@@ -166,11 +166,16 @@ export function createApi({
      * @param {string} sessionId
      * @param {string} text
      * @param {ImageAttachment[]} [images]
+     * @param {boolean} [shell] text is a `!` command, without the `!`
      * @returns {Promise<{uuid: string}>}
      */
-    send(sessionId, text, images = []) {
+    send(sessionId, text, images = [], shell = false) {
       /** @type {SendMessageBody} */
-      const body = images.length > 0 ? { text, images } : { text };
+      const body = {
+        text,
+        ...(images.length > 0 && { images }),
+        ...(shell && { shell: true }),
+      };
       return request('POST', `${session(sessionId)}/messages`, body);
     },
     /** @param {string} sessionId */

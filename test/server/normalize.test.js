@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createNormalizer } from '../../src/server/normalize.js';
+import { shellContent } from '../../src/server/shell-tags.js';
 import { attachment, imageBytes } from '../helpers/images.js';
 import {
   assistantText,
@@ -378,6 +379,100 @@ test('history mode emits user events, live mode does not', () => {
   assert.deepEqual(events(run([message], 'live')), []);
   assert.deepEqual(events(run([message], 'history')), [{ type: 'user', uuid: 'u', text: 'hello' }]);
   assert.deepEqual(events(run([{ ...message, isSynthetic: true }], 'history')), []);
+});
+
+/**
+ * @param {string} uuid
+ * @param {unknown} content
+ */
+const userMessage = (uuid, content) => ({ type: 'user', uuid, message: { role: 'user', content } });
+
+/** @param {Record<string, unknown>} fields */
+const historyResult = (fields) => ({
+  type: 'shell_result',
+  exitCode: null,
+  signal: null,
+  timedOut: false,
+  cancelled: false,
+  truncated: false,
+  durationMs: 0,
+  ...fields,
+});
+
+test('history mode reads ! commands back, in the shape of pitwall and of Claude Code', () => {
+  const cases = {
+    'pitwall: one message of two blocks, tags in the text read back': {
+      messages: [
+        userMessage(
+          'p',
+          shellContent("echo '</bash-input>' && echo <x>", {
+            stdout: 'a & b </bash-stdout>\n',
+            stderr: '<err> &amp;',
+          }),
+        ),
+      ],
+      expected: [
+        { type: 'shell', uuid: 'p', command: "echo '</bash-input>' && echo <x>" },
+        historyResult({ uuid: 'p', stdout: 'a & b </bash-stdout>\n', stderr: '<err> &amp;' }),
+      ],
+    },
+    'Claude Code: the command, then its output as a message of its own': {
+      messages: [
+        userMessage('in', '<bash-input>git status</bash-input>'),
+        userMessage('out', [
+          { type: 'text', text: '<bash-stdout>clean</bash-stdout><bash-stderr></bash-stderr>' },
+        ]),
+      ],
+      expected: [
+        { type: 'shell', uuid: 'in', command: 'git status' },
+        historyResult({ uuid: 'in', stdout: 'clean', stderr: '' }),
+      ],
+    },
+    'Claude Code: stderr only': {
+      messages: [
+        userMessage('in', '<bash-input>false</bash-input>'),
+        userMessage('out', '<bash-stderr>boom</bash-stderr>'),
+      ],
+      expected: [
+        { type: 'shell', uuid: 'in', command: 'false' },
+        historyResult({ uuid: 'in', stdout: '', stderr: 'boom' }),
+      ],
+    },
+    'an output with no command before it keeps its own uuid': {
+      messages: [userMessage('out', '<bash-stdout>x</bash-stdout><bash-stderr></bash-stderr>')],
+      expected: [historyResult({ uuid: 'out', stdout: 'x', stderr: '' })],
+    },
+    'a command whose output never came': {
+      messages: [userMessage('in', '<bash-input>sleep 9</bash-input>'), userMessage('u', 'next')],
+      expected: [
+        { type: 'shell', uuid: 'in', command: 'sleep 9' },
+        { type: 'user', uuid: 'u', text: 'next' },
+      ],
+    },
+    'tags among other text stay a message': {
+      messages: [userMessage('u', 'see <bash-input>ls</bash-input> and more')],
+      expected: [{ type: 'user', uuid: 'u', text: 'see <bash-input>ls</bash-input> and more' }],
+    },
+    'a command followed by other text stays a message': {
+      messages: [userMessage('u', '<bash-input>ls</bash-input> please explain')],
+      expected: [{ type: 'user', uuid: 'u', text: '<bash-input>ls</bash-input> please explain' }],
+    },
+  };
+  for (const [name, { messages, expected }] of Object.entries(cases)) {
+    assert.deepEqual(events(run(messages, 'history')), expected, name);
+  }
+});
+
+test('Claude gets the output of a ! command as printed', () => {
+  assert.deepEqual(shellContent('ls', { stdout: 'a && b <c>', stderr: '&amp;' }), [
+    { type: 'text', text: '<bash-input>ls</bash-input>' },
+    { type: 'text', text: '<bash-stdout>a && b <c></bash-stdout><bash-stderr>&amp;</bash-stderr>' },
+  ]);
+});
+
+test('live mode never shows the echo of a ! command', () => {
+  const message = userMessage('p', shellContent('ls', { stdout: 'a', stderr: '' }));
+  assert.deepEqual(events(run([message], 'live')), []);
 });
 
 test('history mode derives block ids from the message uuid', () => {

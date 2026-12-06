@@ -68,6 +68,13 @@ beforeEach(() => {
 
 afterEach(() => mock.timers.reset());
 
+/** The reader scrolls up with the wheel, away from the bottom */
+function scrollUp() {
+  scroller().dispatchEvent(/** @type {any} */ ({ type: 'wheel' }));
+  scroller().scrollTop = 0;
+  scroller().dispatchEvent(/** @type {any} */ ({ type: 'scroll' }));
+}
+
 describe('transcript view screens', () => {
   it('offers a new session and the recent ones on the home view', () => {
     const state = run(
@@ -248,6 +255,105 @@ describe('transcript view items', () => {
     assert.equal(one(items(), '.bubble-text').textContent, 'read https://example.com/doc first');
   });
 
+  /** @param {Record<string, unknown>} fields */
+  const shellResult = (fields) =>
+    event('shell_result', {
+      uuid: 'c1',
+      stdout: '',
+      stderr: '',
+      exitCode: 0,
+      signal: null,
+      timedOut: false,
+      cancelled: false,
+      truncated: false,
+      durationMs: 1500,
+      ...fields,
+    });
+  const command = () => event('shell', { uuid: 'c1', command: 'ls <dir>' });
+  /** @type {Record<string, {events: SessionEvent[], meta: string, status: string, stdout?: string, stderr?: string}>} */
+  const shellCases = {
+    'a command that waits or runs': {
+      events: [command()],
+      meta: 'Queued or running',
+      status: 'running',
+    },
+    'a command that worked': {
+      events: [command(), shellResult({ stdout: 'a.txt\n<b>' })],
+      meta: '1.5 s',
+      status: 'done',
+      stdout: 'a.txt\n<b>',
+    },
+    'a failed command with stderr': {
+      events: [command(), shellResult({ stderr: 'no such dir', exitCode: 2 })],
+      meta: 'Exit code 2',
+      status: 'error',
+      stderr: 'no such dir',
+    },
+    'a timeout with cut output': {
+      events: [
+        command(),
+        shellResult({
+          stdout: 'x',
+          timedOut: true,
+          exitCode: null,
+          truncated: true,
+          durationMs: 120_000,
+        }),
+      ],
+      meta: 'Timed out after 2m 0s · Output truncated',
+      status: 'error',
+      stdout: 'x',
+    },
+    'a cancelled command': {
+      events: [command(), shellResult({ cancelled: true, exitCode: null })],
+      meta: 'Cancelled',
+      status: 'error',
+    },
+    'a command killed by a signal': {
+      events: [command(), shellResult({ signal: 'SIGKILL', exitCode: null })],
+      meta: 'Ended by SIGKILL · No output',
+      status: 'error',
+    },
+  };
+  for (const [name, { events, meta, status, stdout, stderr }] of Object.entries(shellCases)) {
+    it(`shows ${name} as the user's own action`, () => {
+      view.update(withEvents(events));
+      const card = one(one(items(), '.msg-shell'), '.shell-card');
+      assert.equal(one(card, '.shell-command').textContent, '!ls <dir>');
+      assert.equal(one(card, '.shell-meta').textContent, meta);
+      assert.ok(one(card, '.tool-status').classList.contains(`status-${status}`));
+      const outputs = all(card, 'pre.shell-output');
+      assert.deepEqual(
+        outputs.map((pre) => [pre.classList.contains('shell-stderr'), pre.textContent]),
+        [...(stdout ? [[false, stdout]] : []), ...(stderr ? [[true, stderr]] : [])],
+      );
+      assert.equal(items().querySelector('.tool-card'), null);
+      assert.equal(card.querySelector('b'), null);
+    });
+  }
+
+  it('says a past command without a result has none recorded', () => {
+    const ended = run(
+      [
+        { type: 'stream/sessions', sessions: [] },
+        { type: 'history/loading', sessionId: 's1' },
+        {
+          type: 'history/loaded',
+          sessionId: 's1',
+          value: transcriptFromEvents(
+            's1',
+            [event('shell', { uuid: 'c1', command: 'ls' })],
+            false,
+            '/work',
+          ),
+        },
+      ],
+      sessionState(),
+    );
+    view.update(ended);
+    assert.equal(one(items(), '.shell-meta').textContent, 'No result recorded');
+  });
+
   it('opens a pasted image from its chip', () => {
     const images = [
       { mediaType: 'image/png', bytes: 2048 },
@@ -337,8 +443,7 @@ describe('transcript view updates', () => {
     Object.defineProperty(scroller(), 'scrollHeight', { value: 1000, configurable: true });
     const state = withEvents(notices(3));
     view.update(state);
-    scroller().scrollTop = 0;
-    scroller().dispatchEvent(/** @type {any} */ ({ type: 'scroll' }));
+    scrollUp();
     view.update(withEvents(notices(1), state));
     assert.equal(pill().hidden, false);
     pill().click();
@@ -350,12 +455,22 @@ describe('transcript view updates', () => {
     Object.defineProperty(scroller(), 'scrollHeight', { value: 1000, configurable: true });
     const state = withEvents([event('user', { uuid: 'u1', text: 'first' }), ...notices(3)]);
     view.update(state);
-    scroller().scrollTop = 0;
-    scroller().dispatchEvent(/** @type {any} */ ({ type: 'scroll' }));
+    scrollUp();
     view.update(withEvents(notices(1), state));
     assert.equal(scroller().scrollTop, 0);
 
     view.update(withEvents([event('user', { uuid: 'u2', text: 'second' })], state));
+    assert.equal(scroller().scrollTop, 1000);
+    assert.equal(pill().hidden, true);
+  });
+
+  it('keeps following when the layout moves the transcript, as a composer growing does', () => {
+    Object.defineProperty(scroller(), 'scrollHeight', { value: 1000, configurable: true });
+    const state = withEvents(notices(3));
+    view.update(state);
+    scroller().scrollTop = 0;
+    scroller().dispatchEvent(/** @type {any} */ ({ type: 'scroll' }));
+    view.update(withEvents(notices(1), state));
     assert.equal(scroller().scrollTop, 1000);
     assert.equal(pill().hidden, true);
   });

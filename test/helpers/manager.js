@@ -5,6 +5,7 @@ import { createProjectRoot } from '../../src/server/project-root.js';
 import { createSessionManager } from '../../src/server/session-manager.js';
 import { createRecordingLogger } from './app.js';
 import { createFakeAgent } from './fake-agent.js';
+import { createFakeShell } from './fake-shell.js';
 import { makeFileTmpDir } from './tmp.js';
 
 export const ROOT_DIR = await makeFileTmpDir();
@@ -21,6 +22,7 @@ await mkdir(WORK_DIR);
  * @param {Parameters<typeof createFakeAgent>[0]} [options.agentOptions]
  * @param {(cwd: string) => Promise<string | null>} [options.readBranch]
  * @param {(entries: import('../../src/server/live-list.js').LiveEntry[]) => void} [options.onLive]
+ * @param {import('../../src/server/shell.js').CreateShellRunner} [options.createShell] a fake by default, so no test spawns a shell by accident
  */
 export function setupManager({
   config = {},
@@ -28,8 +30,10 @@ export function setupManager({
   agentOptions,
   readBranch = async () => null,
   onLive,
+  createShell,
 } = {}) {
   const fake = createFakeAgent(agentOptions);
+  const shell = createFakeShell();
   const { log, lines } = createRecordingLogger();
   let clock = 1_000;
   const now = () => (clock += 1);
@@ -56,7 +60,8 @@ export function setupManager({
     log,
     now,
     readBranch,
+    createShell: createShell ?? shell.createShell,
     onLive,
   });
-  return { ...fake, manager, history, root, lines, now };
+  return { ...fake, manager, history, root, lines, now, shell };
 }

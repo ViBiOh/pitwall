@@ -3,6 +3,7 @@ import { MAX_SESSIONS, SHORT_ID_CHARS, SUMMARY_COALESCE_MS } from './constants.j
 import { DomainError } from './errors.js';
 import { readGitBranch } from './git-branch.js';
 import { LiveSession } from './session.js';
+import { createShellRunner } from './shell.js';
 
 /** @typedef {import('./sdk.js').Agent} Agent */
 /** @typedef {import('./log.js').Logger} Logger */
@@ -22,6 +23,7 @@ import { LiveSession } from './session.js';
  * @param {() => number} [deps.now]
  * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens MCP sign in pages on the host
  * @param {(cwd: string) => Promise<string | null>} [deps.readBranch]
+ * @param {import('./shell.js').CreateShellRunner} [deps.createShell] runs the `!` commands of a session
  * @param {(entries: import('./live-list.js').LiveEntry[]) => void} [deps.onLive] told of the sessions to resume after a restart
  */
 export function createSessionManager({
@@ -35,6 +37,7 @@ export function createSessionManager({
   now = Date.now,
   openUrl = null,
   readBranch = readGitBranch,
+  createShell = createShellRunner,
   onLive = () => {},
 }) {
   /** @type {Map<string, LiveSession>} */
@@ -149,8 +152,17 @@ export function createSessionManager({
 
     ids: () => new Set(sessions.keys()),
 
-    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], cwd?: string, model?: string | null, costUsd?: number | null}} request  model is picked once Claude Code offers it, costUsd was spent before a restart */
-    async create({ permissionMode, resume, prompt, images, cwd, model = null, costUsd = null }) {
+    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string, model?: string | null, costUsd?: number | null}} request  model is picked once Claude Code offers it, costUsd was spent before a restart; shell makes the prompt a `!` command */
+    async create({
+      permissionMode,
+      resume,
+      prompt,
+      images,
+      shell = false,
+      cwd,
+      model = null,
+      costUsd = null,
+    }) {
       assertOpen();
       assertStartable(resume);
       const release = resume ? claim(resume) : () => {};
@@ -204,10 +216,12 @@ export function createSessionManager({
           resume: resume !== undefined,
           resumedFromBranch,
           readBranch,
+          createShell,
           title,
           prefill,
           prompt: prompt ?? null,
           images: images ?? [],
+          shell,
           model,
           costUsd,
         });

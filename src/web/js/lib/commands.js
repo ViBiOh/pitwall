@@ -75,3 +75,12 @@ export function completeCommand(text, name) {
   const rest = end === -1 ? ' ' : text.slice(end);
   return { text: `${head}${rest}`, caret: head.length + 1 };
 }
+
+/**
+ * A message that starts with `!` is a shell command, run on the host instead of sent to Claude.
+ * @param {string} text the message as typed
+ * @returns {string|null} the command without the `!`, trimmed; null for a message to Claude
+ */
+export function shellCommandOf(text) {
+  return text.startsWith('!') ? text.slice(1).trim() : null;
+}
