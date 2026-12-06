@@ -29,7 +29,6 @@
   --radius-pill: 999px;
   --sidebar-width: 272px;
   --activity-width: 400px;
-  --content-width: 820px;
   --topbar-height: 52px;
   --tap: 44px;
   --duration-fast: 120ms;
@@ -1164,7 +1163,6 @@ textarea:disabled {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: var(--content-width);
   margin: 0 auto;
   padding: var(--space-5);
 }
@@ -1689,7 +1687,6 @@ textarea:disabled {
   max-height: 50vh;
   overflow-y: auto;
   padding: var(--space-3) var(--space-5) 0;
-  max-width: calc(var(--content-width) + 2 * var(--space-5));
   width: 100%;
   margin: 0 auto;
 }
@@ -1863,7 +1860,6 @@ textarea:disabled {
 .composer {
   flex: none;
   width: 100%;
-  max-width: calc(var(--content-width) + 2 * var(--space-5));
   margin: 0 auto;
   padding: var(--space-3) var(--space-5) var(--space-4);
 }
