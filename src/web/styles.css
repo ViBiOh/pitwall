@@ -494,6 +494,12 @@ textarea:disabled {
   background: var(--ok);
 }
 
+/* A card rebuilds when its time or cost changes, which restarts the animation: a cycle with a long
+   rest keeps that from showing, where a single shake would replay */
+.session-card.is-awaiting {
+  animation: shake 2.5s var(--ease) infinite;
+}
+
 /* Every part of the card, even those that set a weight of their own, so an unread card stands out */
 .session-card.is-unread,
 .session-card.is-unread * {
@@ -3224,6 +3230,25 @@ a.secondary {
 .mcp-host {
   font-weight: var(--weight-regular);
   opacity: 0.85;
+}
+
+@keyframes shake {
+  0%,
+  20%,
+  100% {
+    transform: translateX(0);
+  }
+
+  3%,
+  11%,
+  17% {
+    transform: translateX(-5px);
+  }
+
+  7%,
+  14% {
+    transform: translateX(5px);
+  }
 }
 
 @keyframes pulse {

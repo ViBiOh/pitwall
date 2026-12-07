@@ -334,7 +334,13 @@ export function createSidebar({
         'button',
         {
           type: 'button',
-          class: unread ? 'row-button session-card is-unread' : 'row-button session-card',
+          class: [
+            'row-button session-card',
+            unread && 'is-unread',
+            session.status === 'awaiting' && 'is-awaiting',
+          ]
+            .filter(Boolean)
+            .join(' '),
           'aria-current': session.id === selected ? 'page' : false,
           'data-session': session.id,
           on: { click: () => onOpen(session.id) },

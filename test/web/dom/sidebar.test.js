@@ -394,6 +394,7 @@ describe('live session rows', () => {
         name,
       );
       assert.equal(rowOf('s1').classList.contains('is-unread'), unread, name);
+      assert.equal(rowOf('s1').classList.contains('is-awaiting'), status === 'awaiting', name);
       assert.equal(
         all(one(rowOf('s1'), '.row-title'), '.sr-only')
           .map((node) => node.textContent)
