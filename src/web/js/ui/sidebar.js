@@ -326,6 +326,7 @@ export function createSidebar({
    * @param {number} now
    */
   function liveRow(session, state, selected, now) {
+    const unread = state.attention.includes(session.id);
     return make(
       'li',
       { class: 'session-row' },
@@ -333,7 +334,7 @@ export function createSidebar({
         'button',
         {
           type: 'button',
-          class: 'row-button session-card',
+          class: unread ? 'row-button session-card is-unread' : 'row-button session-card',
           'aria-current': session.id === selected ? 'page' : false,
           'data-session': session.id,
           on: { click: () => onOpen(session.id) },
@@ -341,8 +342,16 @@ export function createSidebar({
         make(
           'span',
           { class: 'card-head' },
-          statusDot(session, state.attention.includes(session.id)),
-          make('span', { class: 'row-title' }, revealInvisible(session.title)),
+          statusDot(session, unread),
+          make(
+            'span',
+            { class: 'row-title' },
+            revealInvisible(session.title),
+            // An idle unread card says so through its dot; the others only show it in bold
+            unread && session.status !== 'idle'
+              ? make('span', { class: 'sr-only' }, ', unread')
+              : null,
+          ),
           session.queued > 0
             ? make(
                 'span',

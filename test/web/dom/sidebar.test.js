@@ -347,7 +347,7 @@ const rowOf = (/** @type {string} */ sessionId) =>
 const headings = () => all(sidebar.el, '.project-heading').map((node) => node.textContent);
 
 describe('live session rows', () => {
-  it('shows at most one dot, for the state that matters most, named in text', () => {
+  it('shows at most one dot, for the state that matters most, and unread cards in bold, named in text', () => {
     /** @type {Record<string, {status: import('../../../src/protocol.js').SessionStatus, unread: boolean, kind: string|null, label: string|null}>} */
     const cases = {
       'a failure, even unread': { status: 'failed', unread: true, kind: 'failed', label: 'Failed' },
@@ -391,6 +391,14 @@ describe('live session rows', () => {
       assert.deepEqual(
         dots.map((dot) => [dot.className, one(dot, '.sr-only').textContent]),
         kind === null ? [] : [[`status-dot dot-${kind}`, label]],
+        name,
+      );
+      assert.equal(rowOf('s1').classList.contains('is-unread'), unread, name);
+      assert.equal(
+        all(one(rowOf('s1'), '.row-title'), '.sr-only')
+          .map((node) => node.textContent)
+          .join(''),
+        unread && status !== 'idle' ? ', unread' : '',
         name,
       );
     }

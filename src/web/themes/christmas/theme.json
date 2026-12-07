@@ -18,6 +18,8 @@
     "--accent-text": "#ff7a6e",
     "--accent-hover": "#ea5d55",
     "--on-accent": "#ffffff",
+    "--running": "#8fd3ff",
+    "--running-text": "#a8ddff",
     "--branch": "#f2c14e",
     "--ok": "#6fd08c",
     "--warn": "#f2c14e",

@@ -49,6 +49,9 @@
   --accent-hover: #a34e2d;
   --accent-soft: rgb(184 90 53 / 0.1);
   --on-accent: #ffffff;
+  --running: var(--accent);
+  --running-text: var(--accent-text);
+  --running-soft: var(--accent-soft);
   --branch: color-mix(in srgb, #f05032 45%, var(--text-muted));
   --ok: #1f7a4d;
   --warn: #8a5a00;
@@ -469,7 +472,7 @@ textarea:disabled {
 }
 
 .dot-running {
-  background: var(--accent);
+  background: var(--running);
   animation: pulse 1.6s var(--ease) infinite;
 }
 
@@ -483,12 +486,23 @@ textarea:disabled {
 
 .dot-background {
   background: transparent;
-  box-shadow: inset 0 0 0 2px var(--accent);
+  box-shadow: inset 0 0 0 2px var(--running);
   animation: pulse 2.4s var(--ease) infinite;
 }
 
 .dot-unread {
-  background: var(--accent);
+  background: var(--ok);
+}
+
+/* Every part of the card, even those that set a weight of their own, so an unread card stands out */
+.session-card.is-unread,
+.session-card.is-unread * {
+  font-weight: var(--weight-semibold);
+}
+
+.session-card.is-unread .row-title,
+.session-card.is-unread .card-head .row-meta {
+  color: var(--text);
 }
 
 .sidebar-filter {
@@ -1001,8 +1015,8 @@ textarea:disabled {
 }
 
 .pill-running {
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  background: var(--running-soft);
+  color: var(--running-text);
   animation: pulse 1.6s var(--ease) infinite;
 }
 
@@ -1212,7 +1226,7 @@ textarea:disabled {
 }
 
 .pulse-dot {
-  background: var(--accent);
+  background: var(--running);
   animation: pulse 1.2s var(--ease) infinite;
 }
 
@@ -1616,7 +1630,7 @@ textarea:disabled {
 }
 
 .status-running {
-  color: var(--accent-text);
+  color: var(--running-text);
 }
 
 .icon-spinner {
@@ -2885,6 +2899,7 @@ button.image-chip:hover {
 /* Shared by the themes of /themes.css, which only set the custom properties */
 :root[data-theme]:where(:not([data-theme='default'])) {
   --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --running-soft: color-mix(in srgb, var(--running) 16%, transparent);
   --warn-soft: color-mix(in srgb, var(--warn) 14%, transparent);
   --danger-soft: color-mix(in srgb, var(--danger) 14%, transparent);
   --diff-add-bg: color-mix(in srgb, var(--ok) 13%, transparent);
