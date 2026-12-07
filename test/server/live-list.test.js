@@ -29,15 +29,17 @@ test('a missing list restores nothing and says nothing', async (t) => {
 
 test('saves wait for the release, then write the latest list once, privately', async (t) => {
   const { list, file } = await setup(t);
-  list.save([{ id: SESSION_ID, permissionMode: 'plan', model: null, costUsd: null }]);
-  list.save([{ id: SESSION_ID, permissionMode: 'plan', model: 'opus', costUsd: 1.5 }]);
+  list.save([{ id: SESSION_ID, permissionMode: 'plan', model: null, effort: null, costUsd: null }]);
+  list.save([
+    { id: SESSION_ID, permissionMode: 'plan', model: 'opus', effort: 'high', costUsd: 1.5 },
+  ]);
   await list.flush();
   await assert.rejects(stat(file), { code: 'ENOENT' });
 
   list.release();
   await list.flush();
   assert.deepEqual(await readList(file), [
-    { id: SESSION_ID, permissionMode: 'plan', model: 'opus', costUsd: 1.5 },
+    { id: SESSION_ID, permissionMode: 'plan', model: 'opus', effort: 'high', costUsd: 1.5 },
   ]);
   assert.equal((await stat(file)).mode & 0o777, 0o600);
 
@@ -50,7 +52,9 @@ test('a release with nothing saved empties the list', async (t) => {
   const { list, file } = await setup(t);
   await writeFile(
     file,
-    JSON.stringify([{ id: SESSION_ID, permissionMode: 'plan', model: null, costUsd: null }]),
+    JSON.stringify([
+      { id: SESSION_ID, permissionMode: 'plan', model: null, effort: null, costUsd: null },
+    ]),
   );
   list.release();
   await list.flush();
@@ -58,7 +62,13 @@ test('a release with nothing saved empties the list', async (t) => {
 });
 
 test('an unusable list or entry is skipped with a warning', async (t) => {
-  const good = { id: SESSION_ID, permissionMode: 'acceptEdits', model: 'sonnet', costUsd: 2 };
+  const good = {
+    id: SESSION_ID,
+    permissionMode: 'acceptEdits',
+    model: 'sonnet',
+    effort: 'max',
+    costUsd: 2,
+  };
   const cases = {
     'not JSON': { content: '{', entries: [], warned: true },
     'not a list': { content: '{}', entries: [], warned: true },
@@ -69,6 +79,7 @@ test('an unusable list or entry is skipped with a warning', async (t) => {
         { id: OTHER, permissionMode: 'yolo', model: null },
         { id: OTHER, permissionMode: 'plan', model: '' },
         { id: OTHER, permissionMode: 'plan', model: null, costUsd: -1 },
+        { id: OTHER, permissionMode: 'plan', model: null, effort: 'turbo' },
         null,
       ]),
       entries: [good],
@@ -88,11 +99,11 @@ test('an unusable list or entry is skipped with a warning', async (t) => {
   }
 });
 
-test('a list saved before costs were kept reads as nothing spent', async (t) => {
+test('a list saved before costs and efforts were kept reads as nothing spent at the default effort', async (t) => {
   const { list, lines, file } = await setup(t);
   await writeFile(file, JSON.stringify([{ id: SESSION_ID, permissionMode: 'plan', model: null }]));
   assert.deepEqual(await list.load(), [
-    { id: SESSION_ID, permissionMode: 'plan', model: null, costUsd: null },
+    { id: SESSION_ID, permissionMode: 'plan', model: null, effort: null, costUsd: null },
   ]);
   assert.deepEqual(lines, []);
 });
@@ -103,6 +114,7 @@ test(`at most ${MAX_SESSIONS} sessions come back`, async (t) => {
     id: `${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`,
     permissionMode: 'default',
     model: null,
+    effort: null,
     costUsd: null,
   }));
   await writeFile(file, JSON.stringify(many));
@@ -114,7 +126,13 @@ test('a list that cannot be written is a warning, and the same save tries again'
   const { log, lines } = createRecordingLogger();
   const list = createLiveList({ stateDir: join(stateDir, 'gone'), log });
   const entries = [
-    { id: SESSION_ID, permissionMode: /** @type {const} */ ('plan'), model: null, costUsd: null },
+    {
+      id: SESSION_ID,
+      permissionMode: /** @type {const} */ ('plan'),
+      model: null,
+      effort: null,
+      costUsd: null,
+    },
   ];
   list.release();
   list.save(entries);

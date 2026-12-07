@@ -347,20 +347,53 @@ const rowOf = (/** @type {string} */ sessionId) =>
 const headings = () => all(sidebar.el, '.project-heading').map((node) => node.textContent);
 
 describe('live session rows', () => {
-  it('names the status dot in text', () => {
-    sidebar.update(stateWithSessions([summary({ id: 's1', status: 'awaiting' })]), 0);
-    assert.equal(one(one(rowOf('s1'), '.status-dot'), '.sr-only').textContent, 'awaiting');
-  });
-
-  it('names the attention dot in text', () => {
-    sidebar.update(
-      run([{ type: 'attention/add', ids: ['s1'] }], stateWithSessions([summary({ id: 's1' })])),
-      0,
-    );
-    assert.equal(
-      one(one(rowOf('s1'), '.attention-dot'), '.sr-only').textContent,
-      'Needs attention',
-    );
+  it('shows at most one dot, for the state that matters most, named in text', () => {
+    /** @type {Record<string, {status: import('../../../src/protocol.js').SessionStatus, unread: boolean, kind: string|null, label: string|null}>} */
+    const cases = {
+      'a failure, even unread': { status: 'failed', unread: true, kind: 'failed', label: 'Failed' },
+      'an approval, even unread': {
+        status: 'awaiting',
+        unread: true,
+        kind: 'awaiting',
+        label: 'Waiting for your approval',
+      },
+      'a running turn': { status: 'running', unread: false, kind: 'running', label: 'Working' },
+      'background work': {
+        status: 'background',
+        unread: false,
+        kind: 'background',
+        label: 'Working in the background',
+      },
+      'a finished turn not read yet': {
+        status: 'idle',
+        unread: true,
+        kind: 'unread',
+        label: 'Finished, not read yet',
+      },
+      'an idle session already read, without a dot': {
+        status: 'idle',
+        unread: false,
+        kind: null,
+        label: null,
+      },
+    };
+    for (const [name, { status, unread, kind, label }] of Object.entries(cases)) {
+      sidebar.update(
+        run(
+          unread ? [{ type: 'attention/add', ids: ['s1'] }] : [],
+          stateWithSessions([summary({ id: 's1', status })]),
+        ),
+        0,
+      );
+      const dots = all(rowOf('s1'), 'span').filter((node) =>
+        String(node.className).includes('status-dot'),
+      );
+      assert.deepEqual(
+        dots.map((dot) => [dot.className, one(dot, '.sr-only').textContent]),
+        kind === null ? [] : [[`status-dot dot-${kind}`, label]],
+        name,
+      );
+    }
   });
 });
 
@@ -385,7 +418,15 @@ describe('session cards', () => {
     {
       type: 'stream/models',
       sessionId: 's1',
-      models: [{ value: 'opus', resolved: 'claude-opus-5-5', name: 'Opus 5.5', description: '' }],
+      models: [
+        {
+          value: 'opus',
+          resolved: 'claude-opus-5-5',
+          name: 'Opus 5.5',
+          description: '',
+          efforts: [],
+        },
+      ],
     },
   ];
   /** @param {Action[]} actions */

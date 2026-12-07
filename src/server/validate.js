@@ -3,6 +3,7 @@ import {
   ARCHIVED_FILTERS,
   BYTES_PER_MIB,
   CLEANUP_MAX_DAYS,
+  EFFORT_LEVELS,
   HISTORY_DEFAULT_LIMIT,
   HTTP_STATUS,
   INTEGER_RE,
@@ -259,6 +260,20 @@ export function parseSetMode(body, modes) {
 export function parseSetModel(body) {
   const raw = readObject(body, ['model']);
   return { model: readText(raw.model, 'model', MODEL_TEXT_MAX_CHARS) };
+}
+
+/**
+ * Whether the model takes the level is the session's call.
+ * @param {unknown} body
+ * @returns {import('../protocol.js').SetEffortBody}
+ */
+export function parseSetEffort(body) {
+  const raw = readObject(body, ['effort']);
+  const effort = raw.effort === null ? null : EFFORT_LEVELS.find((level) => level === raw.effort);
+  if (effort === undefined) {
+    throw badRequest('"effort" is not a known level');
+  }
+  return { effort };
 }
 
 /**

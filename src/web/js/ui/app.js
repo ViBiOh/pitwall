@@ -31,6 +31,7 @@ import { createTranscriptView } from './transcript-view.js';
 /** @typedef {import('../lib/keymap.js').Command} Command */
 /** @typedef {import('../lib/keymap.js').KeyContext} KeyContext */
 /** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
+/** @typedef {import('../../../protocol.js').EffortLevel} EffortLevel */
 /** @typedef {import('../../../protocol.js').DecisionBody} DecisionBody */
 /** @typedef {import('../../../protocol.js').ImageAttachment} ImageAttachment */
 /** @typedef {import('../../../protocol.js').PastSession} PastSession */
@@ -62,9 +63,10 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(text: string, images: ImageAttachment[], options: {shell: boolean}) => Promise<boolean>} send shell: text is a `!` command, without the `!`
  * @property {(message: string) => void} notify
  * @property {() => void} interrupt
- * @property {(sessionId: string, mode: PermissionMode) => Promise<PermissionMode|null>} setMode  the mode now in effect, null when the change failed
+ * @property {(sessionId: string, mode: PermissionMode) => Promise<{permissionMode: PermissionMode}|null>} setMode  the mode now in effect, null when the change failed
  * @property {(mode: PermissionMode) => void} setDraftMode
- * @property {(sessionId: string, model: string) => Promise<string|null>} setModel  the model now in effect, null when the change failed
+ * @property {(sessionId: string, model: string) => Promise<{model: string}|null>} setModel  the model now in effect, null when the change failed
+ * @property {(sessionId: string, effort: EffortLevel|null) => Promise<{effort: EffortLevel|null}|null>} setEffort  the level now in effect, null when the change failed
  * @property {(sessionId: string, requestId: string, body: DecisionBody) => Promise<boolean>} decide
  * @property {(sessionId: string) => void} resume
  * @property {(sessionId: string) => void} closeSession
@@ -125,6 +127,7 @@ export function createApp({ store, actions, root }) {
     onMode: actions.setMode,
     onDraftMode: actions.setDraftMode,
     onModel: actions.setModel,
+    onEffort: actions.setEffort,
     onResume: actions.resume,
     onClose: actions.closeSession,
     onBell: actions.toggleNotify,

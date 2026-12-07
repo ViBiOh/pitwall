@@ -17,15 +17,16 @@ import {
   revealInvisible,
 } from '../lib/format.js';
 import { mcpSummary } from '../lib/mcp.js';
+import { DEFAULT_EFFORT, effortChoices, modelChoices } from '../lib/models.js';
 import { projectLabels, projectName } from '../lib/projects.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
 import { currentTheme, productName } from '../lib/theme.js';
 import { isBusy, knownDirectories, newSessionCwd, openCwd, openSummary } from '../lib/selectors.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
+import { createChoiceSelect } from './choice-select.js';
 import { createMcpPanel } from './mcp-panel.js';
 import { createModeSelect } from './mode-select.js';
-import { createModelSelect } from './model-select.js';
 import { createCompactPopover } from './compact-popover.js';
 import { createTaskPopover } from './task-popover.js';
 import { createTerminalPopover } from './terminal-popover.js';
@@ -33,13 +34,15 @@ import { createTitleEditor } from './title-editor.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
+/** @typedef {import('../../../protocol.js').EffortLevel} EffortLevel */
 
 /**
  * @param {object} deps
  * @param {() => void} deps.onMenu
- * @param {(id: string, mode: PermissionMode) => Promise<PermissionMode|null>} deps.onMode resolves the mode in effect, null on failure
+ * @param {(id: string, mode: PermissionMode) => Promise<{permissionMode: PermissionMode}|null>} deps.onMode resolves the mode in effect, null on failure
  * @param {(mode: PermissionMode) => void} deps.onDraftMode
- * @param {(id: string, model: string) => Promise<string|null>} deps.onModel resolves the model in effect, null on failure
+ * @param {(id: string, model: string) => Promise<{model: string}|null>} deps.onModel resolves the model in effect, null on failure
+ * @param {(id: string, effort: EffortLevel|null) => Promise<{effort: EffortLevel|null}|null>} deps.onEffort resolves the level in effect, null on failure
  * @param {(id: string) => void} deps.onResume
  * @param {(id: string) => void} deps.onClose
  * @param {() => void} deps.onBell
@@ -56,6 +59,7 @@ export function createHeader({
   onMode,
   onDraftMode,
   onModel,
+  onEffort,
   onResume,
   onClose,
   onBell,
@@ -194,14 +198,28 @@ export function createHeader({
   const modeSelect = createModeSelect({
     onChange: async (mode) => {
       if (live) {
-        const effective = await onMode(sessionId, mode);
-        return effective === null ? null : { mode: effective };
+        const outcome = await onMode(sessionId, mode);
+        return outcome === null ? null : { mode: outcome.permissionMode };
       }
       onDraftMode(mode);
       return { mode };
     },
   });
-  const modelSelect = createModelSelect({ onChange: (model) => onModel(sessionId, model) });
+  const modelSelect = createChoiceSelect({
+    name: 'Model',
+    className: 'model-select',
+    onChange: async (model) => (await onModel(sessionId, model))?.model ?? null,
+  });
+  const effortSelect = createChoiceSelect({
+    name: 'Effort',
+    className: 'effort-select',
+    onChange: async (value) => {
+      // The select only offers DEFAULT_EFFORT and the levels the server listed
+      const level = value === DEFAULT_EFFORT ? null : /** @type {EffortLevel} */ (value);
+      const outcome = await onEffort(sessionId, level);
+      return outcome === null ? null : (outcome.effort ?? DEFAULT_EFFORT);
+    },
+  });
   menu.addEventListener('click', () => onMenu());
   activityToggle.addEventListener('click', () => onActivity(!activityOpen));
   bell.addEventListener('click', () => onBell());
@@ -224,6 +242,7 @@ export function createHeader({
     mcpButton,
     make('span', { class: 'spacer' }),
     modelSelect.el,
+    effortSelect.el,
     modeSelect.el,
     contextMeter,
     compactButton,
@@ -409,8 +428,14 @@ export function createHeader({
       const models = live ? (state.models[sessionId] ?? []) : [];
       const model = live ? (summary?.model ?? null) : null;
       modelSelect.el.hidden = models.length === 0 || model === null;
+      const efforts = model === null ? null : effortChoices(models, model, summary?.effort ?? null);
+      effortSelect.el.hidden = efforts === null || efforts.choices.length === 0;
       if (model !== null && models.length > 0) {
-        modelSelect.update(models, model);
+        const { choices, value } = modelChoices(models, model);
+        modelSelect.update(choices, value);
+      }
+      if (efforts !== null && efforts.choices.length > 0) {
+        effortSelect.update(efforts.choices, efforts.value);
       }
       contextMeter.hidden = usage === null;
       if (usage !== null) {

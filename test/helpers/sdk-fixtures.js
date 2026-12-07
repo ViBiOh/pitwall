@@ -10,12 +10,13 @@ const asMessage = (value) => /** @type {SDKMessage} */ (value);
 
 export const SESSION_ID = '0b7e1c2a-4d5e-4f60-8a71-92b3c4d5e6f7';
 
-/** @param {{sessionId?: string, model?: string, permissionMode?: string, mcpServers?: {name: string, status: string}[]}} [options] */
+/** @param {{sessionId?: string, model?: string, permissionMode?: string, mcpServers?: {name: string, status: string}[], effort?: string | null}} [options]  effort is left out of the message when undefined */
 export function init({
   sessionId = SESSION_ID,
   model = 'claude-test',
   permissionMode = 'default',
   mcpServers = [],
+  effort = undefined,
 } = {}) {
   return asMessage({
     type: 'system',
@@ -24,6 +25,7 @@ export function init({
     session_id: sessionId,
     model,
     permissionMode,
+    ...(effort !== undefined && { effort }),
     mcp_servers: mcpServers,
     tools: [],
     slash_commands: [],

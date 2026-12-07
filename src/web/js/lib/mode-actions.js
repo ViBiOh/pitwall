@@ -12,11 +12,11 @@ export function createModeActions({ applyToSession, remember, fail }) {
     /**
      * @param {string} sessionId
      * @param {PermissionMode} mode
-     * @returns {Promise<PermissionMode|null>} the mode now in effect, null when the change failed
+     * @returns {Promise<{permissionMode: PermissionMode}|null>} the mode now in effect, null when the change failed
      */
     async setMode(sessionId, mode) {
       try {
-        return (await applyToSession(sessionId, mode)).permissionMode;
+        return await applyToSession(sessionId, mode);
       } catch (err) {
         fail(err);
         return null;

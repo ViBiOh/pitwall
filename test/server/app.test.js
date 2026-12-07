@@ -521,6 +521,34 @@ test('routes: info and session lifecycle', async (t) => {
   assert.equal(refusedModel.status, 409);
   assert.equal(errorCode(refusedModel), 'model_rejected');
 
+  /** @type {Record<string, {json: unknown, status: number, code?: string}>} */
+  const effortCases = {
+    'a known level': { json: { effort: 'high' }, status: 200 },
+    "the model's default": { json: { effort: null }, status: 200 },
+    'an unknown level': { json: { effort: 'turbo' }, status: 400, code: 'bad_request' },
+  };
+  for (const [name, { json, status, code }] of Object.entries(effortCases)) {
+    const response = await call({
+      method: 'POST',
+      path: `/api/sessions/${sessionId}/effort`,
+      json,
+    });
+    assert.equal(response.status, status, name);
+    if (code === undefined) {
+      assert.deepEqual(response.json, json, name);
+    } else {
+      assert.equal(errorCode(response), code, name);
+    }
+  }
+  queries[0].settingsError = new Error('refused');
+  const refusedEffort = await call({
+    method: 'POST',
+    path: `/api/sessions/${sessionId}/effort`,
+    json: { effort: 'low' },
+  });
+  assert.equal(refusedEffort.status, 409);
+  assert.equal(errorCode(refusedEffort), 'effort_rejected');
+
   const removed = await call({ method: 'DELETE', path: `/api/sessions/${sessionId}` });
   assert.equal(removed.status, 204);
   assert.equal(removed.text, '');
@@ -825,7 +853,7 @@ test('routes: the skills of a live session', async (t) => {
   assert.equal((await call({ path: `/api/sessions/${UUID}/skills` })).status, 404);
 });
 
-test('restart: the live sessions are resumed with their mode, unless restore is off', async (t) => {
+test('restart: the live sessions are resumed with their mode and effort, unless restore is off', async (t) => {
   const sessionId = '00000000-0000-4000-8000-000000000000';
   const { app, call, config, agent, queries } = await start(t, {
     agentOptions: (root) => ({
@@ -846,13 +874,13 @@ test('restart: the live sessions are resumed with their mode, unless restore is 
   await app.close();
   const file = join(config.stateDir, LIVE_LIST_FILE);
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [
-    { id: sessionId, permissionMode: 'plan', model: null, costUsd: null },
+    { id: sessionId, permissionMode: 'plan', model: null, effort: null, costUsd: null },
   ]);
 
   await writeFile(
     file,
     JSON.stringify([
-      { id: sessionId, permissionMode: 'plan', model: null, costUsd: null },
+      { id: sessionId, permissionMode: 'plan', model: null, effort: 'high', costUsd: null },
       { id: UUID, permissionMode: 'default', model: null },
     ]),
   );
@@ -881,8 +909,9 @@ test('restart: the live sessions are resumed with their mode, unless restore is 
   assert.equal(queries.length, 2);
   assert.equal(queries[1].options.resume, sessionId);
   assert.equal(queries[1].options.permissionMode, 'plan');
+  assert.equal(queries[1].options.effort, 'high');
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [
-    { id: sessionId, permissionMode: 'plan', model: null, costUsd: null },
+    { id: sessionId, permissionMode: 'plan', model: null, effort: 'high', costUsd: null },
   ]);
 
   assert.deepEqual(await restart(false), []);

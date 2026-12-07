@@ -769,7 +769,13 @@ describe('store reducer', () => {
   describe('models', () => {
     /** @type {import('../../src/protocol.js').ModelOption[]} */
     const models = [
-      { value: 'sonnet', resolved: 'claude-sonnet-5-5', name: 'Sonnet', description: '' },
+      {
+        value: 'sonnet',
+        resolved: 'claude-sonnet-5-5',
+        name: 'Sonnet',
+        description: '',
+        efforts: [],
+      },
     ];
     /** @param {import('../../src/protocol.js').ModelOption[]} list */
     const frame = (list) =>

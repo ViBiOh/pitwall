@@ -13,6 +13,7 @@ const STATUS_BY_CODE = new Map(
     ['already_live', HTTP_STATUS.CONFLICT],
     ['mode_rejected', HTTP_STATUS.CONFLICT],
     ['model_rejected', HTTP_STATUS.CONFLICT],
+    ['effort_rejected', HTTP_STATUS.CONFLICT],
     ['no_auth_flow', HTTP_STATUS.CONFLICT],
     ['auth_failed', HTTP_STATUS.CONFLICT],
     ['auth_unavailable', HTTP_STATUS.CONFLICT],

@@ -61,6 +61,7 @@ export function summary(overrides = {}) {
     status: 'idle',
     permissionMode: 'default',
     model: null,
+    effort: null,
     gitBranch: null,
     resumedFromBranch: null,
     createdAt: 1,

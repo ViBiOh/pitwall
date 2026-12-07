@@ -406,7 +406,15 @@ const actions = {
   ...modeActions,
   async setModel(sessionId, model) {
     try {
-      return (await api.setModel(sessionId, model)).model;
+      return await api.setModel(sessionId, model);
+    } catch (err) {
+      toast(explain(err));
+      return null;
+    }
+  },
+  async setEffort(sessionId, effort) {
+    try {
+      return await api.setEffort(sessionId, effort);
     } catch (err) {
       toast(explain(err));
       return null;

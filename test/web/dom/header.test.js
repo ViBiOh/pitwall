@@ -19,6 +19,7 @@ let renameAnswer;
 
 const select = () => one(header.el, 'select[aria-label="Permission mode"]');
 const modelSelect = () => one(header.el, '.model-select');
+const effortSelect = () => one(header.el, '.effort-select');
 const meter = () => one(header.el, '.context-meter');
 
 /**
@@ -40,12 +41,16 @@ beforeEach(() => {
     onMenu: () => {},
     onMode: async (sessionId, mode) => {
       calls.push(`session ${sessionId} ${mode}`);
-      return mode;
+      return { permissionMode: mode };
     },
     onDraftMode: (mode) => calls.push(`next ${mode}`),
     onModel: async (sessionId, model) => {
       calls.push(`model ${sessionId} ${model}`);
-      return model;
+      return { model };
+    },
+    onEffort: async (sessionId, effort) => {
+      calls.push(`effort ${sessionId} ${effort}`);
+      return { effort };
     },
     onResume: () => {},
     onClose: () => {},
@@ -145,8 +150,14 @@ describe('mode selector', () => {
 
 /** @type {import('../../../src/protocol.js').ModelOption[]} */
 const MODELS = [
-  { value: 'default', resolved: 'claude-opus-5-5', name: 'Default', description: '' },
-  { value: 'sonnet', resolved: 'claude-sonnet-5-5', name: 'Sonnet', description: '' },
+  {
+    value: 'default',
+    resolved: 'claude-opus-5-5',
+    name: 'Default',
+    description: '',
+    efforts: ['low', 'high', 'max'],
+  },
+  { value: 'sonnet', resolved: 'claude-sonnet-5-5', name: 'Sonnet', description: '', efforts: [] },
 ];
 
 /**
@@ -185,6 +196,32 @@ describe('model selector', () => {
     it(`is hidden ${name}`, () => {
       header.update(state);
       assert.equal(modelSelect().hidden, true);
+    });
+  }
+});
+
+describe('effort selector', () => {
+  it('sets the effort of the open live session, its default included', () => {
+    header.update(withSession({ model: 'claude-opus-5-5', effort: 'high' }));
+    assert.deepEqual([effortSelect().hidden, effortSelect().value], [false, 'high']);
+    effortSelect().value = 'max';
+    effortSelect().dispatchEvent(fakeEvent('change'));
+    effortSelect().value = '';
+    effortSelect().dispatchEvent(fakeEvent('change'));
+    assert.deepEqual(calls, ['effort s1 max', 'effort s1 null']);
+  });
+
+  /** @type {Record<string, AppState>} */
+  const hidden = {
+    'for a model without levels': withSession({ model: 'sonnet' }),
+    'before Claude Code lists the models': withSession({ model: 'claude-opus-5-5' }, []),
+    'before Claude Code reports the model': withSession({ model: null }),
+    'for a failed session': withSession({ model: 'claude-opus-5-5', status: 'failed' }),
+  };
+  for (const [name, state] of Object.entries(hidden)) {
+    it(`is hidden ${name}`, () => {
+      header.update(state);
+      assert.equal(effortSelect().hidden, true);
     });
   }
 });

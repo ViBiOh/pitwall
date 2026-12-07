@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  EFFORT_LEVELS,
   LOG_MAX_BYTES,
   LOG_MAX_EVENTS,
   LOG_REASON_MAX_CHARS,
@@ -26,6 +27,7 @@ import { createTrace } from './trace.js';
 /** @typedef {import('./log.js').Logger} Logger */
 /** @typedef {import('./normalize.js').Output} Output */
 /** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
+/** @typedef {import('../protocol.js').EffortLevel} EffortLevel */
 /** @typedef {import('../protocol.js').SessionSummary} SessionSummary */
 /** @typedef {import('../protocol.js').ProgressData} ProgressData */
 /** @typedef {import('../protocol.js').SessionEvent} SessionEvent */
@@ -40,6 +42,12 @@ import { createTrace } from './trace.js';
  * @returns {PermissionMode | undefined}
  */
 const knownMode = (value) => PERMISSION_MODES.find((mode) => mode === value);
+
+/**
+ * @param {string | null | undefined} value
+ * @returns {EffortLevel | undefined}
+ */
+const knownEffort = (value) => EFFORT_LEVELS.find((level) => level === value);
 
 /** @param {string} text */
 const toTitle = (text) => text.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX_CHARS);
@@ -93,6 +101,8 @@ export class LiveSession {
   #model = null;
   /** @type {string | null} */
   #wantedModel;
+  /** @type {EffortLevel | null} */
+  #effort;
   /** @type {number | null} */
   #costUsd = null;
   #costBefore = 0;
@@ -124,6 +134,7 @@ export class LiveSession {
    * @param {ImageAttachment[]} deps.images
    * @param {boolean} [deps.shell] the prompt is a `!` command
    * @param {string | null} [deps.model] picked once Claude Code offers it, as after a restart
+   * @param {EffortLevel | null} [deps.effort] null leaves the model's default
    * @param {number | null} [deps.costUsd] spent before a restart, which a new Claude Code process does not count
    */
   constructor({
@@ -148,6 +159,7 @@ export class LiveSession {
     images,
     shell = false,
     model = null,
+    effort = null,
     costUsd = null,
   }) {
     this.id = sessionId;
@@ -180,6 +192,7 @@ export class LiveSession {
     this.#onChange = onChange;
     this.#mode = permissionMode;
     this.#wantedModel = model;
+    this.#effort = effort;
     this.#costUsd = costUsd;
     this.#costBefore = costUsd ?? 0;
     this.#readBranch = readBranch;
@@ -207,6 +220,7 @@ export class LiveSession {
         includeHookEvents: true,
         agentProgressSummaries: true,
         permissionMode,
+        ...(effort !== null && { effort }),
         disallowedTools: buildDenyRules(config),
         sandbox: { filesystem: { denyRead: buildSandboxDenyRead(config) } },
         allowDangerouslySkipPermissions: config.allowBypass,
@@ -272,6 +286,7 @@ export class LiveSession {
       status: this.#status(),
       permissionMode: this.#mode,
       model: this.#model,
+      effort: this.#effort,
       gitBranch: this.#gitBranch,
       resumedFromBranch: this.#resumedFromBranch,
       createdAt: this.createdAt,
@@ -435,6 +450,7 @@ export class LiveSession {
       permissionMode: this.#mode,
       // A restored model is only applied once the model list loads, and must survive a restart before
       model: this.#model ?? this.#wantedModel,
+      effort: this.#effort,
       costUsd: this.#costUsd,
     };
   }
@@ -462,6 +478,30 @@ export class LiveSession {
     this.#onChange();
     void this.#measureContext();
     return model;
+  }
+
+  /**
+   * A model Claude Code reports by id is matched to the option whose alias stands for it; one
+   * matching no option is left to Claude Code, which lowers a level the model does not take.
+   * @param {EffortLevel | null} effort null for the model's default
+   * @returns {Promise<EffortLevel | null>}
+   */
+  async setEffort(effort) {
+    this.assertLive();
+    const current = this.#models.find(
+      (option) => option.value === this.#model || option.resolved === this.#model,
+    );
+    if (effort !== null && current !== undefined && !current.efforts.includes(effort)) {
+      throw new DomainError('bad_request', 'The model of the session does not take that effort');
+    }
+    try {
+      await this.#query.applyFlagSettings({ effortLevel: effort });
+    } catch {
+      throw new DomainError('effort_rejected', 'Claude Code refused that effort');
+    }
+    this.#effort = effort;
+    this.#onChange();
+    return effort;
   }
 
   close() {
@@ -570,6 +610,7 @@ export class LiveSession {
       case 'meta':
         this.#sdkSessionId = output.sdkSessionId ?? this.#sdkSessionId;
         this.#model = output.model ?? this.#model;
+        this.#effort = knownEffort(output.effort) ?? this.#effort;
         this.#mode = knownMode(output.permissionMode) ?? this.#mode;
         this.#onChange();
         if (!this.#modelsRequested) {

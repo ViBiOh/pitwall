@@ -33,7 +33,7 @@ import {
  * @typedef {object} InterruptControl
  * @property {(options?: {cancelQueued?: boolean}) => Promise<import('@anthropic-ai/claude-agent-sdk').SDKControlInterruptResponse | undefined>} interrupt
  */
-/** @typedef {AsyncIterable<SDKMessage> & InterruptControl & Pick<Query, 'setPermissionMode' | 'setModel' | 'supportedModels' | 'supportedCommands' | 'getContextUsage' | 'close' | 'mcpServerStatus' | 'reconnectMcpServer' | 'toggleMcpServer'> & import('./mcp-auth.js').McpAuthControls & RenameControl} AgentQuery */
+/** @typedef {AsyncIterable<SDKMessage> & InterruptControl & Pick<Query, 'setPermissionMode' | 'setModel' | 'applyFlagSettings' | 'supportedModels' | 'supportedCommands' | 'getContextUsage' | 'close' | 'mcpServerStatus' | 'reconnectMcpServer' | 'toggleMcpServer'> & import('./mcp-auth.js').McpAuthControls & RenameControl} AgentQuery */
 /**
  * @typedef {object} Agent
  * @property {(params: {prompt: AsyncIterable<SDKUserMessage>, options: Options}) => AgentQuery} query

@@ -19,6 +19,7 @@ import { icon } from './icons.js';
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../lib/projects.js').ProjectGroup} ProjectGroup */
 /** @typedef {import('../../../protocol.js').SessionSummary} SessionSummary */
+/** @typedef {import('../../../protocol.js').SessionStatus} SessionStatus */
 /** @typedef {import('../../../protocol.js').PastSession} PastSession */
 
 const CONNECTION_LABELS = {
@@ -28,6 +29,31 @@ const CONNECTION_LABELS = {
   unauthorized: 'Signed out',
   refused: 'Too many tabs',
 };
+
+/** @type {Record<Exclude<SessionStatus, 'idle'> | 'unread', string>} */
+const DOT_LABELS = {
+  failed: 'Failed',
+  awaiting: 'Waiting for your approval',
+  running: 'Working',
+  background: 'Working in the background',
+  unread: 'Finished, not read yet',
+};
+
+/**
+ * @param {SessionSummary} session
+ * @param {boolean} unread
+ */
+function statusDot(session, unread) {
+  if (session.status === 'idle' && !unread) {
+    return null;
+  }
+  const kind = session.status === 'idle' ? 'unread' : session.status;
+  return make(
+    'span',
+    { class: `status-dot dot-${kind}`, title: DOT_LABELS[kind] },
+    make('span', { class: 'sr-only' }, DOT_LABELS[kind]),
+  );
+}
 
 /**
  * @param {object} deps
@@ -315,19 +341,8 @@ export function createSidebar({
         make(
           'span',
           { class: 'card-head' },
-          make(
-            'span',
-            { class: `status-dot dot-${session.status}`, title: session.status },
-            make('span', { class: 'sr-only' }, session.status),
-          ),
+          statusDot(session, state.attention.includes(session.id)),
           make('span', { class: 'row-title' }, revealInvisible(session.title)),
-          state.attention.includes(session.id)
-            ? make(
-                'span',
-                { class: 'attention-dot', title: 'Needs attention' },
-                make('span', { class: 'sr-only' }, 'Needs attention'),
-              )
-            : null,
           session.queued > 0
             ? make(
                 'span',

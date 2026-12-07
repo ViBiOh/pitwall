@@ -13,6 +13,7 @@ import {
   parseRename,
   parseSendMessage,
   parseSetMode,
+  parseSetEffort,
   parseSetModel,
   parseStreamQuery,
 } from './validate.js';
@@ -162,6 +163,16 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
         const session = requireSession(params.id);
         const { model } = parseSetModel(body);
         return { status: HTTP_STATUS.OK, body: { model: await session.setModel(model) } };
+      },
+      MAX_BODY_BYTES,
+    ],
+    [
+      'POST',
+      '/api/sessions/:id/effort',
+      async ({ params, body }) => {
+        const session = requireSession(params.id);
+        const { effort } = parseSetEffort(body);
+        return { status: HTTP_STATUS.OK, body: { effort: await session.setEffort(effort) } };
       },
       MAX_BODY_BYTES,
     ],

@@ -142,6 +142,8 @@ export const PERMISSION_MODES = [
   'dontAsk',
   'bypassPermissions',
 ];
+/** @type {import('../protocol.js').EffortLevel[]} */
+export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Environment variable names that hold a credential, whose values are never shown
 export const SECRET_NAME_RE = /TOKEN|SECRET|KEY|PASSWORD|PASSWD|CREDENTIAL|AUTH/i;

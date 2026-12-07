@@ -1,4 +1,5 @@
 /** @typedef {'default'|'acceptEdits'|'plan'|'auto'|'dontAsk'|'bypassPermissions'} PermissionMode */
+/** @typedef {'low'|'medium'|'high'|'xhigh'|'max'} EffortLevel */
 /** @typedef {'idle'|'running'|'awaiting'|'background'|'failed'} SessionStatus  running: a turn or a `!` command runs; background: neither does but background tasks run */
 /** @typedef {'image/png'|'image/jpeg'|'image/gif'|'image/webp'} ImageMediaType */
 /** @typedef {{mediaType: ImageMediaType, data: string}} ImageAttachment  data is base64 without a data: prefix */
@@ -36,6 +37,7 @@
  * @property {SessionStatus} status
  * @property {PermissionMode} permissionMode   mode actually in effect as Claude Code reports it
  * @property {string|null} model        what system/init reported, then the ModelOption value last picked
+ * @property {EffortLevel|null} effort  what system/init reported when it does, then the level last picked; null is the model's default
  * @property {string|null} gitBranch    branch of the session directory, a short commit id when detached, null outside a repository or before the first read
  * @property {string|null} resumedFromBranch   branch the transcript recorded last, null for a new session or when none was recorded
  * @property {ContextUsage|null} context   measured after every turn and model change, null before the first measure
@@ -58,6 +60,7 @@
  * @property {string|null} resolved     model id the value stands for, null when Claude Code did not say
  * @property {string} name              clamped to MODEL_TEXT_MAX_CHARS
  * @property {string} description       clamped to MODEL_TEXT_MAX_CHARS, may be empty
+ * @property {EffortLevel[]} efforts    the effort levels the model takes, empty when it takes none
  */
 
 /**
@@ -193,6 +196,7 @@
 /** @typedef {{text: string, images?: ImageAttachment[], shell?: boolean}} SendMessageBody  1 to MAX_IMAGES images or omit; text may be blank only with images; shell: true runs text (without the `!`) as a `!` command and needs non-blank text and no images */
 /** @typedef {{permissionMode: PermissionMode}} SetModeBody */
 /** @typedef {{model: string}} SetModelBody  a ModelOption value of the session; answers 200 the same shape with the model now in effect */
+/** @typedef {{effort: EffortLevel|null}} SetEffortBody  a level the current model takes, null for its default; answers 200 the same shape with the level now in effect */
 /** @typedef {{decision: 'allow'|'deny', scope?: 'once'|'session', message?: string, answers?: Record<string, string>}} DecisionBody */
 /** @typedef {{error: {code: string, message: string}}} ErrorBody */
 /** @typedef {{sessions: PastSession[], hasMore: boolean, nextOffset: number}} HistoryPage */

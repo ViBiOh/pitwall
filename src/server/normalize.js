@@ -40,7 +40,7 @@ import { clipTaskText, createTaskTracker } from './tasks.js';
  * @typedef {{kind: 'event', event: EventInput}
  *   | {kind: 'progress', data: ProgressData}
  *   | {kind: 'tasks', tasks: import('../protocol.js').BackgroundTask[]}
- *   | {kind: 'meta', sdkSessionId?: string, model?: string, permissionMode?: string}
+ *   | {kind: 'meta', sdkSessionId?: string, model?: string, effort?: string | null, permissionMode?: string}
  *   | {kind: 'turn', ok: boolean, queuedTurnCount: number | null, costUsd: number | null}
  *   | {kind: 'state', state: string}
  *   | {kind: 'working'}} Output
@@ -345,6 +345,7 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
             kind: 'meta',
             sdkSessionId: msg.session_id,
             model: msg.model,
+            effort: msg.effort,
             permissionMode: msg.permissionMode,
           },
         ];

@@ -9,6 +9,7 @@ import { createShellRunner } from './shell.js';
 /** @typedef {import('./log.js').Logger} Logger */
 /** @typedef {import('../protocol.js').SessionSummary} SessionSummary */
 /** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
+/** @typedef {import('../protocol.js').EffortLevel} EffortLevel */
 /** @typedef {import('../protocol.js').ImageAttachment} ImageAttachment */
 
 /**
@@ -152,7 +153,7 @@ export function createSessionManager({
 
     ids: () => new Set(sessions.keys()),
 
-    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string, model?: string | null, costUsd?: number | null}} request  model is picked once Claude Code offers it, costUsd was spent before a restart; shell makes the prompt a `!` command */
+    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  model is picked once Claude Code offers it, costUsd was spent before a restart; shell makes the prompt a `!` command */
     async create({
       permissionMode,
       resume,
@@ -161,6 +162,7 @@ export function createSessionManager({
       shell = false,
       cwd,
       model = null,
+      effort = null,
       costUsd = null,
     }) {
       assertOpen();
@@ -223,6 +225,7 @@ export function createSessionManager({
           images: images ?? [],
           shell,
           model,
+          effort,
           costUsd,
         });
         sessions.set(sessionId, session);
@@ -269,7 +272,7 @@ export function createSessionManager({
      */
     async restore(entries, permissionModes) {
       let restored = 0;
-      for (const { id, permissionMode, model, costUsd } of entries) {
+      for (const { id, permissionMode, model, effort, costUsd } of entries) {
         if (closed) {
           return false;
         }
@@ -278,6 +281,7 @@ export function createSessionManager({
             resume: id,
             permissionMode: permissionModes.includes(permissionMode) ? permissionMode : undefined,
             model,
+            effort,
             costUsd,
           });
           restored += 1;

@@ -13,10 +13,11 @@ import { randomUUID } from 'node:crypto';
  * @property {() => void} abortAsk
  * @property {(request: object) => Promise<any>} elicit
  * @property {(event: string, input: object, toolUseId?: string) => Promise<any[]>} runHook
- * @property {{interrupt: number, setPermissionMode: string[], setModel: string[], supportedModels: number, supportedCommands: number, rename: {title: string, sessionId: string | undefined}[], contextUsage: number, close: number}} calls
+ * @property {{interrupt: number, setPermissionMode: string[], setModel: string[], applyFlagSettings: Record<string, unknown>[], supportedModels: number, supportedCommands: number, rename: {title: string, sessionId: string | undefined}[], contextUsage: number, close: number}} calls
  * @property {string | Error | undefined} modeResult
  * @property {any[] | Error} models what supportedModels answers
  * @property {Error | undefined} modelError
+ * @property {Error | undefined} settingsError makes applyFlagSettings reject
  * @property {any[] | Error} commands what supportedCommands answers
  * @property {Record<string, any> | Error} contextUsage what getContextUsage answers
  * @property {Error | undefined} interruptError
@@ -101,6 +102,7 @@ function createFakeQuery({ prompt, options }, mcp) {
       interrupt: 0,
       setPermissionMode: /** @type {string[]} */ ([]),
       setModel: /** @type {string[]} */ ([]),
+      applyFlagSettings: /** @type {Record<string, unknown>[]} */ ([]),
       supportedModels: 0,
       supportedCommands: 0,
       rename: /** @type {{title: string, sessionId: string | undefined}[]} */ ([]),
@@ -114,15 +116,18 @@ function createFakeQuery({ prompt, options }, mcp) {
         resolvedModel: 'claude-opus-5-5',
         displayName: 'Default',
         description: 'Opus 5.5',
+        supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
       },
       {
         value: 'sonnet',
         resolvedModel: 'claude-sonnet-5-5',
         displayName: 'Sonnet',
         description: 'Sonnet 5.5',
+        supportedEffortLevels: ['low', 'medium', 'high'],
       },
     ]),
     modelError: /** @type {Error | undefined} */ (undefined),
+    settingsError: /** @type {Error | undefined} */ (undefined),
     commands: /** @type {any[] | Error} */ ([
       { name: 'review', description: 'Review the diff', argumentHint: '[target]' },
       { name: 'compact', description: 'Compact the conversation', argumentHint: '', builtin: true },
@@ -197,6 +202,12 @@ function createFakeQuery({ prompt, options }, mcp) {
       fake.calls.setModel.push(model);
       if (fake.modelError) {
         throw fake.modelError;
+      }
+    },
+    async applyFlagSettings(/** @type {Record<string, unknown>} */ settings) {
+      fake.calls.applyFlagSettings.push(settings);
+      if (fake.settingsError) {
+        throw fake.settingsError;
       }
     },
     async supportedModels() {

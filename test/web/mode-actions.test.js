@@ -32,8 +32,10 @@ describe('createModeActions', () => {
 
   it('answers with the mode the server put in effect', async () => {
     const { actions } = setup();
-    assert.equal(await actions.setMode('s1', 'plan'), 'plan');
-    assert.equal(await actions.setMode('s1', 'bypassPermissions'), 'default');
+    assert.deepEqual(await actions.setMode('s1', 'plan'), { permissionMode: 'plan' });
+    assert.deepEqual(await actions.setMode('s1', 'bypassPermissions'), {
+      permissionMode: 'default',
+    });
   });
 
   it('remembers a mode picked for the next session and does not touch a session', () => {

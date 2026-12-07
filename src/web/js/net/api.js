@@ -9,6 +9,8 @@ import { HTTP_NO_CONTENT, HTTP_UNAUTHORIZED, REQUEST_TIMEOUT_MS } from '../const
 /** @typedef {import('../../../protocol.js').CreateSessionBody} CreateSessionBody */
 /** @typedef {import('../../../protocol.js').DecisionBody} DecisionBody */
 /** @typedef {import('../../../protocol.js').SetModelBody} SetModelBody */
+/** @typedef {import('../../../protocol.js').SetEffortBody} SetEffortBody */
+/** @typedef {import('../../../protocol.js').EffortLevel} EffortLevel */
 /** @typedef {import('../../../protocol.js').ImageAttachment} ImageAttachment */
 /** @typedef {import('../../../protocol.js').SendMessageBody} SendMessageBody */
 /** @typedef {import('../../../protocol.js').ArchivedFilter} ArchivedFilter */
@@ -193,6 +195,12 @@ export function createApi({
      * @returns {Promise<SetModelBody>}
      */
     setModel: (sessionId, model) => request('POST', `${session(sessionId)}/model`, { model }),
+    /**
+     * @param {string} sessionId
+     * @param {EffortLevel|null} effort null for the model's default
+     * @returns {Promise<SetEffortBody>}
+     */
+    setEffort: (sessionId, effort) => request('POST', `${session(sessionId)}/effort`, { effort }),
     /**
      * @param {string} sessionId
      * @param {string} requestId

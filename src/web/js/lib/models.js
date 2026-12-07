@@ -1,11 +1,25 @@
 /** @typedef {import('../../../protocol.js').ModelOption} ModelOption */
+/** @typedef {import('../../../protocol.js').EffortLevel} EffortLevel */
 /** @typedef {{option: ModelOption, name: string, label: string}} ModelEntry */
+/** @typedef {{value: string, label: string, title: string}} Choice */
 
 // The top bar and the sidebar cards have room for the name only
 const RECOMMENDED_RE = /\s*\(recommended\)\s*$/i;
 
 const DEFAULT_VALUE = 'default';
 const DEFAULT_MARK = '★';
+
+// The value of the choice that leaves the effort to the model, which a select cannot hold as null
+export const DEFAULT_EFFORT = '';
+
+/** @type {Record<EffortLevel, string>} */
+const EFFORT_LABELS = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  max: 'Max',
+};
 
 /** @param {ModelOption} option */
 const shortName = (option) => option.name.replace(RECOMMENDED_RE, '') || option.value;
@@ -64,4 +78,48 @@ export function modelLabel(models, model) {
   const arranged = arrangeModels(models);
   const value = shownModel(arranged, model);
   return arranged.options.find((entry) => entry.option.value === value)?.name ?? value;
+}
+
+/**
+ * @param {ModelOption[]} models
+ * @param {string} model what the server reports
+ * @returns {{choices: Choice[], value: string}}
+ */
+export function modelChoices(models, model) {
+  const arranged = arrangeModels(models);
+  const choices = arranged.options.map(({ option, label }) => {
+    const name = option.value === arranged.starred ? `${label}, the default model` : label;
+    return {
+      value: option.value,
+      label,
+      title: [name, option.description].filter(Boolean).join(': '),
+    };
+  });
+  return { choices, value: shownModel(arranged, model) };
+}
+
+/**
+ * @param {ModelOption[]} models
+ * @param {string} model what the server reports
+ * @param {EffortLevel|null} effort what the server reports, null for the model's default
+ * @returns {{choices: Choice[], value: string}} no choices when the model takes no effort
+ */
+export function effortChoices(models, model, effort) {
+  const value = effort ?? DEFAULT_EFFORT;
+  const shown = shownModel(arrangeModels(models), model);
+  const levels = models.find((option) => option.value === shown)?.efforts ?? [];
+  if (levels.length === 0) {
+    return { choices: [], value };
+  }
+  return {
+    choices: [
+      { value: DEFAULT_EFFORT, label: 'Default effort', title: "Effort: the model's default" },
+      ...levels.map((level) => ({
+        value: level,
+        label: `${EFFORT_LABELS[level]} effort`,
+        title: `Effort: ${EFFORT_LABELS[level].toLowerCase()}`,
+      })),
+    ],
+    value,
+  };
 }

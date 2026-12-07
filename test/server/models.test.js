@@ -18,20 +18,38 @@ test('model options keep what the select shows, and only values sent back as is'
     'a full row': {
       infos: [SONNET],
       want: [
-        { value: 'sonnet', resolved: 'claude-sonnet-5-5', name: 'Sonnet', description: 'Fast' },
+        {
+          value: 'sonnet',
+          resolved: 'claude-sonnet-5-5',
+          name: 'Sonnet',
+          description: 'Fast',
+          efforts: [],
+        },
       ],
     },
     'no resolved model nor description': {
       infos: [{ value: 'opus', displayName: 'Opus' }],
-      want: [{ value: 'opus', resolved: null, name: 'Opus', description: '' }],
+      want: [{ value: 'opus', resolved: null, name: 'Opus', description: '', efforts: [] }],
     },
     'no display name': {
       infos: [{ value: 'opus', displayName: '  ' }],
-      want: [{ value: 'opus', resolved: null, name: 'opus', description: '' }],
+      want: [{ value: 'opus', resolved: null, name: 'opus', description: '', efforts: [] }],
     },
     'control characters in the text': {
       infos: [{ value: 'opus', displayName: 'Op\u0000us', description: 'a\nb' }],
-      want: [{ value: 'opus', resolved: null, name: 'Op us', description: 'a b' }],
+      want: [{ value: 'opus', resolved: null, name: 'Op us', description: 'a b', efforts: [] }],
+    },
+    'effort levels, known ones only, once and in order': {
+      infos: [{ ...SONNET, supportedEffortLevels: ['max', 'low', 'turbo', 'low'] }],
+      want: [
+        {
+          value: 'sonnet',
+          resolved: 'claude-sonnet-5-5',
+          name: 'Sonnet',
+          description: 'Fast',
+          efforts: ['low', 'max'],
+        },
+      ],
     },
     'a value cleaning would change': { infos: [{ value: 'op us\n', displayName: 'x' }], want: [] },
     'an empty value': { infos: [{ value: '', displayName: 'x' }], want: [] },
@@ -39,7 +57,13 @@ test('model options keep what the select shows, and only values sent back as is'
     'a repeated value': {
       infos: [SONNET, { ...SONNET, displayName: 'Again' }],
       want: [
-        { value: 'sonnet', resolved: 'claude-sonnet-5-5', name: 'Sonnet', description: 'Fast' },
+        {
+          value: 'sonnet',
+          resolved: 'claude-sonnet-5-5',
+          name: 'Sonnet',
+          description: 'Fast',
+          efforts: [],
+        },
       ],
     },
   };
