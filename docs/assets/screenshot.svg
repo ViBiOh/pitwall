@@ -94,8 +94,6 @@
 <rect x="548" y="12" width="62" height="22" rx="11" fill="#1e2024" stroke="none" stroke-width="1"/>
 <circle cx="562" cy="23" r="3.5" fill="#5fb98a"/>
 <text x="572" y="27" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="500" fill="#9a9ea6" text-anchor="start">MCP</text>
-<rect x="618" y="12" width="52" height="22" rx="11" fill="#1e2024" stroke="none" stroke-width="1"/>
-<text x="644" y="27" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="500" fill="#9a9ea6" text-anchor="middle">Skills</text>
 <g transform="translate(290 35) scale(0.5000)" fill="none" stroke="#9a9ea6" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></g>
 <text x="306" y="45" font-family="-apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, system-ui, sans-serif" font-size="12" font-weight="400" fill="#9a9ea6" text-anchor="start">web-shop</text>
 <g transform="translate(370 35) scale(0.5000)" fill="none" stroke="#c17b72" stroke-width="3.00" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v10"/><path d="M7 18a2 2 0 1 0 0 .01"/><path d="M17 6a2 2 0 1 0 0 .01"/><path d="M17 8c0 5-10 3-10 6"/></g>
