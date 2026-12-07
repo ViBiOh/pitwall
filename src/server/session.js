@@ -446,7 +446,7 @@ export class LiveSession {
     return {
       id: this.#sdkSessionId ?? this.id,
       permissionMode: this.#mode,
-      // A restored model is only applied once the model list loads, and must survive a restart before
+      // A restored model waits for the model list, and a restart meanwhile must keep it
       model: this.#model ?? this.#wantedModel,
       effort: this.#effort,
       costUsd: this.#costUsd,
@@ -628,7 +628,7 @@ export class LiveSession {
         this.#onChange();
         void this.#measureContext();
         void this.#refreshBranch();
-        // A result without a queued count reads as idle above, so it must free held items too
+        // A result without a queued count leaves Claude Code idle as well
         this.#outbox.drain();
         break;
       case 'working':

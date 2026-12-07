@@ -1,16 +1,11 @@
-/**
- * The shape Claude Code itself gives a `!` command in the conversation: the command in
- * <bash-input>, then its output in <bash-stdout> and <bash-stderr>. pitwall sends both parts in
- * one message; Claude Code sends them as two.
- */
-
-// Nothing is escaped, so Claude reads the output as printed. A tag only ends a part where the
-// shape goes on after it, so a command or an output that holds the text of a tag still reads back.
+// The output goes to Claude as printed, so a tag only ends a part where the shape goes on after
+// it: a command or an output that holds the text of a tag still reads back.
 const INPUT_RE = /^<bash-input>([\s\S]*?)<\/bash-input>\s*((?:<bash-std(?:out|err)>[\s\S]*)?)$/;
 const OUTPUT_RE =
   /^(?:<bash-stdout>([\s\S]*)<\/bash-stdout>)?\s*(?:<bash-stderr>([\s\S]*)<\/bash-stderr>)?\s*$/;
 
 /**
+ * The shape Claude Code gives a `!` command, which it sends as two messages and pitwall as one.
  * @param {string} command
  * @param {{stdout: string, stderr: string}} output
  * @returns {{type: 'text', text: string}[]}

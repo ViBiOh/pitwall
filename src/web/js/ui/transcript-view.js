@@ -201,8 +201,8 @@ function renderItem(item, ctx, background, previous) {
       );
     case 'text': {
       const className = `msg msg-assistant${item.streaming ? ' streaming' : ''}`;
-      // A reply redrawn as it streams keeps its element, and with it the height the browser knows:
-      // a new one would start at the estimate of content-visibility and jump on every redraw
+      // The same element across redraws keeps the height the browser measured, where a fresh one
+      // would get a frame at the content-visibility estimate
       if (previous instanceof HTMLElement && previous.classList.contains('msg-assistant')) {
         previous.className = className;
         setChildren(previous, renderMd(item.text));
@@ -317,8 +317,6 @@ export function createTranscriptView({ actions }) {
 
   const nearBottom = () =>
     scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= PIN_THRESHOLD_PX;
-  // Only opening a session, sending a message and the pill move the transcript: following a reply
-  // as it streams fights the reader, who may be typing or reading above
   // Where the view last put the reader: text that streams in below never moves it, so a reader
   // still about there has not scrolled away
   let placedTop = 0;
