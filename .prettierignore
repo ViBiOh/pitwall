@@ -1,3 +1,4 @@
 node_modules
 coverage
 package-lock.json
+src/web/js/vendor

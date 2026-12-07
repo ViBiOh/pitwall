@@ -7,6 +7,7 @@ pitwall runs on a remote host (a dev box, a VM, a server) next to your code, and
 - Several sessions at once, across the projects under one root, with resume, archive and cleanup of past sessions.
 - Approvals in the page: allow once, deny with feedback, or allow for the session. Questions and plans have their own cards.
 - A panel for each session's MCP servers (status, reconnect, enable, sign in), skills and custom commands after `/`, background tasks and images in messages.
+- Code coloured by language (bash, Python, JavaScript, TypeScript, Go, JSON, YAML, SQL, diff) in replies, commands, edits and your own messages, in every theme.
 - No build step, no database, no account: one Node process and files in your state directory.
 
 <p align="center"><img src="docs/assets/screenshot.svg" alt="The pitwall page with made up data. The sidebar lists sessions as cards grouped by project, each with its status, model, mode, branch, context use, cost and turns: one session needs an answer, one is running, one is idle with two background tasks. The open session shows its file reads, an edit, a review subagent and a test run that finished in the background, and a question from Claude with three options above the composer." width="100%"></p>
@@ -310,4 +311,4 @@ If your shell entry forwards other sockets that Claude Code relies on, such as a
 
 ## License and affiliation
 
-pitwall is an independent project. It is not affiliated with, endorsed by or sponsored by Anthropic. The MIT license in [LICENSE](LICENSE) covers the code of this repository only. Claude Code and the Claude Agent SDK, which pitwall installs as a dependency, are Anthropic's, under Anthropic's own terms.
+pitwall is an independent project. It is not affiliated with, endorsed by or sponsored by Anthropic. The MIT license in [LICENSE](LICENSE) covers the code of this repository only, except `src/web/js/vendor/prism.js`, which is [Prism](https://prismjs.com) under its own MIT license, kept at the top of the file. Claude Code and the Claude Agent SDK, which pitwall installs as a dependency, are Anthropic's, under Anthropic's own terms.

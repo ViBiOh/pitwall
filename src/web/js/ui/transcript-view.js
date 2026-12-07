@@ -9,10 +9,11 @@ import {
 } from '../constants.js';
 import { duration, relativeTime, revealInvisible } from '../lib/format.js';
 import { imageChipLabel } from '../lib/images.js';
-import { splitLinks } from '../lib/markdown.js';
+import { splitWritten } from '../lib/markdown.js';
 import { openCwd, openSummary, shownTranscript } from '../lib/selectors.js';
 import { stillRunningLabel } from '../lib/tasks.js';
 import { currentTheme, productName } from '../lib/theme.js';
+import { highlighted } from './code.js';
 import { make, reconcile, resetReconcile, setChildren } from './dom.js';
 import { icon } from './icons.js';
 import { renderMd } from './md.js';
@@ -44,17 +45,31 @@ function signature(item, items, background, live) {
   return `${item.rev}:${item.children.map((key) => items[key]?.rev ?? 0).join(',')}`;
 }
 
-/** @param {string} text */
-function withLinks(text) {
-  return splitLinks(text).map((part) =>
-    part.kind === 'text'
-      ? part.value
-      : make(
+/**
+ * @param {string} text
+ * @returns {(string|HTMLElement)[]}
+ */
+function asWritten(text) {
+  return splitWritten(text).map((part) => {
+    switch (part.kind) {
+      case 'text':
+        return part.value;
+      case 'link':
+        return make(
           'a',
           { href: part.href, target: '_blank', rel: 'noopener noreferrer' },
           revealInvisible(part.href),
-        ),
-  );
+        );
+      case 'code':
+        return make('code', null, revealInvisible(part.value));
+      case 'block':
+        return make(
+          'pre',
+          { class: 'bubble-code' },
+          make('code', null, highlighted(part.text, part.lang)),
+        );
+    }
+  });
 }
 
 /**
@@ -129,7 +144,7 @@ function renderShell(item, live) {
         'div',
         { class: 'shell-command' },
         make('span', { class: 'shell-prompt', 'aria-hidden': 'true' }, '!'),
-        make('code', null, item.command),
+        make('code', null, highlighted(item.command, 'bash')),
       ),
       result !== null && result.stdout !== ''
         ? make('pre', { class: 'shell-output' }, result.stdout)
@@ -182,7 +197,7 @@ function renderItem(item, ctx, background, previous) {
                 ),
               )
             : null,
-          item.text === '' ? null : make('div', { class: 'bubble-text' }, withLinks(item.text)),
+          item.text === '' ? null : make('div', { class: 'bubble-text' }, asWritten(item.text)),
         ),
       );
     case 'text':

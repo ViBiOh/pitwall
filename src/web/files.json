@@ -17,6 +17,7 @@
   "js/lib/drafts.js",
   "js/lib/feed.js",
   "js/lib/format.js",
+  "js/lib/highlight.js",
   "js/lib/host.js",
   "js/lib/images.js",
   "js/lib/keymap.js",
@@ -83,10 +84,12 @@
   "js/ui/theme-effects.js",
   "js/ui/title-editor.js",
   "js/ui/command-menu.js",
+  "js/ui/code.js",
   "js/ui/compact-popover.js",
   "js/ui/toast.js",
   "js/ui/tool-card.js",
   "js/ui/transcript-view.js",
   "js/ui/trap.js",
-  "js/ui/wake-overlay.js"
+  "js/ui/wake-overlay.js",
+  "js/vendor/prism.js"
 ]

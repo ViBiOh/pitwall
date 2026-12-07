@@ -6,7 +6,7 @@ import {
   MARKDOWN_WORK_BASE,
   MARKDOWN_WORK_PER_CHAR,
 } from '../../src/web/js/constants.js';
-import { parseMarkdown, splitLinks } from '../../src/web/js/lib/markdown.js';
+import { parseMarkdown, splitLinks, splitWritten } from '../../src/web/js/lib/markdown.js';
 import { renderMarkdown } from '../../src/web/js/lib/markdown-dom.js';
 import { createFakeDoc, elementsOf, textOf } from './helpers/fake-doc.js';
 
@@ -444,6 +444,36 @@ describe('renderMarkdown', () => {
     assert.equal(five.attrs.start, '5');
   });
 
+  it('colours a code block in a known language and keeps its text', () => {
+    /** @type {Record<string, {source: string, text: string, spans: boolean}>} */
+    const cases = {
+      'a known language': {
+        source: '```bash\necho "hi" # greet\n```',
+        text: 'echo "hi" # greet',
+        spans: true,
+      },
+      'an unknown language': {
+        source: '```rust\nfn main() {}\n```',
+        text: 'fn main() {}',
+        spans: false,
+      },
+      'no language': { source: '```\necho "hi"\n```', text: 'echo "hi"', spans: false },
+    };
+
+    for (const [name, { source, text, spans }] of Object.entries(cases)) {
+      const [code] = elementsOf(render(source)).filter((element) => element.tag === 'code');
+      const classes = elementsOf(code)
+        .filter((element) => element.tag === 'span')
+        .map((element) => element.attrs.class);
+      assert.equal(textOf(code), text, name);
+      assert.equal(classes.length > 0, spans, name);
+      assert.ok(
+        classes.every((value) => value.startsWith('syn-')),
+        name,
+      );
+    }
+  });
+
   it('lets the caller decorate code blocks', () => {
     const doc = createFakeDoc();
     /** @type {string[]} */
@@ -502,6 +532,49 @@ describe('splitLinks', () => {
     };
     for (const [name, [text, wanted]] of Object.entries(cases)) {
       assert.deepEqual(splitLinks(/** @type {string} */ (text)), wanted, name);
+    }
+  });
+});
+
+describe('splitWritten', () => {
+  it('picks out fenced blocks, code spans and links, and keeps the rest as typed', () => {
+    /** @type {Record<string, [string, import('../../src/web/js/lib/markdown.js').WrittenPart[]]>} */
+    const cases = {
+      'plain text': ['just *text*', [{ kind: 'text', value: 'just *text*' }]],
+      'a code span': [
+        'run `npm test` now',
+        [
+          { kind: 'text', value: 'run ' },
+          { kind: 'code', value: 'npm test' },
+          { kind: 'text', value: ' now' },
+        ],
+      ],
+      'a longer run holding a backtick': ['``a ` b``', [{ kind: 'code', value: 'a ` b' }]],
+      'a backtick left open': ['it`s fine', [{ kind: 'text', value: 'it`s fine' }]],
+      'a link next to a span, never inside it': [
+        '`https://a.example` and https://b.example',
+        [
+          { kind: 'code', value: 'https://a.example' },
+          { kind: 'text', value: ' and ' },
+          { kind: 'link', href: 'https://b.example' },
+        ],
+      ],
+      'a fenced block between lines, without their line breaks': [
+        'try this:\n```bash\nls -la\n```\nthen tell me',
+        [
+          { kind: 'text', value: 'try this:' },
+          { kind: 'block', lang: 'bash', text: 'ls -la' },
+          { kind: 'text', value: 'then tell me' },
+        ],
+      ],
+      'a fence left open runs to the end': [
+        '```py\nprint(1)',
+        [{ kind: 'block', lang: 'py', text: 'print(1)' }],
+      ],
+    };
+
+    for (const [name, [text, want]] of Object.entries(cases)) {
+      assert.deepEqual(splitWritten(text), want, name);
     }
   });
 });

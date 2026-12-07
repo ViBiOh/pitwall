@@ -1,3 +1,4 @@
+import { highlighted } from './code.js';
 import { copyButton } from './copy-button.js';
 import { make } from './dom.js';
 
@@ -38,7 +39,7 @@ export function createTerminalPopover() {
         return;
       }
       command = nextCommand;
-      code.textContent = nextCommand;
+      code.replaceChildren(...highlighted(nextCommand, 'bash'));
       note.textContent = live
         ? 'Run it in a terminal on the host. Close the session here first, or both will write to the same transcript.'
         : 'Run it in a terminal on the host, where the transcript of the session is kept.';

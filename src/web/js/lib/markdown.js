@@ -100,6 +100,48 @@ function parseFenceOpen(line) {
 }
 
 /**
+ * @param {string} marker the backticks or tildes that opened the fence
+ * @returns {RegExp} matches the line that closes it
+ */
+function fenceCloser(marker) {
+  return new RegExp(`^ {0,3}${marker[0] === '`' ? '`' : '~'}{${marker.length},}[ \\t]*$`);
+}
+
+/**
+ * @param {string[]} lines
+ * @param {number} start
+ * @returns {{lang: string, text: string, next: number}|null} the fenced block opened at start, an unclosed one running to the end
+ */
+function readFence(lines, start) {
+  const fence = parseFenceOpen(lines[start]);
+  if (fence === null) {
+    return null;
+  }
+  const line = lines[start];
+  const indent = line.length - line.trimStart().length;
+  const close = fenceCloser(fence.marker);
+  const body = [];
+  let i = start + 1;
+  while (i < lines.length && !close.test(lines[i])) {
+    body.push(lines[i].slice(Math.min(indent, lines[i].length - lines[i].trimStart().length)));
+    i++;
+  }
+  return { lang: fence.lang, text: body.join('\n'), next: i + 1 };
+}
+
+/**
+ * @param {string} raw the text between the backtick runs of a code span
+ * @returns {string}
+ */
+function codeSpanValue(raw) {
+  const value = raw.replace(/\n/g, ' ');
+  if (value.length > 2 && value.startsWith(' ') && value.endsWith(' ') && value.trim() !== '') {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+
+/**
  * @param {string} line
  * @returns {{level: number, text: string}|null}
  */
@@ -198,21 +240,10 @@ function parseBlocks(lines, depth) {
       continue;
     }
 
-    const fence = parseFenceOpen(line);
+    const fence = readFence(lines, i);
     if (fence) {
-      const { marker } = fence;
-      const indent = line.length - line.trimStart().length;
-      const close = new RegExp(
-        `^ {0,3}${marker[0] === '`' ? '`' : '~'}{${marker.length},}[ \\t]*$`,
-      );
-      const body = [];
-      i++;
-      while (i < lines.length && !close.test(lines[i])) {
-        body.push(lines[i].slice(Math.min(indent, lines[i].length - lines[i].trimStart().length)));
-        i++;
-      }
-      i++;
-      blocks.push({ type: 'code', lang: fence.lang, text: body.join('\n') });
+      blocks.push({ type: 'code', lang: fence.lang, text: fence.text });
+      i = fence.next;
       continue;
     }
 
@@ -548,11 +579,7 @@ function scanInline(src, depth, inLink, state) {
         i += run;
         continue;
       }
-      let value = src.slice(i + run, end).replace(/\n/g, ' ');
-      if (value.length > 2 && value.startsWith(' ') && value.endsWith(' ') && value.trim() !== '') {
-        value = value.slice(1, -1);
-      }
-      emit({ type: 'inlineCode', value }, end + run);
+      emit({ type: 'inlineCode', value: codeSpanValue(src.slice(i + run, end)) }, end + run);
       continue;
     }
 
@@ -865,6 +892,75 @@ export function splitLinks(text) {
   }
   if (plain < text.length) {
     parts.push({ kind: 'text', value: text.slice(plain) });
+  }
+  return parts;
+}
+
+/** @typedef {{kind: 'text', value: string}|{kind: 'link', href: string}|{kind: 'code', value: string}|{kind: 'block', lang: string, text: string}} WrittenPart */
+
+/**
+ * Fenced blocks, code spans and bare URLs of text shown as written: the rest is left as typed.
+ * @param {string} text
+ * @returns {WrittenPart[]}
+ */
+export function splitWritten(text) {
+  /** @type {WrittenPart[]} */
+  const parts = [];
+  const lines = text.split('\n');
+  /** @type {string[]} */
+  let prose = [];
+  const flush = () => {
+    if (prose.length > 0) {
+      parts.push(...splitCodeSpans(prose.join('\n')));
+      prose = [];
+    }
+  };
+  let i = 0;
+  while (i < lines.length) {
+    const fence = readFence(lines, i);
+    if (fence === null) {
+      prose.push(lines[i]);
+      i++;
+      continue;
+    }
+    flush();
+    parts.push({ kind: 'block', lang: fence.lang, text: fence.text });
+    i = fence.next;
+  }
+  flush();
+  return parts;
+}
+
+/**
+ * @param {string} text
+ * @returns {WrittenPart[]}
+ */
+function splitCodeSpans(text) {
+  /** @type {WrittenPart[]} */
+  const parts = [];
+  /** @type {ScanState} */
+  const state = {
+    memo: new Map(),
+    left: MARKDOWN_WORK_PER_CHAR * text.length + MARKDOWN_WORK_BASE,
+  };
+  let plain = 0;
+  let i = text.indexOf('`');
+  while (i !== -1) {
+    const run = backtickRun(text, i);
+    const end = findBacktickEnd(text, i + run, run, state);
+    if (end === -1) {
+      i = text.indexOf('`', i + run);
+      continue;
+    }
+    if (i > plain) {
+      parts.push(...splitLinks(text.slice(plain, i)));
+    }
+    parts.push({ kind: 'code', value: codeSpanValue(text.slice(i + run, end)) });
+    plain = end + run;
+    i = text.indexOf('`', plain);
+  }
+  if (plain < text.length) {
+    parts.push(...splitLinks(text.slice(plain)));
   }
   return parts;
 }

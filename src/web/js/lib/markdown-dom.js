@@ -1,4 +1,5 @@
 import { hostOf, revealInvisible } from './format.js';
+import { highlightNodes } from './highlight.js';
 
 /** @typedef {object} NodeLike */
 /** @typedef {NodeLike & {setAttribute(name: string, value: string): void, appendChild(child: NodeLike): unknown}} ElementLike */
@@ -175,7 +176,7 @@ function renderBlock(doc, block, options) {
         ]),
       ]);
       options.decorateCode?.(head, block.text);
-      const code = element(doc, 'code', {}, [doc.createTextNode(revealInvisible(block.text))]);
+      const code = element(doc, 'code', {}, highlightNodes(doc, block.text, block.lang));
       return element(doc, 'div', { class: 'code-block' }, [head, element(doc, 'pre', {}, [code])]);
     }
     case 'list': {

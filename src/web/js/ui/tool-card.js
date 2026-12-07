@@ -1,7 +1,9 @@
 import { diffLines, diffStats, fromStructuredPatch, toHunks } from '../lib/diff.js';
 import { revealInvisible } from '../lib/format.js';
+import { languageOfPath } from '../lib/highlight.js';
 import { describeTool } from '../lib/tool-summary.js';
 import { COLLAPSED_RESULT_LINES, ICON_SMALL } from '../constants.js';
+import { highlighted } from './code.js';
 import { isRowCapped, renderDiff } from './diff-view.js';
 import { make } from './dom.js';
 import { icon } from './icons.js';
@@ -180,13 +182,19 @@ function detailNodes(detail, diffs) {
   switch (detail.kind) {
     case 'command':
       return [
-        make('pre', { class: 'tool-command' }, make('code', null, detail.command)),
+        make(
+          'pre',
+          { class: 'tool-command' },
+          make('code', null, highlighted(detail.command, 'bash')),
+        ),
         detail.description ? make('p', { class: 'muted' }, detail.description) : null,
       ].filter((node) => node !== null);
     case 'path':
       return [make('code', { class: 'tool-path' }, revealInvisible(detail.path))];
     case 'diff':
-      return (diffs?.sets ?? []).map(({ set, approximate }) => renderDiff(set, { approximate }));
+      return (diffs?.sets ?? []).map(({ set, approximate }) =>
+        renderDiff(set, { approximate, lang: languageOfPath(detail.path) }),
+      );
     case 'pairs':
       return [keyValueView(detail.pairs)];
     case 'markdown':
@@ -201,7 +209,11 @@ function detailNodes(detail, diffs) {
       ];
     case 'json':
       return [
-        make('pre', { class: 'tool-command' }, make('code', null, revealInvisible(detail.text))),
+        make(
+          'pre',
+          { class: 'tool-command' },
+          make('code', null, highlighted(detail.text, 'json')),
+        ),
       ];
   }
 }

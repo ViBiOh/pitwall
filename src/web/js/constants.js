@@ -101,3 +101,5 @@ export const ICON_XLARGE = 20;
 export const COMMAND_MENU_MAX = 50;
 export const WAKE_EFFECT_MS = 2400;
 export const SWITCHER_MAX_ENTRIES = 50;
+// The transcript renders a message again on every streamed chunk, so a huge block stays plain
+export const HIGHLIGHT_MAX_CHARS = 20000;

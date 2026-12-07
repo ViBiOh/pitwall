@@ -66,6 +66,14 @@
   --shadow-1: 0 1px 2px rgb(16 17 19 / 0.06);
   --shadow-2: 0 8px 24px rgb(16 17 19 / 0.1);
   --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  /* Built on the palette, so the light and dark schemes and every theme get them; a theme may still set its own */
+  --syntax-comment: var(--text-faint);
+  --syntax-keyword: var(--accent-text);
+  --syntax-string: var(--ok);
+  --syntax-number: var(--warn);
+  --syntax-function: color-mix(in srgb, var(--accent-text) 45%, var(--text));
+  --syntax-variable: color-mix(in srgb, var(--ok) 45%, var(--text));
+  --syntax-punctuation: var(--text-muted);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -1444,7 +1452,8 @@ textarea:disabled {
   border-top: 1px solid var(--border);
 }
 
-.md code {
+.md code,
+.bubble-text code {
   font-size: 0.9em;
   padding: 1px 5px;
   border-radius: var(--radius-sm);
@@ -1478,11 +1487,49 @@ textarea:disabled {
   line-height: var(--leading-code);
 }
 
-.code-block code {
+.code-block code,
+.bubble-text .bubble-code code {
   padding: 0;
   border: 0;
   background: none;
   font-size: inherit;
+}
+
+.syn-comment {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+
+.syn-keyword {
+  color: var(--syntax-keyword);
+}
+
+.syn-string {
+  color: var(--syntax-string);
+}
+
+.syn-number {
+  color: var(--syntax-number);
+}
+
+.syn-function {
+  color: var(--syntax-function);
+}
+
+.syn-variable {
+  color: var(--syntax-variable);
+}
+
+.syn-punctuation {
+  color: var(--syntax-punctuation);
+}
+
+.syn-inserted {
+  color: var(--diff-add-mark);
+}
+
+.syn-deleted {
+  color: var(--diff-del-mark);
 }
 
 .table-wrap {
@@ -1619,7 +1666,8 @@ textarea:disabled {
 }
 
 .tool-command,
-.tool-result {
+.tool-result,
+.bubble-code {
   margin: 0;
   padding: var(--space-3);
   border: 1px solid var(--border);
@@ -2136,6 +2184,10 @@ textarea:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.bubble-text .bubble-code {
+  margin: var(--space-2) 0;
 }
 
 .bubble-images + .bubble-text {

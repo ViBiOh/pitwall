@@ -1,5 +1,5 @@
 import { DIFF_MAX_RENDERED_ROWS } from '../constants.js';
-import { revealInvisible } from '../lib/format.js';
+import { highlighted } from './code.js';
 import { make } from './dom.js';
 
 /** @typedef {import('../lib/diff.js').HunkSet} HunkSet */
@@ -21,16 +21,17 @@ function separator(count) {
 
 /**
  * @param {DiffRow} row
+ * @param {string} lang
  * @returns {HTMLElement}
  */
-function rowView(row) {
+function rowView(row, lang) {
   return make(
     'div',
     { class: `diff-row diff-${row.op}` },
     make('span', { class: 'diff-no' }, row.oldNo ?? ''),
     make('span', { class: 'diff-no' }, row.newNo ?? ''),
     make('span', { class: 'diff-mark', 'aria-hidden': 'true' }, MARKS[row.op]),
-    make('span', { class: 'diff-text' }, revealInvisible(row.text)),
+    make('span', { class: 'diff-text' }, highlighted(row.text, lang)),
   );
 }
 
@@ -44,10 +45,10 @@ export function isRowCapped(set) {
 
 /**
  * @param {HunkSet} set
- * @param {{approximate?: boolean}} [options]
+ * @param {{approximate?: boolean, lang?: string}} [options] lang colours each line, '' keeps them plain
  * @returns {HTMLElement}
  */
-export function renderDiff(set, { approximate = false } = {}) {
+export function renderDiff(set, { approximate = false, lang = '' } = {}) {
   const root = make('div', { class: 'diff', role: 'group', 'aria-label': 'Diff' });
   let rendered = 0;
   for (const hunk of set.hunks) {
@@ -58,7 +59,7 @@ export function renderDiff(set, { approximate = false } = {}) {
       if (rendered >= DIFF_MAX_RENDERED_ROWS) {
         break;
       }
-      root.appendChild(rowView(row));
+      root.appendChild(rowView(row, lang));
       rendered++;
     }
   }

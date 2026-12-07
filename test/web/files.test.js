@@ -70,8 +70,11 @@ describe('index.html', () => {
   });
 });
 
+const VENDOR = `js${sep}vendor${sep}`;
+
 describe('web sources', () => {
-  const sources = onDisk.filter((path) => path.endsWith('.js'));
+  // Vendored code keeps its upstream text; the vendor test below checks how it is loaded
+  const sources = onDisk.filter((path) => path.endsWith('.js') && !path.startsWith(VENDOR));
 
   const forbidden = {
     innerHTML: /\binnerHTML\b/,
@@ -99,6 +102,14 @@ describe('web sources', () => {
     for (const path of sources.filter((source) => source.startsWith('js/lib/'))) {
       assert.ok(!banned.test(readFileSync(join(WEB_ROOT, path), 'utf8')), path);
     }
+  });
+
+  it('loads Prism with its automatic highlighting, the one path that writes HTML, turned off', () => {
+    const prism = readFileSync(join(WEB_ROOT, 'js/vendor/prism.js'), 'utf8');
+    const guard = prism.indexOf('window.Prism = { manual: true');
+    assert.ok(guard !== -1);
+    assert.ok(guard < prism.indexOf('var _self='));
+    assert.ok(prism.trimEnd().endsWith('export default Prism;'));
   });
 
   it('serves a page with no inline script or style', () => {

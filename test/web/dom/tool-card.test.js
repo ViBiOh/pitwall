@@ -177,6 +177,35 @@ describe('tool card', () => {
     assert.equal(all(body(node), '.diff-row').length, 4);
   });
 
+  it('colours a command, a JSON input and the lines of an edit in a known language', () => {
+    /** @type {Record<string, {name: string, input: Record<string, unknown>, coloured: boolean}>} */
+    const cases = {
+      'a Bash command': { name: 'Bash', input: { command: 'ls -la | wc -l' }, coloured: true },
+      'an unknown tool input': { name: 'Mystery', input: { level: 3 }, coloured: true },
+      'an edit of a JavaScript file': {
+        name: 'Edit',
+        input: { file_path: '/work/a.js', old_string: 'let a = 1;', new_string: 'const a = 2;' },
+        coloured: true,
+      },
+      'an edit of a file in no bundled language': {
+        name: 'Edit',
+        input: { file_path: '/work/a.txt', old_string: 'let a = 1;', new_string: 'const a = 2;' },
+        coloured: false,
+      },
+    };
+
+    for (const [name, { name: tool, input, coloured }] of Object.entries(cases)) {
+      const node = card(transcriptOf('t1', tool, input));
+      open(node);
+      const spans = all(body(node), 'span');
+      assert.equal(
+        spans.some((span) => span.className.startsWith('syn-')),
+        coloured,
+        name,
+      );
+    }
+  });
+
   it('flags a truncated input and a truncated result', () => {
     const base = transcriptOf('t1', 'Bash', { command: 'ls' }, [result('t1', { truncated: true })]);
     const item = { ...toolItem(base, 't:t1'), truncated: true };

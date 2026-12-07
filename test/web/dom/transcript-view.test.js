@@ -7,6 +7,8 @@ import { run, sessionState } from './state.js';
 import { transcriptFromEvents } from '../../../src/web/js/lib/transcript.js';
 
 installDom();
+
+const isColoured = (/** @type {any} */ node) => node.className.startsWith('syn-');
 const { createTranscriptView } = await import('../../../src/web/js/ui/transcript-view.js');
 const { STREAMING_RENDER_MS, TRANSCRIPT_RENDER_WINDOW, TRANSCRIPT_SHOW_EARLIER } =
   await import('../../../src/web/js/constants.js');
@@ -255,6 +257,23 @@ describe('transcript view items', () => {
     assert.equal(one(items(), '.bubble-text').textContent, 'read https://example.com/doc first');
   });
 
+  it('shows the code a user message holds as code, the rest as typed', () => {
+    view.update(
+      withEvents([
+        event('user', {
+          uuid: 'u1',
+          text: 'why does `npm test` fail?\n```bash\nnpm test -- --watch\n```\nthanks',
+        }),
+      ]),
+    );
+    const bubble = one(items(), '.bubble-text');
+    assert.equal(all(bubble, 'code')[0].textContent, 'npm test');
+    const block = one(bubble, 'pre.bubble-code');
+    assert.equal(block.textContent, 'npm test -- --watch');
+    assert.ok(all(block, '.syn-function').length > 0);
+    assert.equal(bubble.textContent, 'why does npm test fail?npm test -- --watchthanks');
+  });
+
   /** @param {Record<string, unknown>} fields */
   const shellResult = (fields) =>
     event('shell_result', {
@@ -320,6 +339,7 @@ describe('transcript view items', () => {
       view.update(withEvents(events));
       const card = one(one(items(), '.msg-shell'), '.shell-card');
       assert.equal(one(card, '.shell-command').textContent, '!ls <dir>');
+      assert.ok(all(one(card, '.shell-command'), 'span').some(isColoured));
       assert.equal(one(card, '.shell-meta').textContent, meta);
       assert.ok(one(card, '.tool-status').classList.contains(`status-${status}`));
       const outputs = all(card, 'pre.shell-output');
