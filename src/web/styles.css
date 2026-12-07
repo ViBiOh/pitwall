@@ -69,6 +69,8 @@
   --shadow-1: 0 1px 2px rgb(16 17 19 / 0.06);
   --shadow-2: 0 8px 24px rgb(16 17 19 / 0.1);
   --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  /* How far the solid part of the ring reaches out of its element, which a scrolling list must leave room for */
+  --focus-ring-reach: 4px;
   /* Built on the palette, so the light and dark schemes and every theme get them; a theme may still set its own */
   --syntax-comment: var(--text-faint);
   --syntax-keyword: var(--accent-text);
@@ -2342,9 +2344,14 @@ button.image-chip:hover {
 
 .picker-choices {
   display: grid;
+  /* A track sized to its content would let a long path push every row past the right edge */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   max-height: 38vh;
   overflow-y: auto;
+  /* A scrolling list clips what is drawn outside it, the focus ring of a row included */
+  margin: calc(-1 * var(--focus-ring-reach));
+  padding: var(--focus-ring-reach);
 }
 
 .picker-heading {

@@ -102,15 +102,15 @@ describe('resolveKey', () => {
       { command: 'deny', prevent: true },
     ],
     'Alt+D without a pending request': [{ code: 'KeyD', altKey: true }, {}, null],
-    'Alt+N starts a session anywhere': [
+    'Alt+N opens the project picker anywhere': [
       { code: 'KeyN', altKey: true },
       { inEditable: true },
-      { command: 'newSession', prevent: true },
+      { command: 'pickProject', prevent: true },
     ],
-    'Alt+Shift+N opens the project picker anywhere': [
+    'Alt+Shift+N starts a session in the current project anywhere': [
       { code: 'KeyN', altKey: true, shiftKey: true },
       { inEditable: true },
-      { command: 'pickProject', prevent: true },
+      { command: 'newSession', prevent: true },
     ],
     'Alt+Shift+N is blocked where the key types text': [
       { code: 'KeyN', key: 'Ñ', altKey: true, shiftKey: true },
@@ -238,20 +238,20 @@ describe('resolveKey', () => {
       { inEditable: true, inComposer: true },
       null,
     ],
-    'Alt+N in an empty composer starts a session': [
+    'Alt+N in an empty composer opens the picker': [
       { code: 'KeyN', key: 'Dead', altKey: true },
       { inEditable: true, inComposer: true, composerEmpty: true },
-      { command: 'newSession', prevent: true },
+      { command: 'pickProject', prevent: true },
     ],
     'Alt+N in a composer with text types the character': [
       { code: 'KeyN', key: 'Dead', altKey: true },
       { inEditable: true, inComposer: true },
       null,
     ],
-    'Alt+Shift+N in an empty composer opens the picker': [
+    'Alt+Shift+N in an empty composer starts a session': [
       { code: 'KeyN', key: 'Ñ', altKey: true, shiftKey: true },
       { inEditable: true, inComposer: true, composerEmpty: true },
-      { command: 'pickProject', prevent: true },
+      { command: 'newSession', prevent: true },
     ],
     'Alt+L in an empty composer toggles the activity panel': [
       { code: 'KeyL', key: '¬', altKey: true },

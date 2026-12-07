@@ -16,9 +16,12 @@ const SHORTCUTS = [
   [`${ALT}D`, 'Deny, while a request waits'],
   [
     `${ALT}N`,
+    'New session: choose its project, the current one first (in the message box: when it is empty)',
+  ],
+  [
+    `${ALT}${SHIFT}N`,
     'New session in the current or last used project (in the message box: when it is empty)',
   ],
-  [`${ALT}${SHIFT}N`, 'New session in a chosen directory (in the message box: when it is empty)'],
   [PASTE, 'Paste a screenshot or image into the message'],
   [`${ALT}L`, 'Show or hide the activity panel (in the message box: when it is empty)'],
   [`${ALT}↑ / ${ALT}↓`, 'Previous or next session'],

@@ -139,23 +139,23 @@ Using the page:
 - **Notifications:** the bell asks for browser notification permission. The tab title and favicon also flag sessions that need you.
 - **Themes:** the picker at the bottom of the sidebar, next to the connection status, switches between Default (follows the system light or dark setting), JARVIS (a dark cyan HUD that answers when a prompt mentions Jarvis), Christmas (falling snow) and Halloween (pumpkins and bats). A theme with a name of its own (JARVIS, Santa) also shows it in the tab title instead of the host name. The choice is kept in this browser and follows other open tabs. Animations stop when the system asks for reduced motion. To add a theme, see CONTRIBUTING.md.
 
-| Keys              | Action                                          |
-| ----------------- | ----------------------------------------------- |
-| Enter             | Send (queued while Claude is working)           |
-| Shift+Enter       | New line                                        |
-| Esc               | Interrupt Claude, or close the open panel       |
-| Alt+A             | Allow once, while a request waits               |
-| Alt+S             | Allow for the session, while a request waits    |
-| Alt+D             | Deny, while a request waits                     |
-| Alt+N             | New session in the current or last used project |
-| Alt+Shift+N       | New session in a chosen directory               |
-| Alt+L             | Show or hide the activity panel                 |
-| Alt+Up / Alt+Down | Previous or next session                        |
-| Alt+K, or Cmd+K   | Go to any session by title or project           |
-| Up / Down         | In an empty message box: earlier messages       |
-| Ctrl+V or Cmd+V   | Paste an image into the message                 |
-| /                 | Focus the message box                           |
-| ?                 | Show the shortcuts                              |
+| Keys              | Action                                                 |
+| ----------------- | ------------------------------------------------------ |
+| Enter             | Send (queued while Claude is working)                  |
+| Shift+Enter       | New line                                               |
+| Esc               | Interrupt Claude, or close the open panel              |
+| Alt+A             | Allow once, while a request waits                      |
+| Alt+S             | Allow for the session, while a request waits           |
+| Alt+D             | Deny, while a request waits                            |
+| Alt+N             | New session: choose its project, the current one first |
+| Alt+Shift+N       | New session in the current or last used project        |
+| Alt+L             | Show or hide the activity panel                        |
+| Alt+Up / Alt+Down | Previous or next session                               |
+| Alt+K, or Cmd+K   | Go to any session by title or project                  |
+| Up / Down         | In an empty message box: earlier messages              |
+| Ctrl+V or Cmd+V   | Paste an image into the message                        |
+| /                 | Focus the message box                                  |
+| ?                 | Show the shortcuts                                     |
 
 On macOS the Alt key is Option. In the message box the Alt shortcuts that would cost typed text (new session, activity panel) only act while it is empty, and Alt+A and Alt+S do nothing when the request offers no such choice.
 

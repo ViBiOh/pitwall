@@ -60,7 +60,8 @@ function composerYields(code, ctx) {
 
 /** @type {Record<string, Command>} */
 const ALT_COMMANDS = {
-  KeyN: 'newSession',
+  // Asking where comes first: a session in the wrong directory costs more than one more key
+  KeyN: 'pickProject',
   KeyL: 'activity',
   KeyK: 'quickSwitch',
   ArrowUp: 'previousSession',
@@ -96,8 +97,9 @@ export function resolveKey(input, ctx) {
     if (code === 'KeyD' && pending) {
       return { command: 'deny', prevent: true };
     }
+    // The shifted chord skips the picker, for when the current project is the right one
     if (code === 'KeyN' && shiftKey) {
-      return { command: 'pickProject', prevent: true };
+      return { command: 'newSession', prevent: true };
     }
     const command = ALT_COMMANDS[code];
     return command ? { command, prevent: true } : null;
