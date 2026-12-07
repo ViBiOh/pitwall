@@ -243,6 +243,20 @@ function renderItem(item, ctx, background, previous) {
 }
 
 /**
+ * @param {Transcript} transcript
+ * @param {string|undefined} userKey the last message sent
+ * @returns {boolean} the turn that answers it has ended
+ */
+function turnEnded({ order, items }, userKey) {
+  for (let i = order.length - 1; i >= 0 && order[i] !== userKey; i--) {
+    if (items[order[i]].kind === 'turn') {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * @param {object} deps
  * @param {{newSession: () => void, openSession: (sessionId: string) => void, retryHistory: (sessionId: string) => void, openImage: (sessionId: string, uuid: string, index: number, label: string) => void}} deps.actions
  */
@@ -284,6 +298,9 @@ export function createTranscriptView({ actions }) {
   // A live session's history arrives over the stream in pieces after it opens, so the view stays at
   // the bottom until the stream says all of it is there
   let opening = false;
+  // From a send to the end of its turn, a reader at the bottom stays there as tool calls and
+  // "Working…" come, but text that streams is never followed: the pill says it goes on below
+  let inTurn = false;
   let windowStart = 0;
   /** @type {string|null} */
   let windowKey = null;
@@ -302,13 +319,18 @@ export function createTranscriptView({ actions }) {
     scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= PIN_THRESHOLD_PX;
   // Only opening a session, sending a message and the pill move the transcript: following a reply
   // as it streams fights the reader, who may be typing or reading above
+  // Where the view last put the reader: text that streams in below never moves it, so a reader
+  // still about there has not scrolled away
+  let placedTop = 0;
   const toBottom = () => {
     scroller.scrollTop = scroller.scrollHeight;
+    placedTop = scroller.scrollTop;
     pill.hidden = true;
     // Items off screen are laid out at an estimated height until they render, so the bottom moves
     // once the frame settles
     requestAnimationFrame(() => {
       scroller.scrollTop = scroller.scrollHeight;
+      placedTop = scroller.scrollTop;
     });
   };
   scroller.addEventListener('scroll', () => {
@@ -570,10 +592,21 @@ export function createTranscriptView({ actions }) {
     const userKey = transcript.order.findLast((itemKey) =>
       ['user', 'shell'].includes(transcript.items[itemKey].kind),
     );
+    const ended = turnEnded(transcript, userKey);
+    const newest = transcript.items[transcript.order[transcript.order.length - 1]];
+    const streamingText = newest?.kind === 'text' && newest.streaming;
     if (userKey !== lastUserKey) {
       lastUserKey = userKey;
       jump = true;
+    } else if (
+      inTurn &&
+      !streamingText &&
+      (nearBottom() || scroller.scrollTop >= placedTop - PIN_THRESHOLD_PX)
+    ) {
+      // Read before this render changes anything, so it is where the reader left the view
+      jump = true;
     }
+    inTurn = !ended;
     const background = summary?.status === 'background' ? summary.backgroundTasks : 0;
     /** @param {string} itemKey */
     const backgroundOf = (itemKey) => (itemKey === lastTurn ? background : 0);

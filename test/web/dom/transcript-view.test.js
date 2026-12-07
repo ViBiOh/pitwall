@@ -479,7 +479,11 @@ describe('transcript view updates', () => {
   it('brings a reader who scrolled up to the bottom when a message is sent', () => {
     Object.defineProperty(scroller(), 'scrollHeight', { value: 1000, configurable: true });
     const state = replayed(
-      withEvents([event('user', { uuid: 'u1', text: 'first' }), ...notices(3)]),
+      withEvents([
+        event('user', { uuid: 'u1', text: 'first' }),
+        event('text', { blockId: 'b0', parentToolUseId: null, uuid: 'a0', text: 'answered' }),
+        ...notices(3),
+      ]),
     );
     view.update(state);
     scrollUp();
@@ -506,6 +510,70 @@ describe('transcript view updates', () => {
     scroller().scrollTop = 500;
     view.update(withEvents(notices(1), done));
     assert.equal(scroller().scrollTop, 500);
+  });
+
+  it('keeps a reader at the bottom through the turn of a send, but never follows streaming text', () => {
+    Object.defineProperty(scroller(), 'scrollHeight', { value: 1000, configurable: true });
+    const AT_BOTTOM = 900;
+    const ABOVE = 500;
+    /** @param {string} toolUseId */
+    const tool = (toolUseId) =>
+      event('tool_use', {
+        toolUseId,
+        parentToolUseId: null,
+        uuid: `u-${toolUseId}`,
+        name: 'Bash',
+        input: { command: 'ls' },
+      });
+    const opened = replayed(withEvents(notices(3)));
+    view.update(opened);
+    const sent = withEvents([event('user', { uuid: 'u1', text: 'question' })], opened);
+    const working = run(
+      [{ type: 'stream/sessions', sessions: [summary({ status: 'running' })] }],
+      sent,
+    );
+    const firstTool = withEvents([tool('t1')], working);
+    const secondTool = withEvents([tool('t2')], firstTool);
+    const streaming = withEvents(
+      [event('text_delta', { blockId: 'b1', parentToolUseId: null, text: 'Let me' })],
+      secondTool,
+    );
+    const settled = withEvents(
+      [event('text', { blockId: 'b1', parentToolUseId: null, uuid: 'a1', text: 'Let me look' })],
+      streaming,
+    );
+    const thirdTool = withEvents([tool('t3')], settled);
+    const fourthTool = withEvents([tool('t4')], thirdTool);
+    const ended = withEvents([event('turn_end', { ok: true, subtype: 'success' })], fourthTool);
+    const steps = [
+      { name: 'the message is sent', state: sent, from: ABOVE, to: 1000 },
+      { name: 'Working… appears', state: working, from: AT_BOTTOM, to: 1000 },
+      { name: 'a tool runs', state: firstTool, from: AT_BOTTOM, to: 1000 },
+      { name: 'a reader who scrolled up is left alone', state: secondTool, from: ABOVE, to: ABOVE },
+      { name: 'streaming text is not followed', state: streaming, from: AT_BOTTOM, to: AT_BOTTOM },
+      { name: 'the next tool is', state: thirdTool, from: AT_BOTTOM, to: 1000 },
+      {
+        name: 'a tool after text that went far below is, for a reader who stayed put',
+        state: fourthTool,
+        from: 1000,
+        height: 2000,
+        to: 2000,
+      },
+      { name: 'the end of the turn is', state: ended, from: 1900, height: 2000, to: 2000 },
+      {
+        name: 'nothing after the turn is',
+        state: withEvents(notices(1), ended),
+        from: 1900,
+        height: 2000,
+        to: 1900,
+      },
+    ];
+    for (const { name, state, from, height = 1000, to } of steps) {
+      Object.defineProperty(scroller(), 'scrollHeight', { value: height, configurable: true });
+      scroller().scrollTop = from;
+      view.update(state);
+      assert.equal(scroller().scrollTop, to, name);
+    }
   });
 
   it('opens a session at the bottom, then leaves the view where it is as a reply streams in', () => {
