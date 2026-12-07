@@ -144,6 +144,18 @@ describe('store reducer', () => {
     assert.deepEqual([restarted.live, restarted.lastEventIds, restarted.bootId], [{}, {}, 'two']);
   });
 
+  it('knows which session the open stream has replayed, until the next stream says hello', () => {
+    const hello = /** @type {const} */ ({
+      type: 'stream/hello',
+      bootId: 'one',
+      protocol: 1,
+      version: '0.1.0',
+    });
+    const replayed = run([hello, { type: 'stream/replayed', sessionId: 's1' }]);
+    assert.equal(replayed.replayed, 's1');
+    assert.equal(run([hello], replayed).replayed, null);
+  });
+
   it('changes route and closes the drawer', () => {
     const open = run([{ type: 'ui/drawer', open: true }]);
     const next = run([{ type: 'route/changed', route: { view: 'draft' } }], open);

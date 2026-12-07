@@ -113,10 +113,10 @@ export function effortChoices(models, model, effort) {
   }
   return {
     choices: [
-      { value: DEFAULT_EFFORT, label: 'Default effort', title: "Effort: the model's default" },
+      { value: DEFAULT_EFFORT, label: 'Default', title: "Effort: the model's default" },
       ...levels.map((level) => ({
         value: level,
-        label: `${EFFORT_LABELS[level]} effort`,
+        label: EFFORT_LABELS[level],
         title: `Effort: ${EFFORT_LABELS[level].toLowerCase()}`,
       })),
     ],

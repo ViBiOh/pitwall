@@ -69,6 +69,10 @@
   --shadow-1: 0 1px 2px rgb(16 17 19 / 0.06);
   --shadow-2: 0 8px 24px rgb(16 17 19 / 0.1);
   --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  /* What the header selects pick; a theme may point them at SVG files of its own, drawn as masks in the text colour */
+  --icon-model: url('/icons/model.svg');
+  --icon-effort: url('/icons/effort.svg');
+  --icon-mode: url('/icons/mode.svg');
   /* How far the solid part of the ring reaches out of its element, which a scrolling list must leave room for */
   --focus-ring-reach: 4px;
   /* Built on the palette, so the light and dark schemes and every theme get them; a theme may still set its own */
@@ -1012,6 +1016,46 @@ textarea:disabled {
 
 .context-meter[data-level='danger'] {
   accent-color: var(--danger);
+}
+
+/* The icon sits inside the box of its select, which leaves it room */
+.choice {
+  --choice-icon-size: 16px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.choice:has(> select[hidden]) {
+  display: none;
+}
+
+.choice > select {
+  padding-left: calc(var(--space-2) + var(--choice-icon-size) + var(--space-1));
+}
+
+.choice-icon {
+  position: absolute;
+  left: var(--space-2);
+  width: var(--choice-icon-size);
+  height: var(--choice-icon-size);
+  color: var(--text-muted);
+  background-color: currentColor;
+  mask: var(--choice-icon) center / contain no-repeat;
+  pointer-events: none;
+}
+
+.choice-icon-model {
+  --choice-icon: var(--icon-model);
+}
+
+.choice-icon-effort {
+  --choice-icon: var(--icon-effort);
+}
+
+.choice-icon-mode {
+  --choice-icon: var(--icon-mode);
 }
 
 .model-select {
@@ -2413,6 +2457,10 @@ button.image-chip:hover {
   font-size: var(--text-sm);
 }
 
+.picker .choice {
+  display: flex;
+}
+
 .picker .mode-select {
   width: 100%;
   height: 36px;
@@ -3097,6 +3145,11 @@ button.image-chip:hover {
 .items > * {
   content-visibility: auto;
   contain-intrinsic-size: auto 96px;
+}
+
+/* The reply that streams is on screen and changes ten times a second: skipping it would gain nothing and risk a frame at the estimated height */
+.items > .streaming {
+  content-visibility: visible;
 }
 
 .show-earlier {

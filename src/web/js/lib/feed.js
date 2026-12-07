@@ -187,6 +187,10 @@ export function createFeed({
           break;
         case 'tasks':
           dispatch({ type: 'stream/tasks', sessionId: data.sessionId, tasks: data.tasks });
+          // The server sends the tasks right after the replay, whose events this frame flushed
+          if (data.sessionId === followed) {
+            dispatch({ type: 'stream/replayed', sessionId: data.sessionId });
+          }
           break;
         case 'mcp':
           dispatch({ type: 'stream/mcp', sessionId: data.sessionId, servers: data.servers });

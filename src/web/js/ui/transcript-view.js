@@ -2,7 +2,6 @@ import {
   HOME_RECENT,
   ICON_SMALL,
   PIN_THRESHOLD_PX,
-  READER_SCROLL_MS,
   STREAMING_RENDER_MS,
   TRANSCRIPT_RENDER_WINDOW,
   TRANSCRIPT_SHOW_EARLIER,
@@ -200,12 +199,17 @@ function renderItem(item, ctx, background, previous) {
           item.text === '' ? null : make('div', { class: 'bubble-text' }, asWritten(item.text)),
         ),
       );
-    case 'text':
-      return make(
-        'div',
-        { class: `msg msg-assistant${item.streaming ? ' streaming' : ''}` },
-        renderMd(item.text),
-      );
+    case 'text': {
+      const className = `msg msg-assistant${item.streaming ? ' streaming' : ''}`;
+      // A reply redrawn as it streams keeps its element, and with it the height the browser knows:
+      // a new one would start at the estimate of content-visibility and jump on every redraw
+      if (previous instanceof HTMLElement && previous.classList.contains('msg-assistant')) {
+        previous.className = className;
+        setChildren(previous, renderMd(item.text));
+        return previous;
+      }
+      return make('div', { class: className }, renderMd(item.text));
+    }
     case 'thinking':
       return make(
         'details',
@@ -237,8 +241,6 @@ function renderItem(item, ctx, background, previous) {
       return renderShell(item, ctx.live);
   }
 }
-
-const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ']);
 
 /**
  * @param {object} deps
@@ -277,10 +279,11 @@ export function createTranscriptView({ actions }) {
   // null when the element shows something no status wrote, so the next status always rewrites it
   /** @type {string|null} */
   let workingKey = '';
-  // Whether the reader sat at the bottom before the last change, tracked from scroll events so that an update never has to measure first.
-  let stick = true;
   /** @type {string|undefined} */
   let lastUserKey;
+  // A live session's history arrives over the stream in pieces after it opens, so the view stays at
+  // the bottom until the stream says all of it is there
+  let opening = false;
   let windowStart = 0;
   /** @type {string|null} */
   let windowKey = null;
@@ -297,69 +300,24 @@ export function createTranscriptView({ actions }) {
 
   const nearBottom = () =>
     scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= PIN_THRESHOLD_PX;
+  // Only opening a session, sending a message and the pill move the transcript: following a reply
+  // as it streams fights the reader, who may be typing or reading above
   const toBottom = () => {
     scroller.scrollTop = scroller.scrollHeight;
-    stick = true;
     pill.hidden = true;
     // Items off screen are laid out at an estimated height until they render, so the bottom moves
     // once the frame settles
     requestAnimationFrame(() => {
-      if (stick) {
-        scroller.scrollTop = scroller.scrollHeight;
-      }
+      scroller.scrollTop = scroller.scrollHeight;
     });
   };
-  // Only the reader takes the transcript away from the bottom. The layout moves it too, when the
-  // composer changes height or an item gets its real size, and that must not stop it following.
-  let readerAt = -Infinity;
-  let pointerHeld = false;
-  const markReader = () => {
-    readerAt = Date.now();
-  };
-  const readerScrolling = () => pointerHeld || Date.now() - readerAt < READER_SCROLL_MS;
-  for (const type of ['wheel', 'touchmove']) {
-    scroller.addEventListener(type, markReader, { passive: true });
-  }
-  // The scroll bar is part of the scroller, so dragging it starts here
-  scroller.addEventListener('pointerdown', () => {
-    pointerHeld = true;
-  });
-  for (const type of ['pointerup', 'pointercancel']) {
-    window.addEventListener(type, () => {
-      pointerHeld = false;
-    });
-  }
-  // Keys typed in a field never scroll the transcript; the paging keys elsewhere may
-  document.addEventListener('keydown', (event) => {
-    const target = /** @type {Element|null} */ (event.target);
-    if (
-      SCROLL_KEYS.has(event.key) &&
-      !target?.closest?.('textarea, input, select, [contenteditable]')
-    ) {
-      markReader();
-    }
-  });
   scroller.addEventListener('scroll', () => {
     if (nearBottom()) {
-      stick = true;
       pill.hidden = true;
-    } else if (readerScrolling()) {
-      stick = false;
     }
   });
-  if (typeof ResizeObserver === 'function') {
-    // A composer that grows, or content that settles, moves the bottom without a render
-    const observer = new ResizeObserver(() => {
-      if (stick) {
-        scroller.scrollTop = scroller.scrollHeight;
-      }
-    });
-    observer.observe(scroller);
-    observer.observe(inner);
-  }
   pill.addEventListener('click', toBottom);
   earlier.addEventListener('click', () => {
-    stick = false;
     windowStart = Math.max(0, windowStart - TRANSCRIPT_SHOW_EARLIER);
     windowKey = lastInput?.transcript.order[windowStart] ?? null;
     if (lastState !== null) {
@@ -557,6 +515,11 @@ export function createTranscriptView({ actions }) {
    */
   function renderTranscript(state, transcript, summary, key, force) {
     const switched = mode !== key;
+    if (switched) {
+      opening = key.startsWith('live:');
+    }
+    const replayDone =
+      opening && state.route.view === 'session' && state.replayed === state.route.id;
     const cwd = openCwd(state) ?? state.info?.defaultCwd ?? '';
     if (
       !switched &&
@@ -566,14 +529,21 @@ export function createTranscriptView({ actions }) {
       lastInput.summary === summary &&
       lastInput.cwd === cwd
     ) {
+      if (replayDone) {
+        opening = false;
+        toBottom();
+      }
       return;
     }
     mode = key;
     lastInput = { transcript, summary, cwd };
     inner.hidden = false;
     home.hidden = true;
+    let jump = switched || opening;
+    if (replayDone) {
+      opening = false;
+    }
     if (switched) {
-      stick = true;
       windowKey = null;
       streamed.clear();
       workingKey = null;
@@ -602,7 +572,7 @@ export function createTranscriptView({ actions }) {
     );
     if (userKey !== lastUserKey) {
       lastUserKey = userKey;
-      stick = true;
+      jump = true;
     }
     const background = summary?.status === 'background' ? summary.backgroundTasks : 0;
     /** @param {string} itemKey */
@@ -641,9 +611,9 @@ export function createTranscriptView({ actions }) {
     const grew = transcript.order.length !== renderedLength || (last?.rev ?? 0) !== renderedRev;
     renderedLength = transcript.order.length;
     renderedRev = last?.rev ?? 0;
-    if (switched || stick) {
+    if (jump) {
       toBottom();
-    } else if (grew) {
+    } else if (grew && !nearBottom()) {
       pill.hidden = false;
     }
   }

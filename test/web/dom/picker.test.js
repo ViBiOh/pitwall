@@ -128,6 +128,13 @@ describe('project picker', () => {
     assert.deepEqual(modes, ['plan']);
   });
 
+  it('shows the mode icon of the header in front of the mode select', () => {
+    const select = one(picker.el, 'select');
+    const [iconNode, last] = /** @type {any} */ (select).parentNode.childNodes;
+    assert.equal(iconNode.className, 'choice-icon choice-icon-mode');
+    assert.equal(last, select);
+  });
+
   it('moves between rows with the arrow keys', () => {
     const form = one(picker.el, 'form');
     form.dispatchEvent(fakeEvent('keydown', { key: 'ArrowDown', target: rows()[0] }));

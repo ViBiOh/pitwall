@@ -125,7 +125,12 @@ describe('feed batching', () => {
   it('flushes what is queued before any other frame', () => {
     feed.handleFrame(frame('event', event('text_delta', { text: 'a' })));
     feed.handleFrame(frame('tasks', { sessionId: 's1', tasks: [] }));
-    assert.deepEqual(types(), ['stream/events', 'stream/tasks']);
+    assert.deepEqual(types(), ['stream/events', 'stream/tasks', 'stream/replayed']);
+  });
+
+  it('marks the followed session replayed at its tasks frame, which ends the replay', () => {
+    feed.handleFrame(frame('tasks', { sessionId: 's1', tasks: [] }));
+    assert.deepEqual(actions.at(-1), { type: 'stream/replayed', sessionId: 's1' });
   });
 
   it('drops events when no session is followed', () => {

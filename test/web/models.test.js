@@ -108,7 +108,7 @@ test('the model choices mark the default and show the alias of the reported mode
 test('the effort choices are the levels of the shown model after its default', () => {
   const DEFAULT_CHOICE = {
     value: DEFAULT_EFFORT,
-    label: 'Default effort',
+    label: 'Default',
     title: "Effort: the model's default",
   };
   const cases = {
@@ -119,9 +119,9 @@ test('the effort choices are the levels of the shown model after its default', (
       wanted: {
         choices: [
           DEFAULT_CHOICE,
-          { value: 'low', label: 'Low effort', title: 'Effort: low' },
-          { value: 'high', label: 'High effort', title: 'Effort: high' },
-          { value: 'max', label: 'Max effort', title: 'Effort: max' },
+          { value: 'low', label: 'Low', title: 'Effort: low' },
+          { value: 'high', label: 'High', title: 'Effort: high' },
+          { value: 'max', label: 'Max', title: 'Effort: max' },
         ],
         value: DEFAULT_EFFORT,
       },
@@ -133,8 +133,8 @@ test('the effort choices are the levels of the shown model after its default', (
       wanted: {
         choices: [
           DEFAULT_CHOICE,
-          { value: 'low', label: 'Low effort', title: 'Effort: low' },
-          { value: 'high', label: 'High effort', title: 'Effort: high' },
+          { value: 'low', label: 'Low', title: 'Effort: low' },
+          { value: 'high', label: 'High', title: 'Effort: high' },
         ],
         value: 'max',
       },

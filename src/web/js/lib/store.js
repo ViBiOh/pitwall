@@ -37,6 +37,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  * @property {{items: PastSession[], hasMore: boolean, nextOffset: number, loading: boolean}} past
  * @property {Route} route
  * @property {Record<string, Transcript>} live
+ * @property {string|null} replayed the session whose history the open stream has finished replaying
  * @property {Record<string, BackgroundTask[]>} tasks live background tasks of the sessions with any
  * @property {Record<string, McpServerView[]>} mcp MCP servers of the sessions the stream has reported on
  * @property {Record<string, ModelOption[]>} models models Claude Code offers, for the sessions whose list arrived
@@ -69,6 +70,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  *   | {type: 'stream/events', sessionId: string, entries: {event: SessionEvent, frameId: string}[]}
  *   | {type: 'stream/progress', sessionId: string, data: ProgressData}
  *   | {type: 'stream/tasks', sessionId: string, tasks: BackgroundTask[]}
+ *   | {type: 'stream/replayed', sessionId: string}
  *   | {type: 'stream/mcp', sessionId: string, servers: McpServerView[]}
  *   | {type: 'stream/models', sessionId: string, models: ModelOption[]}
  *   | {type: 'skills/loaded', sessionId: string, skills: Skill[]}
@@ -120,6 +122,7 @@ export const initialState = {
   past: { items: [], hasMore: false, nextOffset: 0, loading: false },
   route: { view: 'home' },
   live: {},
+  replayed: null,
   tasks: {},
   mcp: {},
   models: {},
@@ -254,6 +257,7 @@ export function reducer(state, action) {
           ...state,
           outdated,
           bootId: action.bootId,
+          replayed: null,
           live: {},
           tasks: {},
           mcp: {},
@@ -263,7 +267,8 @@ export function reducer(state, action) {
           lastEventIds: {},
         };
       }
-      return { ...state, outdated, bootId: action.bootId, trace: emptyTrace };
+      // A hello opens every stream, before its replay
+      return { ...state, outdated, bootId: action.bootId, replayed: null, trace: emptyTrace };
     }
     case 'stream/sessions': {
       const liveIds = new Set(action.sessions.map((session) => session.id));
@@ -316,6 +321,8 @@ export function reducer(state, action) {
         live: { ...state.live, [action.sessionId]: applyProgress(current, action.data) },
       };
     }
+    case 'stream/replayed':
+      return state.replayed === action.sessionId ? state : { ...state, replayed: action.sessionId };
     case 'stream/tasks': {
       if (sameTasks(state.tasks[action.sessionId] ?? [], action.tasks)) {
         return state;

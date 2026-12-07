@@ -200,6 +200,24 @@ describe('model selector', () => {
   }
 });
 
+describe('select icons', () => {
+  it('puts the icon a theme may replace in front of each select, the select after it', () => {
+    header.update(withSession({ model: 'claude-opus-5-5', effort: 'high' }));
+    for (const [name, select] of /** @type {const} */ ([
+      ['model', modelSelect()],
+      ['effort', effortSelect()],
+      ['mode', one(header.el, '[aria-label="Permission mode"]')],
+    ])) {
+      const box = /** @type {any} */ (select).parentNode;
+      assert.equal(box.className, 'choice', name);
+      const [iconNode, last] = box.childNodes;
+      assert.equal(iconNode.className, `choice-icon choice-icon-${name}`, name);
+      assert.equal(iconNode.getAttribute('aria-hidden'), 'true', name);
+      assert.equal(last, select, name);
+    }
+  });
+});
+
 describe('effort selector', () => {
   it('sets the effort of the open live session, its default included', () => {
     header.update(withSession({ model: 'claude-opus-5-5', effort: 'high' }));

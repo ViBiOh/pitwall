@@ -2,6 +2,7 @@ import { ICON_SMALL } from '../constants.js';
 import { MODE_HINTS, revealInvisible } from '../lib/format.js';
 import { isUnlistedDirectory, pickerChoices } from '../lib/picker.js';
 import { knownDirectories, newSessionCwd } from '../lib/selectors.js';
+import { withIcon } from './choice-select.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
 import { createModeSelect } from './mode-select.js';
@@ -58,7 +59,7 @@ export function createPicker({ onCancel, onStart, onMode }) {
     input,
     note,
     error,
-    make('label', { class: 'field-label' }, 'Permission mode', modeSelect.el),
+    make('label', { class: 'field-label' }, 'Permission mode', withIcon('mode', modeSelect.el)),
     hint,
     make('div', { class: 'picker-actions' }, cancel, submit),
   );

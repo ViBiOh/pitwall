@@ -40,6 +40,12 @@ const withEvents = (events, start = sessionState(), sessionId = 's1') =>
     start,
   );
 
+/**
+ * The stream has sent all of the session's history
+ * @param {AppState} state
+ */
+const replayed = (state) => run([{ type: 'stream/replayed', sessionId: 's1' }], state);
+
 /** @param {number} count */
 const notices = (count) =>
   Array.from({ length: count }, (_slot, index) =>
@@ -70,9 +76,8 @@ beforeEach(() => {
 
 afterEach(() => mock.timers.reset());
 
-/** The reader scrolls up with the wheel, away from the bottom */
+/** The reader scrolls away from the bottom */
 function scrollUp() {
-  scroller().dispatchEvent(/** @type {any} */ ({ type: 'wheel' }));
   scroller().scrollTop = 0;
   scroller().dispatchEvent(/** @type {any} */ ({ type: 'scroll' }));
 }
@@ -461,7 +466,7 @@ describe('transcript view updates', () => {
 
   it('shows a new messages pill when the reader is scrolled up, and clears it on click', () => {
     Object.defineProperty(scroller(), 'scrollHeight', { value: 1000, configurable: true });
-    const state = withEvents(notices(3));
+    const state = replayed(withEvents(notices(3)));
     view.update(state);
     scrollUp();
     view.update(withEvents(notices(1), state));
@@ -473,7 +478,9 @@ describe('transcript view updates', () => {
 
   it('brings a reader who scrolled up to the bottom when a message is sent', () => {
     Object.defineProperty(scroller(), 'scrollHeight', { value: 1000, configurable: true });
-    const state = withEvents([event('user', { uuid: 'u1', text: 'first' }), ...notices(3)]);
+    const state = replayed(
+      withEvents([event('user', { uuid: 'u1', text: 'first' }), ...notices(3)]),
+    );
     view.update(state);
     scrollUp();
     view.update(withEvents(notices(1), state));
@@ -484,18 +491,36 @@ describe('transcript view updates', () => {
     assert.equal(pill().hidden, true);
   });
 
-  it('keeps following when the layout moves the transcript, as a composer growing does', () => {
+  it('keeps a live session at the bottom while its history replays, and no longer after', () => {
     Object.defineProperty(scroller(), 'scrollHeight', { value: 1000, configurable: true });
-    const state = withEvents(notices(3));
-    view.update(state);
-    scroller().scrollTop = 0;
-    scroller().dispatchEvent(/** @type {any} */ ({ type: 'scroll' }));
-    view.update(withEvents(notices(1), state));
-    assert.equal(scroller().scrollTop, 1000);
-    assert.equal(pill().hidden, true);
+    const first = withEvents(notices(3));
+    view.update(first);
+    scroller().scrollTop = 500;
+    const more = withEvents(notices(2), first);
+    view.update(more);
+    assert.equal(scroller().scrollTop, 1000, 'the replay goes on below');
+    scroller().scrollTop = 500;
+    const done = replayed(more);
+    view.update(done);
+    assert.equal(scroller().scrollTop, 1000, 'the end of the replay lands at the bottom');
+    scroller().scrollTop = 500;
+    view.update(withEvents(notices(1), done));
+    assert.equal(scroller().scrollTop, 500);
   });
 
-  it('keeps a reader who is at the bottom there, with no pill', () => {
+  it('opens a session at the bottom, then leaves the view where it is as a reply streams in', () => {
+    Object.defineProperty(scroller(), 'scrollHeight', { value: 1000, configurable: true });
+    const state = replayed(withEvents(notices(3)));
+    view.update(state);
+    assert.equal(scroller().scrollTop, 1000, 'opened at the bottom');
+    // Where a reader typing below a reply sits once the reply outgrows the screen
+    scroller().scrollTop = 500;
+    view.update(withEvents(notices(1), state));
+    assert.equal(scroller().scrollTop, 500);
+    assert.equal(pill().hidden, false);
+  });
+
+  it('shows no pill while the new content still fits at the bottom', () => {
     const state = withEvents(notices(3));
     view.update(state);
     view.update(withEvents(notices(1), state));
@@ -564,6 +589,26 @@ describe('transcript view streaming', () => {
       ),
     );
     assert.equal(answer(), 'final answer');
+  });
+
+  it('redraws a streaming reply in the same element, which loses its mark once settled', () => {
+    const first = withEvents([delta('a')]);
+    view.update(first);
+    const element = one(items(), '.msg-assistant');
+    assert.equal(element.className, 'msg msg-assistant streaming');
+    mock.timers.tick(STREAMING_RENDER_MS + 1);
+    const second = withEvents([delta('b')], first);
+    view.update(second);
+    assert.equal(one(items(), '.msg-assistant'), element);
+    assert.equal(answer(), 'ab');
+    view.update(
+      withEvents(
+        [event('text', { blockId: 'b1', parentToolUseId: null, uuid: 'a1', text: 'ab' })],
+        second,
+      ),
+    );
+    assert.equal(one(items(), '.msg-assistant'), element);
+    assert.equal(element.className, 'msg msg-assistant');
   });
 
   it('schedules no catch up when nothing is behind', () => {

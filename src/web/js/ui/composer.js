@@ -155,31 +155,14 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
   /** @type {{history: string[], position: number}|null} the prompts being stepped through, null while the box holds what was typed */
   let recall = null;
 
-  let measuredLength = 0;
-  /** @type {string|null} */
-  let appliedHeight = null;
-  // Every style written here lays out the whole column, which the transcript above feels while it
-  // follows a reply. So typing that keeps the line count writes nothing, and only text that got
-  // shorter collapses the box to measure it, with the box held at its height meanwhile.
+  // The box keeps its height while the text area collapses to be measured: else the transcript
+  // above grows for that moment and its scroll position is clamped
   function autosize() {
-    const shorter = textarea.value.length < measuredLength;
-    measuredLength = textarea.value.length;
-    if (!shorter && textarea.scrollHeight <= textarea.clientHeight) {
-      return;
-    }
-    if (shorter) {
-      setCss(box, 'min-height', `${box.getBoundingClientRect().height}px`);
-      setCss(textarea, 'height', 'auto');
-    }
+    setCss(box, 'min-height', `${box.getBoundingClientRect().height}px`);
+    setCss(textarea, 'height', 'auto');
     const max = Math.round(window.innerHeight * COMPOSER_MAX_HEIGHT_RATIO);
-    const height = `${Math.min(textarea.scrollHeight, max)}px`;
-    if (shorter || height !== appliedHeight) {
-      setCss(textarea, 'height', height);
-      appliedHeight = height;
-    }
-    if (shorter) {
-      setCss(box, 'min-height', '');
-    }
+    setCss(textarea, 'height', `${Math.min(textarea.scrollHeight, max)}px`);
+    setCss(box, 'min-height', '');
   }
 
   async function requestSkills() {

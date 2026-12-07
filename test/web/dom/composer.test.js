@@ -183,7 +183,7 @@ describe('composer send', () => {
 });
 
 describe('growing with the text', () => {
-  it('writes no style while the text keeps its lines, and holds the box while it shrinks', () => {
+  it('holds the box height while the text area is measured, so the transcript never moves', () => {
     const box = one(composer.el, '.composer-box');
     /** @type {string[]} */
     const steps = [];
@@ -197,9 +197,6 @@ describe('growing with the text', () => {
         setProperty(prop, value);
       };
     }
-    type('hello');
-    type('hello world');
-    assert.deepEqual(steps, [], 'typing on the same line lays nothing out');
     type('hello');
     assert.deepEqual(steps, [
       'box min-height 100px',

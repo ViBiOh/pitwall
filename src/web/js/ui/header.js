@@ -24,7 +24,7 @@ import { currentTheme, productName } from '../lib/theme.js';
 import { isBusy, knownDirectories, newSessionCwd, openCwd, openSummary } from '../lib/selectors.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
-import { createChoiceSelect } from './choice-select.js';
+import { createChoiceSelect, withIcon } from './choice-select.js';
 import { createMcpPanel } from './mcp-panel.js';
 import { createModeSelect } from './mode-select.js';
 import { createCompactPopover } from './compact-popover.js';
@@ -241,9 +241,9 @@ export function createHeader({
     backgroundPill,
     mcpButton,
     make('span', { class: 'spacer' }),
-    modelSelect.el,
-    effortSelect.el,
-    modeSelect.el,
+    withIcon('model', modelSelect.el),
+    withIcon('effort', effortSelect.el),
+    withIcon('mode', modeSelect.el),
     contextMeter,
     compactButton,
     costLabel,
