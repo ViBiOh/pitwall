@@ -170,7 +170,7 @@
 /**
  * The end of a `!` command, with the uuid of its shell event. stdout and stderr are cleaned of
  * escape sequences and control characters other than newline and tab, keep their head and tail
- * when longer than SHELL_OUTPUT_MAX_CHARS (truncated), and hold "[binary output, N bytes]" for
+ * when longer than SHELL_OUTPUT_MAX_BYTES (truncated), and hold "[binary output, N bytes]" for
  * output with NUL bytes. exitCode is null when a signal ended it, it never started, or it comes
  * from history; cancelled covers an interrupt before or while it ran. truncated takes the place
  * of the EventBase flag, which would only say the same.

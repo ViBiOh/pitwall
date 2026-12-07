@@ -125,24 +125,74 @@ describe('dialogs in the app', () => {
     await send(
       { type: 'stream/sessions', sessions: [summary({ id: 's1', status: 'running' })] },
       { type: 'route/changed', route: { view: 'session', id: 's1' } },
-      { type: 'ui/terminal', open: true },
+      { type: 'ui/popover', popover: 'terminal' },
     );
     assert.equal(app.keyContext(/** @type {any} */ ({ target: document.body })).overlayOpen, true);
     calls.length = 0;
     pressEscape();
-    assert.deepEqual(calls, ['setTerminal [false]']);
+    assert.deepEqual(calls, ['setPopover [null]']);
   });
 
   it('closes the compact popover on Escape instead of interrupting a running session', async () => {
     await send(
       { type: 'stream/sessions', sessions: [summary({ id: 's1', status: 'running' })] },
       { type: 'route/changed', route: { view: 'session', id: 's1' } },
-      { type: 'ui/compact', open: true },
+      { type: 'ui/popover', popover: 'compact' },
     );
     assert.equal(app.keyContext(/** @type {any} */ ({ target: document.body })).overlayOpen, true);
     calls.length = 0;
     pressEscape();
-    assert.deepEqual(calls, ['setCompact [false]']);
+    assert.deepEqual(calls, ['setPopover [null]']);
+  });
+
+  it('closes what is open before the quick switcher opens', async () => {
+    /** @type {Record<string, {open: Action[], closes: string[]}>} */
+    const cases = {
+      'a dialog': {
+        open: [{ type: 'ui/dialog', dialog: { kind: 'cleanup', cwd: null } }],
+        closes: ['closeDialog []'],
+      },
+      'the picker': { open: [{ type: 'ui/picker', open: true }], closes: ['setPicker [false]'] },
+      'the help': { open: [{ type: 'ui/help', open: true }], closes: ['setHelp [false]'] },
+      'header popovers': {
+        open: [
+          { type: 'stream/sessions', sessions: [summary({ id: 's1' })] },
+          { type: 'route/changed', route: { view: 'session', id: 's1' } },
+          { type: 'ui/popover', popover: 'terminal' },
+        ],
+        closes: ['setPopover [null]'],
+      },
+      nothing: { open: [], closes: [] },
+    };
+
+    /** @type {Action[]} */
+    const closeAll = [
+      { type: 'ui/dialog', dialog: null },
+      { type: 'ui/picker', open: false },
+      { type: 'ui/help', open: false },
+      { type: 'ui/popover', popover: null },
+    ];
+
+    for (const [name, { open, closes }] of Object.entries(cases)) {
+      await send(...open);
+      calls.length = 0;
+      app.handle('quickSwitch');
+      assert.deepEqual(calls, [...closes, 'setSwitcher [true]'], name);
+      await send(...closeAll);
+    }
+  });
+
+  it('only closes the quick switcher when it is already open', async () => {
+    await send({ type: 'ui/switcher', open: true });
+    calls.length = 0;
+    app.handle('quickSwitch');
+    assert.deepEqual(calls, ['setSwitcher [false]']);
+  });
+
+  it('keeps the focus in the switcher search box when it replaces a dialog', async () => {
+    await send({ type: 'ui/dialog', dialog: { kind: 'cleanup', cwd: null } });
+    await send({ type: 'ui/dialog', dialog: null }, { type: 'ui/switcher', open: true });
+    assert.equal(focused(), one(root, '.switcher-input'));
   });
 
   it('shows the delete confirmation for the session picked and deletes only on confirm', async () => {
@@ -233,6 +283,51 @@ describe('sessions in the app', () => {
       calls.filter((call) => call.startsWith('openSession')),
       ['openSession ["s1"]', 'openSession ["s1"]'],
     );
+  });
+
+  it('puts the focus in the message box once the overlay that opened a session has closed', async () => {
+    const OTHER = summary({ id: 's2', cwd: '/work/app', title: 'Other one' });
+    answers.startIn = null;
+
+    /** @type {Record<string, {overlay: 'ui/switcher'|'ui/picker', open: () => Promise<void>, route: Action}>} */
+    const cases = {
+      'session picked in the switcher': {
+        overlay: 'ui/switcher',
+        open: async () => {
+          all(root, '.switcher-option')[1].click();
+        },
+        route: { type: 'route/changed', route: { view: 'session', id: 's2' } },
+      },
+      'session started from the picker': {
+        overlay: 'ui/picker',
+        open: async () => {
+          const path = one(root, '#picker-path');
+          path.value = '/work/app';
+          path.dispatchEvent(fakeEvent('input'));
+          one(root, 'form.picker').dispatchEvent(fakeEvent('submit'));
+          await pause();
+        },
+        route: { type: 'route/changed', route: { view: 'draft' } },
+      },
+      'new session shortcut over the picker': {
+        overlay: 'ui/picker',
+        open: async () => {
+          app.handle('newSession');
+        },
+        route: { type: 'route/changed', route: { view: 'draft' } },
+      },
+    };
+
+    for (const [name, { overlay, open, route }] of Object.entries(cases)) {
+      await send({ type: 'stream/sessions', sessions: [LIVE, OTHER] }, ...openLive.slice(1), {
+        type: overlay,
+        open: true,
+      });
+      await open();
+      await send({ type: overlay, open: false }, route);
+      assert.equal(focused(), one(root, '.composer-input'), name);
+      document.body.focus();
+    }
   });
 
   it('signs out from the sidebar', async () => {

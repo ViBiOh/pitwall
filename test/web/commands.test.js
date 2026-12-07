@@ -7,6 +7,7 @@ import {
   completeCommand,
   matchCommands,
   shellCommandOf,
+  steerMenu,
 } from '../../src/web/js/lib/commands.js';
 
 /** @param {string} name @param {string} [description] */
@@ -101,6 +102,47 @@ describe('completeCommand', () => {
   for (const [name, { text, want }] of Object.entries(cases)) {
     it(name, () => {
       assert.deepEqual(completeCommand(text, 'review'), want);
+    });
+  }
+});
+
+describe('steerMenu', () => {
+  const plain = {
+    key: '',
+    shiftKey: false,
+    isComposing: false,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+  };
+  /** @type {Record<string, {input: Partial<typeof plain>, current?: string|null, want: unknown}>} */
+  const cases = {
+    'down moves forward': { input: { key: 'ArrowDown' }, want: { type: 'move', step: 1 } },
+    'up moves back': { input: { key: 'ArrowUp' }, want: { type: 'move', step: -1 } },
+    'escape dismisses': { input: { key: 'Escape' }, want: { type: 'dismiss' } },
+    'enter picks the highlighted command': {
+      input: { key: 'Enter' },
+      want: { type: 'pick', name: 'deploy' },
+    },
+    'tab picks the highlighted command': {
+      input: { key: 'Tab' },
+      want: { type: 'pick', name: 'deploy' },
+    },
+    'shift enter is left alone': { input: { key: 'Enter', shiftKey: true }, want: null },
+    'enter without a highlighted command is left alone': {
+      input: { key: 'Enter' },
+      current: null,
+      want: null,
+    },
+    'a letter is left alone': { input: { key: 'a' }, want: null },
+    'a composition is left alone': { input: { key: 'ArrowDown', isComposing: true }, want: null },
+    'ctrl is left alone': { input: { key: 'ArrowDown', ctrlKey: true }, want: null },
+    'meta is left alone': { input: { key: 'Escape', metaKey: true }, want: null },
+    'alt is left alone': { input: { key: 'Enter', altKey: true }, want: null },
+  };
+  for (const [name, { input, current = 'deploy', want }] of Object.entries(cases)) {
+    it(name, { concurrency: true }, () => {
+      assert.deepEqual(steerMenu({ ...plain, ...input }, current), want);
     });
   }
 });

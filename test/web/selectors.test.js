@@ -3,12 +3,17 @@ import { describe, it } from 'node:test';
 
 import {
   cleanupCap,
+  hasModal,
+  isBusy,
   knownDirectories,
   needsNewStream,
   newSessionCwd,
   openCwd,
+  openOverlays,
+  openSummary,
   pastListKey,
   serverProjects,
+  shownTranscript,
 } from '../../src/web/js/lib/selectors.js';
 import { initialState } from '../../src/web/js/lib/store.js';
 import { emptyTranscript } from '../../src/web/js/lib/transcript.js';
@@ -208,4 +213,100 @@ describe('cleanupCap', () => {
   it('is unlimited until the server has said', () => {
     assert.equal(cleanupCap(state({ info: null })), Infinity);
   });
+});
+
+describe('openSummary', () => {
+  /** @type {Record<string, [Partial<AppState>, string|undefined]>} */
+  const cases = {
+    home: [{ route: { view: 'home' }, sessions: [summary({ id: 'a' })] }, undefined],
+    draft: [{ route: { view: 'draft' }, sessions: [summary({ id: 'a' })] }, undefined],
+    'a live session': [
+      { route: { view: 'session', id: 'a' }, sessions: [summary({ id: 'a' })] },
+      'a',
+    ],
+    'a past session': [{ route: { view: 'session', id: 'a' } }, undefined],
+  };
+  for (const [name, [overrides, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(openSummary(state(overrides))?.id, want));
+  }
+});
+
+describe('isBusy', () => {
+  /** @type {Record<string, [{status: string}|undefined, boolean]>} */
+  const cases = {
+    'no session': [undefined, false],
+    running: [{ status: 'running' }, true],
+    awaiting: [{ status: 'awaiting' }, true],
+    idle: [{ status: 'idle' }, false],
+    background: [{ status: 'background' }, false],
+  };
+  for (const [name, [input, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(isBusy(input), want));
+  }
+});
+
+describe('shownTranscript', () => {
+  const live = emptyTranscript('a');
+  const history = { ...emptyTranscript('a'), cwd: '/w/history' };
+  /** @type {Record<string, [Partial<AppState>, string|null]>} */
+  const cases = {
+    'nothing loaded': [{}, null],
+    'a history load in flight': [{ history: { a: { loading: true } } }, null],
+    'live transcript of a live session': [
+      { sessions: [summary({ id: 'a' })], live: { a: live }, history: { a: history } },
+      'live',
+    ],
+    'live transcript before the history loads': [{ live: { a: live } }, 'live'],
+    'history replaces the live transcript of an ended session': [
+      { live: { a: live }, history: { a: history } },
+      'history',
+    ],
+    'history only': [{ history: { a: history } }, 'history'],
+  };
+  for (const [name, [overrides, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(shownTranscript(state(overrides), 'a')?.source ?? null, want));
+  }
+});
+
+describe('openOverlays', () => {
+  /** @param {Partial<AppState['ui']>} fields */
+  const withUi = (fields) => state({ ui: { ...initialState.ui, ...fields } });
+  /** @type {Record<string, [Partial<AppState['ui']>, boolean, string[]]>} */
+  const cases = {
+    nothing: [{}, false, []],
+    'the activity panel focused': [{}, true, ['activity']],
+    'a popover': [{ popover: 'mcp' }, false, ['mcp']],
+    'escape order': [
+      {
+        drawerOpen: true,
+        popover: 'tasks',
+        helpOpen: true,
+        switcherOpen: true,
+        pickerOpen: true,
+        dialog: { kind: 'cleanup', cwd: null },
+      },
+      true,
+      ['dialog', 'activity', 'picker', 'switcher', 'help', 'tasks', 'drawer'],
+    ],
+  };
+  for (const [name, [fields, focused, want]] of Object.entries(cases)) {
+    it(name, () => assert.deepEqual(openOverlays(withUi(fields), focused), want));
+  }
+});
+
+describe('hasModal', () => {
+  /** @type {Record<string, [import('../../src/web/js/lib/selectors.js').Overlay[], boolean]>} */
+  const cases = {
+    none: [[], false],
+    'a dialog': [['dialog'], true],
+    'the picker': [['picker'], true],
+    'the switcher': [['switcher'], true],
+    'the help': [['help'], true],
+    'a popover': [['compact'], false],
+    'the drawer': [['drawer'], false],
+    'the activity panel': [['activity'], false],
+  };
+  for (const [name, [overlays, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(hasModal(overlays), want));
+  }
 });

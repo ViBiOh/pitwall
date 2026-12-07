@@ -388,6 +388,12 @@ export class FakeElement extends FakeNode {
   }
 
   focus() {
+    // Browsers ignore focus() inside an inert subtree, which is how a focus call lost behind an overlay shows up.
+    for (let node = /** @type {any} */ (this); node; node = node.parentNode) {
+      if (node.inert === true) {
+        return;
+      }
+    }
     const document = /** @type {any} */ (globalThis.document);
     document.activeElement = this;
     this.dispatchEvent(fakeEvent('focusin'));

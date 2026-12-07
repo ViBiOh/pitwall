@@ -1,7 +1,14 @@
 import { COMPOSER_MAX_HEIGHT_RATIO, ICON_LARGE, ICON_MEDIUM, ICON_SMALL } from '../constants.js';
 import { createAttachments } from '../lib/attachments.js';
-import { commandQuery, completeCommand, matchCommands, shellCommandOf } from '../lib/commands.js';
-import { promptHistory, recallStep } from '../lib/recall.js';
+import {
+  commandQuery,
+  completeCommand,
+  matchCommands,
+  shellCommandOf,
+  steerMenu,
+} from '../lib/commands.js';
+import { promptHistory, recallFromKey } from '../lib/recall.js';
+import { isBusy, openOverlays, openSummary, shownTranscript } from '../lib/selectors.js';
 import { createAttachmentTray } from './attachment-tray.js';
 import { createCommandMenu } from './command-menu.js';
 import { make, setCss } from './dom.js';
@@ -13,16 +20,6 @@ import { installImageInput } from './image-input.js';
 /** @typedef {import('../../../protocol.js').ImageAttachment} ImageAttachment */
 /** @typedef {import('../../../protocol.js').Skill} Skill */
 /** @typedef {import('../lib/transcript.js').Transcript} Transcript */
-
-/**
- * @param {AppState} state
- * @param {string} sessionId
- * @returns {Transcript|null} what the transcript view shows: the live transcript, else the history one
- */
-function transcriptOf(state, sessionId) {
-  const past = state.history[sessionId];
-  return state.live[sessionId] ?? (past && 'order' in past ? past : null);
-}
 
 /**
  * @param {boolean} failed
@@ -238,71 +235,41 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
 
   /** @param {KeyboardEvent} event */
   function steerCommands(event) {
-    if (!menu.isOpen() || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) {
+    if (!menu.isOpen()) {
       return;
     }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      menu.move(event.key === 'ArrowDown' ? 1 : -1);
+    const intent = steerMenu(event, menu.current());
+    if (intent === null) {
+      return;
+    }
+    event.preventDefault();
+    if (intent.type === 'move') {
+      menu.move(intent.step);
       return;
     }
     // The page would otherwise take Escape to stop the turn and Enter to send
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
+    event.stopPropagation();
+    if (intent.type === 'dismiss') {
       dismissed = textarea.value;
       menu.hide();
       return;
     }
-    const name = menu.current();
-    if (name !== null && (event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) {
-      event.preventDefault();
-      event.stopPropagation();
-      pickCommand(name);
-    }
+    pickCommand(intent.name);
   }
 
-  /**
-   * Up and Down step through the prompts sent before, like a shell, as long as the box is empty or
-   * holds a recalled prompt nobody edited, and the caret sits on the line the key leaves.
-   * @param {KeyboardEvent} event
-   */
+  /** @param {KeyboardEvent} event */
   function recallPrompt(event) {
-    if (
-      event.defaultPrevented ||
-      (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') ||
-      event.isComposing ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      textarea.disabled
-    ) {
-      return;
-    }
-    const older = event.key === 'ArrowUp';
-    if (recall === null && (!older || textarea.value !== '')) {
-      return;
-    }
-    const { value, selectionStart, selectionEnd } = textarea;
-    const onEdge = older
-      ? !value.slice(0, selectionStart).includes('\n')
-      : !value.slice(selectionEnd).includes('\n');
-    if (!onEdge) {
-      return;
-    }
-    const current = recall ?? { history: promptHistory(transcript), position: -1 };
-    const step = recallStep(current.history, current.position, older ? 1 : -1);
-    if (step === null) {
+    const result = recallFromKey(event, textarea, recall, () => promptHistory(transcript));
+    if (result === null) {
       return;
     }
     event.preventDefault();
-    recall = step.position === -1 ? null : { history: current.history, position: step.position };
-    textarea.value = step.text;
-    textarea.setSelectionRange(step.text.length, step.text.length);
+    recall = result.recall;
+    textarea.value = result.text;
+    textarea.setSelectionRange(result.text.length, result.text.length);
     autosize();
     syncSend();
-    onDraft(draftKey, step.text);
+    onDraft(draftKey, result.text);
   }
 
   /** @param {AppState} state */
@@ -490,10 +457,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
         return;
       }
       const key = route.view === 'draft' ? 'new' : route.id;
-      const summary =
-        route.view === 'session'
-          ? state.sessions.find((session) => session.id === route.id)
-          : undefined;
+      const summary = openSummary(state);
       const isHistory = route.view === 'session' && !summary;
       const past =
         route.view === 'session'
@@ -507,7 +471,8 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       const nextSkills = commandsLive ? state.skills[key] : undefined;
       const skillsChanged = nextSkills !== skills;
       skills = nextSkills;
-      transcript = route.view === 'session' ? transcriptOf(state, route.id) : null;
+      transcript =
+        route.view === 'session' ? (shownTranscript(state, route.id)?.transcript ?? null) : null;
       if (key !== draftKey) {
         recall = null;
         attachments.release(draftKey);
@@ -522,10 +487,13 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       }
       textarea.disabled = failed;
       attach.disabled = failed;
-      attachable = !failed && !state.ui.helpOpen && !state.ui.pickerOpen && !state.ui.switcherOpen;
+      const overlays = openOverlays(state, false);
+      const hasOverlay = (/** @type {string[]} */ ...names) =>
+        overlays.some((name) => names.includes(name));
+      attachable = !failed && !hasOverlay('help', 'picker', 'switcher');
       textarea.placeholder = placeholderOf(failed, isHistory);
 
-      stop.hidden = summary?.status !== 'running' && summary?.status !== 'awaiting';
+      stop.hidden = !isBusy(summary);
 
       const warn = isHistory && past?.recentlyActive === true;
       warning.hidden = !warn;
@@ -534,7 +502,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
         warning.textContent = warn ? 'This session may be open in a terminal.' : '';
       }
       syncSend();
-      if (wantsFocus && !textarea.disabled && !state.ui.pickerOpen && !state.ui.switcherOpen) {
+      if (wantsFocus && !textarea.disabled && !hasOverlay('picker', 'switcher')) {
         wantsFocus = false;
         textarea.focus();
       }

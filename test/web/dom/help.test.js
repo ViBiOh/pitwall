@@ -4,7 +4,7 @@ import { beforeEach, describe, it } from 'node:test';
 import { all, fakeEvent, focused, installDom, one } from './dom.js';
 
 installDom();
-const { createHelp, installKeyboard } = await import('../../../src/web/js/ui/shortcuts.js');
+const { createHelp } = await import('../../../src/web/js/ui/help.js');
 
 beforeEach(() => {
   installDom();
@@ -13,12 +13,15 @@ beforeEach(() => {
 describe('help overlay', () => {
   /** @type {number} */
   let closed;
+  /** @type {number} */
+  let fallbacks;
   /** @type {ReturnType<typeof createHelp>} */
   let help;
 
   beforeEach(() => {
     closed = 0;
-    help = createHelp({ onClose: () => (closed += 1) });
+    fallbacks = 0;
+    help = createHelp({ onClose: () => (closed += 1), fallbackFocus: () => (fallbacks += 1) });
   });
 
   it('is hidden until opened, then takes focus on its close button', () => {
@@ -34,6 +37,29 @@ describe('help overlay', () => {
     outside.focus();
     help.update(true);
     assert.equal(focused(), outside);
+  });
+
+  it('gives the focus back to what opened it, else to the fallback', () => {
+    const opener = globalThis.document.createElement('button');
+    globalThis.document.body.append(opener);
+
+    /** @type {Record<string, {connected: boolean, want: () => unknown, wantFallbacks: number}>} */
+    const cases = {
+      'opener still on the page': { connected: true, want: () => opener, wantFallbacks: 0 },
+      'opener gone': { connected: false, want: () => one(help.el, 'button'), wantFallbacks: 1 },
+    };
+
+    for (const [name, { connected, want, wantFallbacks }] of Object.entries(cases)) {
+      fallbacks = 0;
+      opener.focus();
+      help.update(true);
+      if (!connected) {
+        opener.remove();
+      }
+      help.update(false);
+      assert.equal(focused(), want(), name);
+      assert.equal(fallbacks, wantFallbacks, name);
+    }
   });
 
   it('closes from the button and from a press on the backdrop only', () => {
@@ -54,57 +80,5 @@ describe('help overlay', () => {
     assert.ok(rows.length >= 10);
     assert.ok(rows.some((row) => row.includes('when it is empty')));
     assert.ok(rows.some((row) => row.includes('while a request waits')));
-  });
-});
-
-describe('installKeyboard', () => {
-  /** @type {string[]} */
-  let commands;
-  /** @type {() => void} */
-  let uninstall;
-  /** @type {boolean} */
-  let prevented;
-
-  beforeEach(() => {
-    commands = [];
-    uninstall = installKeyboard({
-      getContext: () => /** @type {any} */ ({ typing: false, overlay: false }),
-      onCommand: (command) => commands.push(JSON.stringify(command)),
-    });
-  });
-
-  /** @param {Record<string, unknown>} props */
-  function press(props) {
-    const event = fakeEvent('keydown', {
-      altKey: false,
-      ctrlKey: false,
-      metaKey: false,
-      shiftKey: false,
-      defaultPrevented: false,
-      ...props,
-    });
-    event.preventDefault = () => {
-      event.defaultPrevented = true;
-    };
-    globalThis.document.dispatchEvent(event);
-    prevented = event.defaultPrevented;
-  }
-
-  it('turns a key into a command and stops the browser from handling it', () => {
-    press({ key: '?', code: 'Slash', shiftKey: true });
-    assert.equal(commands.length, 1);
-    assert.equal(prevented, true);
-  });
-
-  it('ignores a key that is no shortcut', () => {
-    press({ key: 'q', code: 'KeyQ' });
-    assert.deepEqual(commands, []);
-    assert.equal(prevented, false);
-  });
-
-  it('stops listening once uninstalled', () => {
-    uninstall();
-    press({ key: '?', code: 'Slash', shiftKey: true });
-    assert.deepEqual(commands, []);
   });
 });

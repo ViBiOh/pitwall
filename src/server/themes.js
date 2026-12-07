@@ -1,6 +1,6 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CONTENT_TYPES, toStaticFile } from './static.js';
+import { CSS_CONTENT_TYPE, SVG_CONTENT_TYPE, toStaticFile } from './static.js';
 
 /** @typedef {import('../protocol.js').ThemeInfo} ThemeInfo */
 /** @typedef {import('./static.js').StaticFile} StaticFile */
@@ -222,10 +222,7 @@ export async function loadThemes(webRoot) {
         throw new Error(`${where}/${entry.name}: a theme holds only ${THEME_FILE} and SVG files`);
       }
       const body = await readFile(join(dir, themeId, entry.name));
-      files.set(
-        `/${where}/${entry.name}`,
-        toStaticFile(body, /** @type {string} */ (CONTENT_TYPES.get('.svg'))),
-      );
+      files.set(`/${where}/${entry.name}`, toStaticFile(body, SVG_CONTENT_TYPE));
     }
     const content = await readFile(join(dir, themeId, THEME_FILE), 'utf8');
     const parsed = parseTheme(`${where}/${THEME_FILE}`, themeId, content, taken);
@@ -233,12 +230,6 @@ export async function loadThemes(webRoot) {
     css.push(...parsed.css);
   }
 
-  files.set(
-    THEMES_CSS,
-    toStaticFile(
-      Buffer.from(`${css.join('\n')}\n`),
-      /** @type {string} */ (CONTENT_TYPES.get('.css')),
-    ),
-  );
+  files.set(THEMES_CSS, toStaticFile(Buffer.from(`${css.join('\n')}\n`), CSS_CONTENT_TYPE));
   return { themes: themes.sort((a, b) => a.label.localeCompare(b.label)), files };
 }

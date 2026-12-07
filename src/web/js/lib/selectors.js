@@ -2,6 +2,9 @@ import { modelLabel } from './models.js';
 import { groupByProject, knownProjects, startDirectory } from './projects.js';
 
 /** @typedef {import('./store.js').AppState} AppState */
+/** @typedef {'dialog'|'activity'|'picker'|'switcher'|'help'|import('./store.js').Popover|'drawer'} Overlay */
+
+const MODAL_OVERLAYS = new Set(['dialog', 'picker', 'switcher', 'help']);
 
 /**
  * The server answers `session_gone` once and never attaches that stream to the session again,
@@ -35,6 +38,73 @@ export function pastListKey(sessions, historyRevision) {
 
 /**
  * @param {AppState} state
+ * @param {boolean} activityFocused the activity panel holds the focus, which the store does not know
+ * @returns {Overlay[]} what is open, the one Escape closes first at the front
+ */
+export function openOverlays(state, activityFocused) {
+  const { ui } = state;
+  /** @type {[boolean, Overlay][]} */
+  const candidates = [
+    [ui.dialog !== null, 'dialog'],
+    [activityFocused, 'activity'],
+    [ui.pickerOpen, 'picker'],
+    [ui.switcherOpen, 'switcher'],
+    [ui.helpOpen, 'help'],
+    [ui.popover !== null, ui.popover ?? 'tasks'],
+    [ui.drawerOpen, 'drawer'],
+  ];
+  return candidates.filter(([open]) => open).map(([, name]) => name);
+}
+
+/**
+ * @param {Overlay[]} overlays
+ * @returns {boolean} one of them covers the page and makes it inert
+ */
+export function hasModal(overlays) {
+  return overlays.some((name) => MODAL_OVERLAYS.has(name));
+}
+
+/**
+ * @param {AppState} state
+ * @returns {import('../../../protocol.js').SessionSummary|undefined} the live session on screen
+ */
+export function openSummary(state) {
+  const { route } = state;
+  return route.view === 'session'
+    ? state.sessions.find((session) => session.id === route.id)
+    : undefined;
+}
+
+/**
+ * @param {{status: string}|undefined} summary
+ * @returns {boolean} a turn is in flight
+ */
+export function isBusy(summary) {
+  return summary?.status === 'running' || summary?.status === 'awaiting';
+}
+
+/**
+ * @param {AppState} state
+ * @param {string} sessionId
+ * @returns {{source: 'live'|'history', transcript: import('./transcript.js').Transcript}|null}
+ *   what the transcript view shows
+ */
+export function shownTranscript(state, sessionId) {
+  const live = state.live[sessionId];
+  const past = state.history[sessionId];
+  const hasPast = past !== undefined && 'order' in past;
+  // A session that ended keeps its live transcript only until the history load replaces it.
+  if (live && (state.sessions.some((session) => session.id === sessionId) || !hasPast)) {
+    return { source: 'live', transcript: live };
+  }
+  if (hasPast) {
+    return { source: 'history', transcript: past };
+  }
+  return null;
+}
+
+/**
+ * @param {AppState} state
  * @returns {number} most sessions one cleanup acts on, infinite until the server has said
  */
 export function cleanupCap(state) {
@@ -52,7 +122,7 @@ export function openCwd(state) {
   }
   const entry = state.history[route.id];
   return (
-    state.sessions.find((session) => session.id === route.id)?.cwd ??
+    openSummary(state)?.cwd ??
     state.past.items.find((item) => item.id === route.id)?.cwd ??
     (entry && 'order' in entry ? entry.cwd : null)
   );

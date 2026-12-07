@@ -6,7 +6,7 @@ pitwall runs on a remote host (a dev box, a VM, a server) next to your code, and
 
 - Several sessions at once, across the projects under one root, with resume, archive and cleanup of past sessions.
 - Approvals in the page: allow once, deny with feedback, or allow for the session. Questions and plans have their own cards.
-- A panel for each session's MCP servers (status, reconnect, enable, sign in) and skills, background tasks and images in messages.
+- A panel for each session's MCP servers (status, reconnect, enable, sign in), skills and custom commands after `/`, background tasks and images in messages.
 - No build step, no database, no account: one Node process and files in your state directory.
 
 <p align="center"><img src="docs/assets/screenshot.svg" alt="The pitwall page with made up data. The sidebar lists sessions as cards grouped by project, each with its status, model, mode, branch, context use, cost and turns: one session needs an answer, one is running, one is idle with two background tasks. The open session shows its file reads, an edit, a review subagent and a test run that finished in the background, and a question from Claude with three options above the composer." width="100%"></p>
@@ -240,7 +240,7 @@ Report a vulnerability as described in [SECURITY.md](SECURITY.md).
 
 ## MCP servers and sign in
 
-The MCP button in a session's header opens the panel for that session's MCP servers, from every settings source Claude Code reads (user, project, plugin). It shows each server's status (connected, failed, needs sign in, pending, disabled), where it comes from, its tool count and the error of a failed one, and updates while you watch. Reconnect and Enable or Disable act on the live session. The page never receives a server's command, URL, headers or environment. The Skills chip next to it lists the skills and custom commands the session offers after `/`, with their arguments and descriptions, read from Claude Code each time it opens.
+The MCP button in a session's header opens the panel for that session's MCP servers, from every settings source Claude Code reads (user, project, plugin). It shows each server's status (connected, failed, needs sign in, pending, disabled), where it comes from, its tool count and the error of a failed one, and updates while you watch. Reconnect and Enable or Disable act on the live session. The page never receives a server's command, URL, headers or environment.
 
 For a server that needs sign in, the panel offers Sign in:
 

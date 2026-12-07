@@ -1,36 +1,30 @@
-import {
-  COMPACT_COMMAND,
-  DRAFT_SAVE_MS,
-  FRAME_FLUSH_FALLBACK_MS,
-  HTTP_NOT_FOUND,
-  TOAST_MS,
-  UNDO_MS,
-  WAKE_EFFECT_MS,
-} from './constants.js';
+import { COMPACT_COMMAND, FRAME_FLUSH_FALLBACK_MS, HTTP_NOT_FOUND } from './constants.js';
 import { SIGNED_OUT, TOKEN_KEY, createAuth } from './lib/auth.js';
 import { chromeOf } from './lib/chrome.js';
 import { resultText } from './lib/cleanup.js';
 import { createConnector } from './lib/connector.js';
+import { createDrafts } from './lib/drafts.js';
 import { createFeed } from './lib/feed.js';
 import { createModeActions } from './lib/mode-actions.js';
 import { createPastLoader } from './lib/past-loader.js';
 import { createPreferences } from './lib/preferences.js';
 import { parseRoute } from './lib/route.js';
-import { cleanupCap, needsNewStream, newSessionCwd } from './lib/selectors.js';
+import { cleanupCap, newSessionCwd, openSummary } from './lib/selectors.js';
 import { createSessionActions } from './lib/session-actions.js';
 import { createStore, initialState, reducer } from './lib/store.js';
-import { DEFAULT_THEME, THEME_KEY, currentTheme, isWakeCall, pickReply } from './lib/theme.js';
+import { createStreamController } from './lib/stream-controller.js';
+import { THEME_KEY, currentTheme } from './lib/theme.js';
+import { createToaster } from './lib/toaster.js';
 import { transcriptFromEvents } from './lib/transcript.js';
 import { ApiError, createApi, explain } from './net/api.js';
 import { openStream } from './net/stream.js';
 import { createApp } from './ui/app.js';
 import { initialNotifyState, showNotification, toggleNotify, updateChrome } from './ui/notify.js';
-import { installKeyboard } from './ui/shortcuts.js';
+import { installKeyboard } from './ui/keyboard.js';
+import { createThemeEffects } from './ui/theme-effects.js';
 
-/** @typedef {import('./net/stream.js').StreamState} StreamState */
 /** @typedef {import('../../protocol.js').McpServerView} McpServerView */
 
-const DRAFTS_KEY = 'pitwall.drafts';
 const MODE_KEY = 'pitwall.mode';
 const LAST_CWD_KEY = 'pitwall.lastCwd';
 const NAME_KEY = 'pitwall.name';
@@ -59,58 +53,25 @@ const api = createApi({
   onUnauthorized: handleUnauthorized,
 });
 
-/** @type {{close: () => void}|null} */
-let stream = null;
-/** @type {string|null} */
-let streamSession = null;
-let streamTrace = false;
-let streamGone = false;
-let streamGeneration = 0;
-/** @type {ReturnType<typeof setTimeout>|null} */
-let draftTimer = null;
-/** @type {ReturnType<typeof setTimeout>|null} */
-let toastTimer = null;
-
-/**
- * @param {string} message
- * @param {{undoId?: string, forceId?: string}} [offer] a session the toast offers to unarchive or to archive anyway
- */
-function toast(message, offer = {}) {
-  dispatch({ type: 'ui/toast', message, ...offer });
-  if (toastTimer !== null) {
-    clearTimeout(toastTimer);
-  }
-  const lasting = offer.undoId !== undefined || offer.forceId !== undefined;
-  toastTimer = setTimeout(
-    () => dispatch({ type: 'ui/toast', message: null }),
-    lasting ? UNDO_MS : TOAST_MS,
-  );
-}
-
-/** @type {ReturnType<typeof setTimeout>|null} */
-let wakeTimer = null;
-
-/** @param {string} text a prompt that went out */
-function answerWakeCall(text) {
-  const theme = currentTheme(store.getState());
-  if (!isWakeCall(theme, text)) {
-    return;
-  }
-  const root = document.documentElement;
-  // Removing the attribute first restarts the animation of a call made while one still plays
-  delete root.dataset.summoned;
-  void root.offsetWidth;
-  root.dataset.summoned = '';
-  if (wakeTimer !== null) {
-    clearTimeout(wakeTimer);
-  }
-  wakeTimer = setTimeout(() => {
-    delete root.dataset.summoned;
-    dispatch({ type: 'ui/wake', reply: null });
-    wakeTimer = null;
-  }, WAKE_EFFECT_MS);
-  dispatch({ type: 'ui/wake', reply: pickReply(theme, Math.random()) ?? '' });
-}
+const timers = {
+  setTimeout: (/** @type {() => void} */ callback, /** @type {number} */ millis) =>
+    setTimeout(callback, millis),
+  clearTimeout: (/** @type {ReturnType<typeof setTimeout>} */ handle) => clearTimeout(handle),
+};
+const toast = createToaster({ dispatch, timers });
+const drafts = createDrafts({
+  prefs: sessionPrefs,
+  getDrafts: () => store.getState().drafts,
+  timers,
+});
+const theme = createThemeEffects({
+  root: document.documentElement,
+  doc: document,
+  getState: store.getState,
+  dispatch,
+  timers,
+  random: Math.random,
+});
 
 /** @param {string} hash */
 function navigate(hash) {
@@ -163,70 +124,21 @@ const pastLoader = createPastLoader({
   onError: (err) => toast(explain(err)),
 });
 
-function wantsTrace() {
-  const state = store.getState();
-  const wanted = openSessionId();
-  return (
-    state.ui.activityOpen &&
-    wanted !== null &&
-    state.sessions.some((session) => session.id === wanted)
-  );
-}
-
-function syncStream() {
-  const wanted = openSessionId();
-  const trace = wantsTrace();
-  const current = {
-    open: stream !== null,
-    sessionId: streamSession,
-    trace: streamTrace,
-    gone: streamGone,
-  };
-  const liveIds = store.getState().sessions.map((session) => session.id);
-  if (!needsNewStream(current, { sessionId: wanted, trace }, liveIds)) {
-    return;
-  }
-  feed.flush();
-  stream?.close();
-  streamSession = wanted;
-  streamTrace = trace;
-  streamGone = false;
-  streamGeneration += 1;
-  const generation = streamGeneration;
-  stream = openStream({
-    fetch: doFetch,
-    getToken: auth.token,
-    sessionId: wanted,
-    trace,
-    lastEventId: wanted === null ? null : (store.getState().lastEventIds[wanted] ?? null),
-    onFrame: (frame) => {
-      if (generation === streamGeneration) {
-        feed.handleFrame(frame);
-      }
-    },
-    onState: (state) => {
-      if (generation === streamGeneration) {
-        handleStreamState(state);
-      }
-    },
-    onError: (error) => console.error('stream error', error instanceof Error ? error.message : ''),
-  });
-}
-
-function restartStream() {
-  stream?.close();
-  stream = null;
-  syncStream();
-}
-
-/** @param {StreamState} state */
-function handleStreamState(state) {
-  if (state === 'unauthorized') {
-    handleUnauthorized();
-    return;
-  }
-  dispatch({ type: 'stream/state', state });
-}
+const streams = createStreamController({
+  getState: store.getState,
+  dispatch,
+  open: (options) =>
+    openStream({
+      ...options,
+      fetch: doFetch,
+      getToken: auth.token,
+      onError: (error) =>
+        console.error('stream error', error instanceof Error ? error.message : ''),
+    }),
+  flushFeed: () => feed.flush(),
+  onFrame: (frame) => feed.handleFrame(frame),
+  onUnauthorized: handleUnauthorized,
+});
 
 function handleUnauthorized() {
   if (store.getState().boot === 'ready') {
@@ -236,12 +148,7 @@ function handleUnauthorized() {
 
 /** @param {string|null} message why the login screen comes up, null after a deliberate sign out */
 function signOut(message) {
-  stream?.close();
-  stream = null;
-  streamSession = null;
-  streamTrace = false;
-  streamGone = false;
-  streamGeneration += 1;
+  streams.reset();
   feed.reset();
   pastLoader.cancel();
   auth.signOut();
@@ -279,7 +186,7 @@ function forgetSessions(sessionIds) {
   }
   dispatch({ type: 'draft/dropped', keys: sessionIds });
   app.forgetDrafts(sessionIds);
-  saveDrafts();
+  drafts.save();
   const open = openSessionId();
   if (open !== null && sessionIds.includes(open)) {
     navigate('#/');
@@ -301,16 +208,14 @@ const feed = createFeed({
     requestAnimationFrame(flush);
     setTimeout(flush, FRAME_FLUSH_FALLBACK_MS);
   },
-  followedSession: () => streamSession,
-  markGone: () => {
-    streamGone = true;
-  },
+  followedSession: streams.session,
+  markGone: streams.markGone,
   openSessionId,
   isHidden: () => document.hidden,
   announce: (text) => app.announce(text),
   notify: (item) => showNotification(item, () => navigate(`#/s/${item.sessionId}`)),
   afterSessions() {
-    syncStream();
+    streams.sync();
     ensureRouteData();
   },
   loadPast: () => pastLoader.load(false),
@@ -474,7 +379,7 @@ const actions = {
   },
   openSession: (sessionId) => navigate(`#/s/${sessionId}`),
   loadMore: () => pastLoader.load(true),
-  retryStream: restartStream,
+  retryStream: streams.restart,
   retryHistory(sessionId) {
     dispatch({ type: 'history/invalidate', sessionId });
     loadHistory(sessionId);
@@ -483,7 +388,7 @@ const actions = {
     const sent = await sessionActions.send(text, images, options);
     // A command is not a prompt, so it never calls the theme
     if (sent && !options?.shell) {
-      answerWakeCall(text);
+      theme.answerWake(text);
     }
     return sent;
   },
@@ -524,7 +429,7 @@ const actions = {
     if (session !== null) {
       dispatch({ type: 'history/invalidate', sessionId });
       dispatch({ type: 'stream/gone', sessionId });
-      restartStream();
+      streams.restart();
     }
   },
   async closeSession(sessionId) {
@@ -535,9 +440,9 @@ const actions = {
       toast(explain(err));
     }
   },
-  setTheme(theme) {
-    prefs.write(THEME_KEY, theme);
-    showTheme(theme);
+  setTheme(name) {
+    prefs.write(THEME_KEY, name);
+    theme.show(name);
   },
   async toggleNotify() {
     dispatch({
@@ -547,9 +452,7 @@ const actions = {
   },
   setDrawer: (open) => dispatch({ type: 'ui/drawer', open }),
   setHelp: (open) => dispatch({ type: 'ui/help', open }),
-  setTasks: (open) => dispatch({ type: 'ui/tasks', open }),
-  setMcp: (open) => dispatch({ type: 'ui/mcp', open }),
-  setSkills: (open) => dispatch({ type: 'ui/skills', open }),
+  setPopover: (popover) => dispatch({ type: 'ui/popover', popover }),
   async loadSkills(sessionId) {
     try {
       const { skills } = await api.skills(sessionId);
@@ -576,10 +479,8 @@ const actions = {
     }
     return null;
   },
-  setTerminal: (open) => dispatch({ type: 'ui/terminal', open }),
-  setCompact: (open) => dispatch({ type: 'ui/compact', open }),
   async compact(sessionId) {
-    dispatch({ type: 'ui/compact', open: false });
+    dispatch({ type: 'ui/popover', popover: null });
     try {
       await api.send(sessionId, COMPACT_COMMAND, []);
     } catch (err) {
@@ -588,7 +489,7 @@ const actions = {
   },
   setActivity(open) {
     dispatch({ type: 'ui/activity', open });
-    syncStream();
+    streams.sync();
   },
   setSwitcher: (open) => dispatch({ type: 'ui/switcher', open }),
   setPicker(open) {
@@ -599,10 +500,7 @@ const actions = {
   },
   changeDraft(key, text) {
     dispatch({ type: 'draft/changed', key, text });
-    if (draftTimer !== null) {
-      clearTimeout(draftTimer);
-    }
-    draftTimer = setTimeout(saveDrafts, DRAFT_SAVE_MS);
+    drafts.changed();
   },
   login: (value) => connector.connect(value),
   signOut: () => signOut(null),
@@ -621,35 +519,12 @@ const app = createApp({
   root: /** @type {HTMLElement} */ (document.getElementById('app')),
 });
 
-function saveDrafts() {
-  if (draftTimer !== null) {
-    clearTimeout(draftTimer);
-    draftTimer = null;
-  }
-  const drafts = Object.fromEntries(
-    Object.entries(store.getState().drafts).filter(([, text]) => text !== ''),
-  );
-  sessionPrefs.write(DRAFTS_KEY, JSON.stringify(drafts));
-}
-
-/** @returns {Record<string, string>} */
-function loadDrafts() {
-  try {
-    const parsed = JSON.parse(sessionPrefs.read(DRAFTS_KEY) ?? '{}');
-    return Object.fromEntries(
-      Object.entries(parsed).filter(([, text]) => typeof text === 'string'),
-    );
-  } catch {
-    return {};
-  }
-}
-
 /** @param {import('../../protocol.js').ServerInfo} info */
 function start(info) {
   dispatch({ type: 'info/loaded', info, preferredMode: prefs.read(MODE_KEY) });
   dispatch({ type: 'lastCwd/changed', cwd: prefs.read(LAST_CWD_KEY) });
   prefs.write(NAME_KEY, info.name);
-  dispatch({ type: 'draft/restore', drafts: loadDrafts() });
+  dispatch({ type: 'draft/restore', drafts: drafts.load() });
   dispatch({ type: 'notify/changed', value: initialNotifyState(prefs) });
   dispatch({ type: 'boot/ready' });
   syncRoute();
@@ -664,13 +539,13 @@ const connector = createConnector({
 
 function syncRoute() {
   dispatch({ type: 'route/changed', route: parseRoute(location.hash) });
-  syncStream();
+  streams.sync();
   ensureRouteData();
 }
 
 function retryRefusedStream() {
   if (store.getState().connection === 'refused' && !document.hidden) {
-    restartStream();
+    streams.restart();
   }
 }
 
@@ -681,35 +556,10 @@ function clearSeenAttention() {
   }
 }
 
-/** @param {string|null} theme */
-function showTheme(theme) {
-  const shown = theme ?? DEFAULT_THEME.id;
-  document.documentElement.dataset.theme = shown;
-  dispatch({ type: 'theme/changed', theme: shown });
-}
-
-/** @type {string|null|undefined} */
-let shownThemeColor;
-
-// The theme colors arrive with the server info, after the theme itself is shown
-function syncThemeColor() {
-  const color = currentTheme(store.getState()).themeColor;
-  if (color === shownThemeColor) {
-    return;
-  }
-  shownThemeColor = color;
-  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
-    if (meta instanceof HTMLMetaElement) {
-      meta.dataset.base ??= meta.content;
-      meta.content = color ?? meta.dataset.base ?? meta.content;
-    }
-  }
-}
-
 /** @param {StorageEvent} event */
 function followOtherTabs(event) {
   if (event.key === THEME_KEY) {
-    showTheme(event.newValue);
+    theme.show(event.newValue);
     return;
   }
   if (event.key !== null && event.key !== TOKEN_KEY) {
@@ -720,7 +570,7 @@ function followOtherTabs(event) {
   if (change === 'removed' && ready) {
     signOut(SIGNED_OUT);
   } else if (change === 'changed' && ready) {
-    restartStream();
+    streams.restart();
   } else if (change === 'changed') {
     connector.connect(null);
   }
@@ -732,7 +582,7 @@ function syncChrome() {
   let sessionTitle = null;
   if (route.view === 'session') {
     sessionTitle =
-      state.sessions.find((session) => session.id === route.id)?.title ??
+      openSummary(state)?.title ??
       state.past.items.find((item) => item.id === route.id)?.title ??
       null;
   }
@@ -755,15 +605,15 @@ function boot() {
     history.replaceState(null, '', location.pathname + location.search);
   }
   dispatch({ type: 'name/restored', name: prefs.read(NAME_KEY) });
-  showTheme(prefs.read(THEME_KEY));
+  theme.show(prefs.read(THEME_KEY));
   app.start();
   installKeyboard({ getContext: app.keyContext, onCommand: app.handle });
   window.addEventListener('hashchange', syncRoute);
   window.addEventListener('storage', followOtherTabs);
-  window.addEventListener('pagehide', saveDrafts);
+  window.addEventListener('pagehide', drafts.save);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      saveDrafts();
+      drafts.save();
     }
   });
   document.addEventListener('visibilitychange', clearSeenAttention);
@@ -772,7 +622,7 @@ function boot() {
   store.subscribe(() => {
     clearSeenAttention();
     syncChrome();
-    syncThemeColor();
+    theme.syncColor();
   });
   connector.connect(link ? link[1] : null);
 }

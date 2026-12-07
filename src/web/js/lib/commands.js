@@ -84,3 +84,38 @@ export function completeCommand(text, name) {
 export function shellCommandOf(text) {
   return text.startsWith('!') ? text.slice(1).trim() : null;
 }
+
+/**
+ * @typedef {{type: 'move', step: 1|-1}|{type: 'dismiss'}|{type: 'pick', name: string}} MenuIntent
+ */
+/**
+ * @typedef {object} MenuKey
+ * @property {string} key
+ * @property {boolean} shiftKey
+ * @property {boolean} isComposing
+ * @property {boolean} ctrlKey
+ * @property {boolean} metaKey
+ * @property {boolean} altKey
+ */
+
+/**
+ * What a key does to the open command list. Every intent consumes the key.
+ * @param {MenuKey} input
+ * @param {string|null} current the highlighted command, null when there is none to pick
+ * @returns {MenuIntent|null} null when the key is not for the list
+ */
+export function steerMenu(input, current) {
+  if (input.isComposing || input.ctrlKey || input.metaKey || input.altKey) {
+    return null;
+  }
+  if (input.key === 'ArrowDown' || input.key === 'ArrowUp') {
+    return { type: 'move', step: input.key === 'ArrowDown' ? 1 : -1 };
+  }
+  if (input.key === 'Escape') {
+    return { type: 'dismiss' };
+  }
+  if (current !== null && (input.key === 'Enter' || input.key === 'Tab') && !input.shiftKey) {
+    return { type: 'pick', name: current };
+  }
+  return null;
+}

@@ -19,7 +19,7 @@ export function createWakeOverlay() {
           make(
             'div',
             { class: 'wake-card' },
-            make('div', { class: 'wake-reactor', 'aria-hidden': 'true' }),
+            make('div', { class: 'wake-emblem', 'aria-hidden': 'true' }),
             make('p', { class: 'wake-reply' }, wake.reply),
           ),
         );

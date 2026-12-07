@@ -17,25 +17,23 @@
     "--accent": "#e0443f",
     "--accent-text": "#ff7a6e",
     "--accent-hover": "#ea5d55",
-    "--accent-soft": "rgb(224 68 63 / 0.16)",
     "--on-accent": "#ffffff",
     "--branch": "#f2c14e",
     "--ok": "#6fd08c",
     "--warn": "#f2c14e",
-    "--warn-soft": "rgb(242 193 78 / 0.14)",
     "--danger": "#ff6b6b",
     "--danger-hover": "#ff8585",
     "--on-danger": "#1a0505",
-    "--danger-soft": "rgb(255 107 107 / 0.14)",
-    "--diff-add-bg": "rgb(111 208 140 / 0.13)",
-    "--diff-del-bg": "rgb(255 107 107 / 0.13)",
-    "--diff-add-mark": "#6fd08c",
-    "--diff-del-mark": "#ff6b6b",
-    "--code-bg": "#09130e",
     "--scrim": "rgb(0 0 0 / 0.55)",
     "--shadow-1": "0 1px 0 rgb(0 0 0 / 0.5)",
     "--shadow-2": "0 12px 32px rgb(0 0 0 / 0.45)",
     "--focus-ring": ["0 0 0 2px var(--bg)", "0 0 0 4px #f2c14e"],
+    "--mascot-content": "''",
+    "--mascot-url": "url('/themes/christmas/tree.svg')",
+    "--mascot-home-width": "44px",
+    "--mascot-home-height": "52px",
+    "--mascot-foot-width": "18px",
+    "--mascot-foot-height": "21px",
     "body::before, body::after": {
       "content": "''",
       "position": "fixed",
@@ -66,35 +64,6 @@
         "snow-sway 6s ease-in-out -3s infinite alternate"
       ]
     },
-    ".wordmark, .wordmark-small": {
-      "display": "inline-flex",
-      "align-items": "center",
-      "gap": "var(--space-2)"
-    },
-    ".wordmark::before, .wordmark-small::before": {
-      "content": "''",
-      "background": "url('/themes/christmas/tree.svg') center / contain no-repeat"
-    },
-    ".wordmark::before": {
-      "width": "28px",
-      "height": "28px"
-    },
-    ".wordmark-small::before": {
-      "width": "16px",
-      "height": "16px"
-    },
-    ".home::after": {
-      "content": "''",
-      "width": "180px",
-      "height": "52px",
-      "background": "url('/themes/christmas/tree.svg') center / 44px 52px space no-repeat"
-    },
-    ".sidebar-foot::before": {
-      "content": "''",
-      "height": "21px",
-      "margin-bottom": "var(--space-1)",
-      "background": "url('/themes/christmas/tree.svg') left center / 18px 21px space no-repeat"
-    },
     ".topbar": {
       "border-bottom": "2px solid transparent",
       "border-image": "repeating-linear-gradient(90deg, #e0443f 0 14px, #f5f1e6 14px 28px) 1"
@@ -102,14 +71,22 @@
   },
   "keyframes": {
     "snow-fall-near": {
-      "to": { "transform": "translateY(100px)" }
+      "to": {
+        "transform": "translateY(100px)"
+      }
     },
     "snow-fall-far": {
-      "to": { "transform": "translateY(200px)" }
+      "to": {
+        "transform": "translateY(200px)"
+      }
     },
     "snow-sway": {
-      "from": { "translate": "-10px 0" },
-      "to": { "translate": "10px 0" }
+      "from": {
+        "translate": "-10px 0"
+      },
+      "to": {
+        "translate": "10px 0"
+      }
     }
   }
 }

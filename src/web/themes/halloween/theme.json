@@ -21,20 +21,20 @@
     "--branch": "#b98cff",
     "--ok": "#8be04e",
     "--warn": "#ffcf3d",
-    "--warn-soft": "rgb(255 207 61 / 0.14)",
     "--danger": "#ff4f6d",
     "--danger-hover": "#ff7088",
     "--on-danger": "#1a0207",
-    "--danger-soft": "rgb(255 79 109 / 0.14)",
     "--diff-add-bg": "rgb(139 224 78 / 0.12)",
-    "--diff-del-bg": "rgb(255 79 109 / 0.13)",
-    "--diff-add-mark": "#8be04e",
-    "--diff-del-mark": "#ff4f6d",
-    "--code-bg": "#0c0710",
     "--scrim": "rgb(0 0 0 / 0.6)",
     "--shadow-1": "0 1px 0 rgb(0 0 0 / 0.5)",
     "--shadow-2": ["0 12px 32px rgb(0 0 0 / 0.5)", "0 0 24px rgb(169 112 255 / 0.12)"],
     "--focus-ring": ["0 0 0 2px var(--bg)", "0 0 0 4px #b98cff"],
+    "--mascot-content": "''",
+    "--mascot-url": "url('/themes/halloween/pumpkin.svg')",
+    "--mascot-home-width": "48px",
+    "--mascot-home-height": "44px",
+    "--mascot-foot-width": "22px",
+    "--mascot-foot-height": "20px",
     "body": {
       "background": [
         "radial-gradient(circle at 78% 26%, #f5e9c8 0 26px, rgb(245 233 200 / 0.14) 28px, transparent 110px)",
@@ -75,35 +75,6 @@
         "transform": "translateX(55vw)"
       }
     },
-    ".wordmark, .wordmark-small": {
-      "display": "inline-flex",
-      "align-items": "center",
-      "gap": "var(--space-2)"
-    },
-    ".wordmark::before, .wordmark-small::before": {
-      "content": "''",
-      "background": "url('/themes/halloween/pumpkin.svg') center / contain no-repeat"
-    },
-    ".wordmark::before": {
-      "width": "28px",
-      "height": "28px"
-    },
-    ".wordmark-small::before": {
-      "width": "16px",
-      "height": "16px"
-    },
-    ".home::after": {
-      "content": "''",
-      "width": "180px",
-      "height": "44px",
-      "background": "url('/themes/halloween/pumpkin.svg') center / 48px 44px space no-repeat"
-    },
-    ".sidebar-foot::before": {
-      "content": "''",
-      "height": "20px",
-      "margin-bottom": "var(--space-1)",
-      "background": "url('/themes/halloween/pumpkin.svg') left center / 22px 20px space no-repeat"
-    },
     ".topbar": {
       "border-bottom": "2px solid transparent",
       "border-image": "linear-gradient(90deg, #a970ff, #ff7a1a, #8be04e) 1"
@@ -114,12 +85,20 @@
   },
   "keyframes": {
     "bat-fly": {
-      "from": { "transform": "translateX(-260px)" },
-      "to": { "transform": "translateX(100vw)" }
+      "from": {
+        "transform": "translateX(-260px)"
+      },
+      "to": {
+        "transform": "translateX(100vw)"
+      }
     },
     "bat-bob": {
-      "from": { "translate": "0 -14px" },
-      "to": { "translate": "0 14px" }
+      "from": {
+        "translate": "0 -14px"
+      },
+      "to": {
+        "translate": "0 14px"
+      }
     }
   }
 }

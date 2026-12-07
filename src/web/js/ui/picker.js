@@ -1,11 +1,11 @@
-import { ICON_LARGE, ICON_SMALL } from '../constants.js';
+import { ICON_SMALL } from '../constants.js';
 import { MODE_HINTS, revealInvisible } from '../lib/format.js';
 import { isUnlistedDirectory, pickerChoices } from '../lib/picker.js';
 import { knownDirectories, newSessionCwd } from '../lib/selectors.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
 import { createModeSelect } from './mode-select.js';
-import { closeOnBackdrop, trapTab } from './trap.js';
+import { createOverlay, dialogHead } from './overlay.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../lib/picker.js').Choice} Choice */
@@ -48,15 +48,11 @@ export function createPicker({ onCancel, onStart, onMode }) {
     make('button', { type: 'submit', class: 'primary' }, 'Start')
   );
   const cancel = make('button', { type: 'button', class: 'secondary' }, 'Cancel');
-  const closeButton = make(
-    'button',
-    { type: 'button', class: 'icon-button', 'aria-label': 'Close' },
-    icon('x', ICON_LARGE),
-  );
+  const head = dialogHead({ title: 'New session', onClose: onCancel });
   const form = make(
     'form',
     { class: 'dialog picker', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'New session' },
-    make('div', { class: 'dialog-head' }, make('h2', null, 'New session'), closeButton),
+    head.el,
     choices,
     make('label', { class: 'field-label', for: 'picker-path' }, 'Other directory'),
     input,
@@ -66,13 +62,12 @@ export function createPicker({ onCancel, onStart, onMode }) {
     hint,
     make('div', { class: 'picker-actions' }, cancel, submit),
   );
-  const root = make('div', { class: 'overlay', hidden: true }, form);
+  const overlay = createOverlay({ panel: form, onClose: onCancel, keepFocus: () => handedOff });
 
   /** @type {{favorites: Choice[], recent: Choice[]}} */
   let listed = { favorites: [], recent: [] };
   let choicesKey = '';
   let current = '';
-  let opener = /** @type {Element|null} */ (null);
   let starting = false;
   let handedOff = false;
 
@@ -123,7 +118,6 @@ export function createPicker({ onCancel, onStart, onMode }) {
   /** @param {KeyboardEvent} event */
   function onKeydown(event) {
     if (event.key === 'Tab') {
-      trapTab(form, event);
       return;
     }
     const stops = [...rows(), input];
@@ -165,8 +159,6 @@ export function createPicker({ onCancel, onStart, onMode }) {
     markCurrent();
   });
   cancel.addEventListener('click', () => onCancel());
-  closeButton.addEventListener('click', () => onCancel());
-  closeOnBackdrop(root, onCancel);
 
   /**
    * @param {string} title
@@ -238,7 +230,6 @@ export function createPicker({ onCancel, onStart, onMode }) {
 
   /** @param {AppState} state */
   function open(state) {
-    opener = document.activeElement;
     handedOff = false;
     current = newSessionCwd(state);
     error.hidden = true;
@@ -254,23 +245,20 @@ export function createPicker({ onCancel, onStart, onMode }) {
   }
 
   return {
-    el: root,
+    el: overlay.el,
     /**
      * @param {AppState} state
      * @param {boolean} shown
      */
     update(state, shown) {
-      const wasHidden = root.hidden;
-      root.hidden = !shown;
+      const change = overlay.toggle(shown);
       if (shown) {
         renderChoices(state);
         modeSelect.update(state.info?.permissionModes ?? [], state.draftMode);
         hint.textContent = state.draftMode === null ? '' : (MODE_HINTS[state.draftMode] ?? '');
       }
-      if (shown && wasHidden) {
+      if (change === 'opened') {
         open(state);
-      } else if (!shown && !wasHidden && !handedOff && opener instanceof HTMLElement) {
-        opener.focus();
       }
     },
   };

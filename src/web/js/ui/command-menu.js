@@ -1,4 +1,6 @@
+import { keepActive, wrapIndex } from '../lib/listbox.js';
 import { make, setChildren } from './dom.js';
+import { markActive, optionRow } from './listbox.js';
 
 /** @typedef {import('../lib/commands.js').CommandMatch} CommandMatch */
 
@@ -43,14 +45,7 @@ export function createCommandMenu({ input, onPick }) {
   let active = 0;
 
   function syncActive() {
-    rows.forEach((row, index) => row.setAttribute('aria-selected', String(index === active)));
-    const current = rows[active];
-    if (current === undefined) {
-      input.removeAttribute('aria-activedescendant');
-      return;
-    }
-    input.setAttribute('aria-activedescendant', current.getAttribute('id') ?? '');
-    current.scrollIntoView?.({ block: 'nearest' });
+    markActive(input, rows, active);
   }
 
   /** @param {boolean} open */
@@ -66,18 +61,8 @@ export function createCommandMenu({ input, onPick }) {
    * @param {number} index
    */
   function row({ skill, field, start, end }, index) {
-    return make(
-      'li',
-      {
-        class: 'command-option',
-        id: `${MENU_ID}-${index}`,
-        role: 'option',
-        on: {
-          // Keeps the focus, and so the caret, in the textarea
-          pointerdown: (event) => event.preventDefault(),
-          click: () => onPick(skill.name),
-        },
-      },
+    return optionRow(
+      { id: `${MENU_ID}-${index}`, className: 'command-option', onPick: () => onPick(skill.name) },
       make(
         'span',
         { class: 'command-name' },
@@ -106,9 +91,9 @@ export function createCommandMenu({ input, onPick }) {
     show(matches) {
       const kept = shown[active]?.skill.name;
       shown = matches;
-      active = Math.max(
-        0,
-        matches.findIndex((match) => match.skill.name === kept),
+      active = keepActive(
+        kept,
+        matches.map((match) => match.skill.name),
       );
       status.hidden = true;
       rows = matches.map(row);
@@ -131,7 +116,7 @@ export function createCommandMenu({ input, onPick }) {
       if (shown.length === 0) {
         return;
       }
-      active = (active + step + shown.length) % shown.length;
+      active = wrapIndex(active, step, shown.length);
       syncActive();
     },
     hide() {

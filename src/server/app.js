@@ -10,7 +10,6 @@ import {
   MAX_LOGIN_BODY_BYTES,
   RANDOM_ID_BYTES,
   REQUEST_TIMEOUT_MS,
-  SHORT_ID_CHARS,
 } from './constants.js';
 import { createCleanup } from './cleanup.js';
 import { createHistory } from './history.js';
@@ -279,51 +278,18 @@ export function createApp({
   server.headersTimeout = HEADERS_TIMEOUT_MS;
   server.requestTimeout = REQUEST_TIMEOUT_MS;
 
-  // A restore cut short by close would save only the sessions it got to, so it saves nothing and
-  // the list read at start stays for the next one.
-  let closing = false;
-
   return {
     server,
 
-    /**
-     * Resumes the sessions that were live when the server last stopped. One that cannot be resumed
-     * is left out, and so drops from the list.
-     * @param {boolean} enabled false starts with no session and forgets the list
-     */
+    /** @param {boolean} enabled false starts with no session and forgets the list */
     async restore(enabled) {
       const entries = enabled ? await live.load() : [];
-      let restored = 0;
-      for (const { id, permissionMode, model, costUsd } of entries) {
-        if (closing) {
-          return;
-        }
-        try {
-          await manager.create({
-            resume: id,
-            permissionMode: config.permissionModes.includes(permissionMode)
-              ? permissionMode
-              : undefined,
-            model,
-            costUsd,
-          });
-          restored += 1;
-        } catch (err) {
-          log.warn(
-            `session ${id.slice(0, SHORT_ID_CHARS)} not restored: ${err instanceof Error ? err.message : err}`,
-          );
-        }
-      }
-      if (entries.length > 0) {
-        log.info(`restored ${restored} of ${entries.length} live sessions`);
-      }
-      if (!closing) {
+      if (await manager.restore(entries, config.permissionModes)) {
         live.release();
       }
     },
 
     async close() {
-      closing = true;
       manager.closeAll();
       stream.closeAll();
       await new Promise((resolve) => {

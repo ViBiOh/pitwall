@@ -1,5 +1,6 @@
 import { MILLIS_PER_SECOND } from './constants.js';
 import { imageMeta, isImageMediaType } from './images.js';
+import { blankShellResult } from './shell.js';
 import { parseShellText } from './shell-tags.js';
 import { clipTaskText, createTaskTracker } from './tasks.js';
 
@@ -302,13 +303,7 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
         asEvent({
           type: 'shell_result',
           uuid: shellUuid,
-          ...output,
-          exitCode: null,
-          signal: null,
-          timedOut: false,
-          cancelled: false,
-          truncated: false,
-          durationMs: 0,
+          ...blankShellResult(output),
         }),
       );
     }

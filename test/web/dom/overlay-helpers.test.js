@@ -6,6 +6,7 @@ import { all, fakeEvent, focused, installDom } from './dom.js';
 installDom();
 const { make } = await import('../../../src/web/js/ui/dom.js');
 const { closeOnBackdrop, trapTab } = await import('../../../src/web/js/ui/trap.js');
+const { createOverlay, dialogHead } = await import('../../../src/web/js/ui/overlay.js');
 
 beforeEach(() => {
   installDom();
@@ -136,5 +137,90 @@ describe('closeOnBackdrop', () => {
     press(backdrop, backdrop);
     backdrop.dispatchEvent(fakeEvent('click'));
     assert.equal(closed, 1);
+  });
+});
+
+describe('dialogHead', () => {
+  it('builds a heading and a close button that closes', () => {
+    let closed = 0;
+    const head = dialogHead({ title: 'Clean up', id: 'cleanup-heading', onClose: () => closed++ });
+    assert.equal(head.heading.textContent, 'Clean up');
+    assert.equal(head.heading.getAttribute('id'), 'cleanup-heading');
+    assert.equal(head.closeButton.getAttribute('aria-label'), 'Close');
+    head.closeButton.dispatchEvent(fakeEvent('click'));
+    assert.equal(closed, 1);
+  });
+});
+
+describe('createOverlay', () => {
+  /**
+   * @param {object} [options]
+   * @param {boolean} [options.keep]
+   * @param {boolean} [options.withFallback]
+   */
+  function setup({ keep = false, withFallback = false } = {}) {
+    const opener = make('button', { type: 'button' }, 'open');
+    const inner = make('button', { type: 'button' }, 'inner');
+    const panel = make('div', { class: 'dialog' }, inner);
+    const calls = { closed: 0, fallback: 0 };
+    const overlay = createOverlay({
+      panel,
+      onClose: () => calls.closed++,
+      fallbackFocus: withFallback ? () => calls.fallback++ : undefined,
+      keepFocus: () => keep,
+    });
+    globalThis.document.body.append(opener, overlay.el);
+    opener.focus();
+    return { opener, inner, panel, calls, overlay };
+  }
+
+  /** @type {Record<string, {options: {keep?: boolean, withFallback?: boolean}, detach: boolean, focus: 'opener'|'inner'|'fallback'}>} */
+  const cases = {
+    'gives the focus back to the opener': { options: {}, detach: false, focus: 'opener' },
+    'leaves the focus when it moved on already': {
+      options: { keep: true },
+      detach: false,
+      focus: 'inner',
+    },
+    'falls back when the opener is gone': {
+      options: { withFallback: true },
+      detach: true,
+      focus: 'fallback',
+    },
+  };
+  for (const [name, { options, detach, focus }] of Object.entries(cases)) {
+    it(name, () => {
+      const { opener, inner, overlay, calls } = setup(options);
+      assert.equal(overlay.toggle(true), 'opened');
+      assert.equal(overlay.el.hidden, false);
+      inner.focus();
+      if (detach) {
+        opener.remove();
+      }
+      assert.equal(overlay.toggle(false), 'closed');
+      assert.equal(overlay.el.hidden, true);
+      const want = { opener, inner, fallback: inner }[focus];
+      assert.equal(focused(), want);
+      assert.equal(calls.fallback, focus === 'fallback' ? 1 : 0);
+    });
+  }
+
+  it('reports no change when the visibility stays', () => {
+    const { overlay } = setup();
+    assert.equal(overlay.toggle(false), null);
+    overlay.toggle(true);
+    assert.equal(overlay.toggle(true), null);
+  });
+
+  it('traps Tab and closes on the backdrop', () => {
+    const { inner, overlay, panel, calls } = setup();
+    overlay.toggle(true);
+    inner.focus();
+    const event = tab();
+    panel.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true);
+    overlay.el.dispatchEvent(fakeEvent('pointerdown'));
+    overlay.el.dispatchEvent(fakeEvent('click'));
+    assert.equal(calls.closed, 1);
   });
 });

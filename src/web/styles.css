@@ -2777,7 +2777,7 @@ button.image-chip:hover {
   flex-direction: column;
   align-items: center;
   gap: var(--space-4);
-  animation: wake-in 2.4s var(--ease) both;
+  animation: wake-in var(--wake-ms) var(--ease) both;
 }
 
 .wake-reply {
@@ -2824,6 +2824,61 @@ button.image-chip:hover {
 @media (prefers-reduced-motion: reduce) {
   .wake-card {
     animation-name: wake-fade;
+  }
+}
+
+/* Shared by the themes of /themes.css, which only set the custom properties */
+:root[data-theme]:where(:not([data-theme='default'])) {
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn) 14%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 14%, transparent);
+  --diff-add-bg: color-mix(in srgb, var(--ok) 13%, transparent);
+  --diff-del-bg: color-mix(in srgb, var(--danger) 13%, transparent);
+  --diff-add-mark: var(--ok);
+  --diff-del-mark: var(--danger);
+  --code-bg: var(--bg-sunken);
+
+  .wordmark,
+  .wordmark-small {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .wordmark::before,
+  .wordmark-small::before,
+  .home::after,
+  .sidebar-foot::before {
+    content: var(--mascot-content, none);
+  }
+
+  .wordmark::before,
+  .wordmark-small::before {
+    background: var(--mascot-url) center / contain no-repeat;
+  }
+
+  .wordmark::before {
+    width: 28px;
+    height: 28px;
+  }
+
+  .wordmark-small::before {
+    width: 16px;
+    height: 16px;
+  }
+
+  .home::after {
+    width: 180px;
+    height: var(--mascot-home-height);
+    background: var(--mascot-url) center / var(--mascot-home-width) var(--mascot-home-height) space
+      no-repeat;
+  }
+
+  .sidebar-foot::before {
+    height: var(--mascot-foot-height);
+    margin-bottom: var(--space-1);
+    background: var(--mascot-url) left center / var(--mascot-foot-width) var(--mascot-foot-height)
+      space no-repeat;
   }
 }
 
@@ -2982,46 +3037,6 @@ a.secondary {
 .pill-mcp:hover,
 .pill-mcp[aria-expanded='true'] {
   background: var(--border);
-}
-
-.pill-skills {
-  border: 0;
-  cursor: pointer;
-}
-
-.pill-skills:hover,
-.pill-skills[aria-expanded='true'] {
-  background: var(--border);
-}
-
-.skill-list {
-  display: grid;
-  list-style: none;
-}
-
-.skill {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.skill + .skill {
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border);
-}
-
-.skill-name {
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-
-.skill-hint {
-  color: var(--text-faint);
-}
-
-.skill-description {
-  font-size: var(--text-xs);
-  line-height: var(--leading-ui);
 }
 
 .mcp-dot {

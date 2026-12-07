@@ -88,9 +88,7 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
   /** @param {string} sessionId */
   function requireRunning(sessionId) {
     const session = requireSession(sessionId);
-    if (session.failed) {
-      throw new DomainError('not_live', 'Session has failed; resume it');
-    }
+    session.assertLive();
     return session;
   }
 
@@ -128,7 +126,7 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
         const { text, images, shell } = parseSendMessage(body);
         return {
           status: HTTP_STATUS.ACCEPTED,
-          body: { uuid: session.send(text, images, { shell: shell === true }) },
+          body: { uuid: session.send(text, images, { shell }) },
         };
       },
       MAX_IMAGE_BODY_BYTES,

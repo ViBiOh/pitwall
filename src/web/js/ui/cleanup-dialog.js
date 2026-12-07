@@ -1,4 +1,3 @@
-import { ICON_LARGE } from '../constants.js';
 import {
   agePresets,
   canConfirm,
@@ -12,8 +11,7 @@ import {
 import { revealInvisible } from '../lib/format.js';
 import { projectName } from '../lib/projects.js';
 import { make, setChildren } from './dom.js';
-import { icon } from './icons.js';
-import { closeOnBackdrop, trapTab } from './trap.js';
+import { createOverlay, dialogHead } from './overlay.js';
 
 /** @typedef {import('../lib/store.js').Dialog} Dialog */
 /** @typedef {import('../lib/cleanup.js').CleanupForm} CleanupForm */
@@ -65,11 +63,7 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
   const confirm = /** @type {HTMLButtonElement} */ (
     make('button', { type: 'submit', class: 'primary' }, 'Archive')
   );
-  const closeButton = make(
-    'button',
-    { type: 'button', class: 'icon-button', 'aria-label': 'Close' },
-    icon('x', ICON_LARGE),
-  );
+  const head = dialogHead({ title: 'Clean up', id: 'cleanup-heading', onClose: onCancel });
   const form = make(
     'form',
     {
@@ -78,12 +72,7 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
       'aria-modal': 'true',
       'aria-labelledby': 'cleanup-heading',
     },
-    make(
-      'div',
-      { class: 'dialog-head' },
-      make('h2', { id: 'cleanup-heading' }, 'Clean up'),
-      closeButton,
-    ),
+    head.el,
     make('label', { class: 'field-label', for: 'cleanup-scope' }, 'Sessions in'),
     scope,
     make('label', { class: 'field-label', for: 'cleanup-age' }, 'Last active'),
@@ -105,7 +94,7 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
     error,
     make('div', { class: 'dialog-actions' }, cancel, confirm),
   );
-  const root = make('div', { class: 'overlay', hidden: true }, form);
+  const overlay = createOverlay({ panel: form, onClose: onCancel });
 
   /** @type {string|null} */
   let cwd = null;
@@ -117,7 +106,6 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
   let busy = false;
   let ticket = 0;
   let cap = Infinity;
-  let opener = /** @type {Element|null} */ (null);
 
   function render() {
     const typing = needsTyping(preview, values.action);
@@ -168,7 +156,6 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
 
   /** @param {string|null} directory */
   function open(directory) {
-    opener = document.activeElement;
     cwd = directory;
     values = initialForm(directory);
     typed = '';
@@ -220,32 +207,21 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
     }
     render();
   });
-  form.addEventListener('keydown', (event) => {
-    if (event.key === 'Tab') {
-      trapTab(form, event);
-    }
-  });
   cancel.addEventListener('click', () => onCancel());
-  closeButton.addEventListener('click', () => onCancel());
-  closeOnBackdrop(root, onCancel);
 
   return {
-    el: root,
+    el: overlay.el,
     /**
      * @param {Dialog|null} dialog
      * @param {number} maxSessions most sessions one cleanup acts on
      */
     update(dialog, maxSessions) {
       cap = maxSessions;
-      const wasHidden = root.hidden;
-      root.hidden = dialog?.kind !== 'cleanup';
-      if (dialog?.kind === 'cleanup' && wasHidden) {
+      const change = overlay.toggle(dialog?.kind === 'cleanup');
+      if (change === 'opened' && dialog?.kind === 'cleanup') {
         open(dialog.cwd);
-      } else if (root.hidden && !wasHidden) {
+      } else if (change === 'closed') {
         ticket += 1;
-        if (opener instanceof HTMLElement) {
-          opener.focus();
-        }
       }
     },
   };

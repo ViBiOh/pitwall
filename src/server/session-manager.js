@@ -259,6 +259,40 @@ export function createSessionManager({
       }
     },
 
+    /**
+     * Resumes the sessions that were live when the server last stopped. One that cannot be resumed
+     * is left out, and so drops from the list. A restore cut short by closeAll would save only the
+     * sessions it got to, so the caller releases the saved list only when this returns true.
+     * @param {import('./live-list.js').LiveEntry[]} entries
+     * @param {PermissionMode[]} permissionModes the modes a session may start in
+     * @returns {Promise<boolean>} false when the manager closed meanwhile
+     */
+    async restore(entries, permissionModes) {
+      let restored = 0;
+      for (const { id, permissionMode, model, costUsd } of entries) {
+        if (closed) {
+          return false;
+        }
+        try {
+          await this.create({
+            resume: id,
+            permissionMode: permissionModes.includes(permissionMode) ? permissionMode : undefined,
+            model,
+            costUsd,
+          });
+          restored += 1;
+        } catch (err) {
+          log.warn(
+            `session ${id.slice(0, SHORT_ID_CHARS)} not restored: ${err instanceof Error ? err.message : err}`,
+          );
+        }
+      }
+      if (entries.length > 0) {
+        log.info(`restored ${restored} of ${entries.length} live sessions`);
+      }
+      return !closed;
+    },
+
     snapshot,
 
     bumpHistoryRevision() {

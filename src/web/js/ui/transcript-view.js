@@ -10,7 +10,7 @@ import {
 import { duration, relativeTime, revealInvisible } from '../lib/format.js';
 import { imageChipLabel } from '../lib/images.js';
 import { splitLinks } from '../lib/markdown.js';
-import { openCwd } from '../lib/selectors.js';
+import { openCwd, openSummary, shownTranscript } from '../lib/selectors.js';
 import { stillRunningLabel } from '../lib/tasks.js';
 import { currentTheme, productName } from '../lib/theme.js';
 import { make, reconcile, resetReconcile, setChildren } from './dom.js';
@@ -507,18 +507,13 @@ export function createTranscriptView({ actions }) {
       showPlain('message', 'Start a new session below.');
       return;
     }
-    const live = state.live[route.id];
-    const summary = state.sessions.find((session) => session.id === route.id);
+    const summary = openSummary(state);
+    const shown = shownTranscript(state, route.id);
+    if (shown) {
+      renderTranscript(state, shown.transcript, summary, `${shown.source}:${route.id}`, force);
+      return;
+    }
     const past = state.history[route.id];
-    // A session that ended keeps its live transcript only until the history load replaces it.
-    if (live && (summary !== undefined || !(past && 'order' in past))) {
-      renderTranscript(state, live, summary, `live:${route.id}`, force);
-      return;
-    }
-    if (past && 'order' in past) {
-      renderTranscript(state, past, summary, `history:${route.id}`, force);
-      return;
-    }
     mode = `pending:${route.id}`;
     if (past && 'error' in past) {
       showPlain('message', past.error);

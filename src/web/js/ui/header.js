@@ -20,7 +20,7 @@ import { mcpSummary } from '../lib/mcp.js';
 import { projectLabels, projectName } from '../lib/projects.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
 import { currentTheme, productName } from '../lib/theme.js';
-import { knownDirectories, newSessionCwd, openCwd } from '../lib/selectors.js';
+import { isBusy, knownDirectories, newSessionCwd, openCwd, openSummary } from '../lib/selectors.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
 import { createMcpPanel } from './mcp-panel.js';
@@ -28,7 +28,6 @@ import { createModeSelect } from './mode-select.js';
 import { createModelSelect } from './model-select.js';
 import { createCompactPopover } from './compact-popover.js';
 import { createTaskPopover } from './task-popover.js';
-import { createSkillsPopover } from './skills-popover.js';
 import { createTerminalPopover } from './terminal-popover.js';
 import { createTitleEditor } from './title-editor.js';
 
@@ -44,16 +43,11 @@ import { createTitleEditor } from './title-editor.js';
  * @param {(id: string) => void} deps.onResume
  * @param {(id: string) => void} deps.onClose
  * @param {() => void} deps.onBell
- * @param {(open: boolean) => void} deps.onTasks
- * @param {(open: boolean) => void} deps.onMcp
- * @param {(open: boolean) => void} deps.onSkills
- * @param {(sessionId: string) => Promise<import('../../../protocol.js').Skill[]|string>} deps.loadSkills the skills, or why they could not be read
+ * @param {(popover: import('../lib/store.js').Popover|null) => void} deps.onPopover
  * @param {(sessionId: string) => void} deps.onRenameStart
  * @param {(sessionId: string, title: string) => Promise<string|null>} deps.onRename the server's complaint, else null once renamed
  * @param {() => void} deps.onRenameEnd
  * @param {(open: boolean) => void} deps.onActivity
- * @param {(open: boolean) => void} deps.onTerminal
- * @param {(open: boolean) => void} deps.onCompactOpen
  * @param {(id: string) => void} deps.onCompact sends the compaction request to the session
  * @param {Pick<import('./app.js').Actions, 'reconnectMcp'|'setMcpEnabled'|'startMcpAuth'|'finishMcpAuth'>} deps.mcp
  */
@@ -65,16 +59,11 @@ export function createHeader({
   onResume,
   onClose,
   onBell,
-  onTasks,
-  onMcp,
-  onSkills,
-  loadSkills,
+  onPopover,
   onRenameStart,
   onRename,
   onRenameEnd,
   onActivity,
-  onTerminal,
-  onCompactOpen,
   onCompact,
   mcp,
 }) {
@@ -128,18 +117,6 @@ export function createHeader({
     onSignIn: (name) => mcp.startMcpAuth(sessionId, name),
     onFinish: (name, address) => mcp.finishMcpAuth(sessionId, name, address),
   });
-  const skillsButton = make(
-    'button',
-    {
-      type: 'button',
-      class: 'pill pill-skills',
-      'aria-haspopup': 'dialog',
-      'aria-expanded': 'false',
-      hidden: true,
-    },
-    'Skills',
-  );
-  const skillsPopover = createSkillsPopover({ onLoad: loadSkills });
   const contextMeter = /** @type {HTMLProgressElement} */ (
     make('progress', { class: 'context-meter', max: String(CONTEXT_FULL_PERCENT), hidden: true })
   );
@@ -206,11 +183,6 @@ export function createHeader({
 
   let sessionId = '';
   let live = false;
-  let tasksOpen = false;
-  let mcpOpen = false;
-  let skillsOpen = false;
-  let terminalOpen = false;
-  let compactOpen = false;
   let activityOpen = false;
   let bellKey = '';
   let projectKey = '';
@@ -231,11 +203,6 @@ export function createHeader({
   });
   const modelSelect = createModelSelect({ onChange: (model) => onModel(sessionId, model) });
   menu.addEventListener('click', () => onMenu());
-  backgroundPill.addEventListener('click', () => onTasks(!tasksOpen));
-  mcpButton.addEventListener('click', () => onMcp(!mcpOpen));
-  skillsButton.addEventListener('click', () => onSkills(!skillsOpen));
-  terminal.addEventListener('click', () => onTerminal(!terminalOpen));
-  compactButton.addEventListener('click', () => onCompactOpen(!compactOpen));
   activityToggle.addEventListener('click', () => onActivity(!activityOpen));
   bell.addEventListener('click', () => onBell());
   resume.addEventListener('click', () => onResume(sessionId));
@@ -255,7 +222,6 @@ export function createHeader({
     queuedPill,
     backgroundPill,
     mcpButton,
-    skillsButton,
     make('span', { class: 'spacer' }),
     modelSelect.el,
     modeSelect.el,
@@ -269,10 +235,32 @@ export function createHeader({
     bell,
     popover.el,
     mcpPanel.el,
-    skillsPopover.el,
     terminalPopover.el,
     compactPopover.el,
   );
+
+  /** @type {{name: import('../lib/store.js').Popover, button: HTMLElement, panel: HTMLElement, shown: boolean}[]} */
+  const popovers = [
+    { name: 'tasks', button: backgroundPill, panel: popover.el, shown: false },
+    { name: 'mcp', button: mcpButton, panel: mcpPanel.el, shown: false },
+    { name: 'terminal', button: terminal, panel: terminalPopover.el, shown: false },
+    { name: 'compact', button: compactButton, panel: compactPopover.el, shown: false },
+  ];
+  for (const entry of popovers) {
+    entry.button.addEventListener('click', () => onPopover(entry.shown ? null : entry.name));
+  }
+
+  /**
+   * @param {import('../lib/store.js').Popover} name
+   * @param {boolean} shown
+   */
+  function setShown(name, shown) {
+    const entry = popovers.find((candidate) => candidate.name === name);
+    if (entry && entry.shown !== shown) {
+      entry.shown = shown;
+      entry.button.setAttribute('aria-expanded', String(shown));
+    }
+  }
 
   /** @param {boolean} open */
   function syncElapsedTimer(open) {
@@ -290,26 +278,17 @@ export function createHeader({
     if (!(target instanceof Node)) {
       return;
     }
-    if (tasksOpen && !popover.el.contains(target) && !backgroundPill.contains(target)) {
-      onTasks(false);
-    }
-    if (mcpOpen && !mcpPanel.el.contains(target) && !mcpButton.contains(target)) {
-      onMcp(false);
-    }
-    if (skillsOpen && !skillsPopover.el.contains(target) && !skillsButton.contains(target)) {
-      onSkills(false);
-    }
-    if (terminalOpen && !terminalPopover.el.contains(target) && !terminal.contains(target)) {
-      onTerminal(false);
-    }
-    if (compactOpen && !compactPopover.el.contains(target) && !compactButton.contains(target)) {
-      onCompactOpen(false);
+    const outside = popovers.some(
+      (entry) => entry.shown && !entry.panel.contains(target) && !entry.button.contains(target),
+    );
+    if (outside) {
+      onPopover(null);
     }
   }
 
   /** @param {boolean} wasOpen */
   function syncOutsideListener(wasOpen) {
-    const isOpen = tasksOpen || mcpOpen || skillsOpen || terminalOpen || compactOpen;
+    const isOpen = popovers.some((entry) => entry.shown);
     if (isOpen && !wasOpen) {
       document.addEventListener('pointerdown', closeOnOutside, true);
     } else if (!isOpen && wasOpen) {
@@ -322,10 +301,7 @@ export function createHeader({
     /** @param {AppState} state */
     update(state) {
       const { route } = state;
-      const summary =
-        route.view === 'session'
-          ? state.sessions.find((session) => session.id === route.id)
-          : undefined;
+      const summary = openSummary(state);
       sessionId = route.view === 'session' ? route.id : '';
       live = summary !== undefined && summary.status !== 'failed';
 
@@ -363,49 +339,31 @@ export function createHeader({
       backgroundPill.hidden = taskCount === 0;
       setChildren(backgroundLabelNode, backgroundLabel(taskCount));
       shownTasks = route.view === 'session' ? (state.tasks[route.id] ?? []) : [];
-      const wasOutsideListening = tasksOpen || mcpOpen || skillsOpen || terminalOpen || compactOpen;
-      const open = state.ui.tasksOpen && taskCount > 0;
-      if (open !== tasksOpen) {
-        tasksOpen = open;
-        backgroundPill.setAttribute('aria-expanded', String(open));
-      }
+      const wasOutsideListening = popovers.some((entry) => entry.shown);
+      const open = state.ui.popover === 'tasks' && taskCount > 0;
+      setShown('tasks', open);
       popover.update(shownTasks, open, Date.now());
       syncElapsedTimer(open);
 
       const servers = route.view === 'session' && live ? (state.mcp[route.id] ?? []) : [];
       const mcpState = mcpSummary(servers);
       const showMcp = servers.length > 0;
-      const mcpShown = state.ui.mcpOpen && showMcp;
-      if (mcpShown !== mcpOpen) {
-        mcpOpen = mcpShown;
-        mcpButton.setAttribute('aria-expanded', String(mcpShown));
-      }
-      const showSkills = route.view === 'session' && live;
-      const skillsShown = state.ui.skillsOpen && showSkills;
-      if (skillsShown !== skillsOpen) {
-        skillsOpen = skillsShown;
-        skillsButton.setAttribute('aria-expanded', String(skillsShown));
-      }
+      const mcpShown = state.ui.popover === 'mcp' && showMcp;
+      setShown('mcp', mcpShown);
       const transcriptId = summary?.sdkSessionId ?? (route.view === 'session' ? route.id : '');
       const command = cwd === null ? '' : (resumeCommand(cwd, transcriptId) ?? '');
-      const terminalShown = state.ui.terminalOpen && command !== '';
-      if (terminalShown !== terminalOpen) {
-        terminalOpen = terminalShown;
-        terminal.setAttribute('aria-expanded', String(terminalShown));
-      }
+      const terminalShown = state.ui.popover === 'terminal' && command !== '';
+      setShown('terminal', terminalShown);
       terminal.hidden = command === '';
       terminalPopover.update(command, live, terminalShown);
 
       const usage = live ? (summary?.context ?? null) : null;
       const offerCompact =
         usage !== null && !usage.autoCompact && usage.percentage >= CONTEXT_WARN_PERCENT;
-      const compactShown = state.ui.compactOpen && offerCompact;
-      if (compactShown !== compactOpen) {
-        compactOpen = compactShown;
-        compactButton.setAttribute('aria-expanded', String(compactShown));
-      }
+      const compactShown = state.ui.popover === 'compact' && offerCompact;
+      setShown('compact', compactShown);
       compactButton.hidden = !offerCompact;
-      compactButton.disabled = summary?.status === 'running' || summary?.status === 'awaiting';
+      compactButton.disabled = isBusy(summary);
       compactButton.title = compactButton.disabled
         ? 'Compact once the turn ends'
         : 'Compact the conversation to free context';
@@ -415,8 +373,6 @@ export function createHeader({
       mcpDot.className = `mcp-dot mcp-${mcpState.tone}`;
       mcpLabel.textContent = `: ${mcpState.label}`;
       mcpPanel.update(sessionId, servers, mcpShown, mcpState.label);
-      skillsButton.hidden = !showSkills;
-      skillsPopover.update(sessionId, skillsShown);
 
       project.hidden = cwd === null;
       project.title = cwd ?? '';

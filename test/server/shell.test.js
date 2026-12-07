@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { DEFAULT_SHELL, SHELL_OUTPUT_MAX_CHARS } from '../../src/server/constants.js';
+import { DEFAULT_SHELL, SHELL_OUTPUT_MAX_BYTES } from '../../src/server/constants.js';
 import { cleanOutput, createShellRunner, pickShell } from '../../src/server/shell.js';
 import { makeTmpDir } from '../helpers/tmp.js';
 import { waitFor } from '../helpers/wait.js';
@@ -137,7 +137,7 @@ test('the output is scrubbed', async (t) => {
 
 test('long output keeps its head and tail, and the pipe is read to the end', async (t) => {
   const max = 1_000;
-  const { shell } = await runner(t, { maxChars: max });
+  const { shell } = await runner(t, { maxBytes: max });
   const result = await shell.run(
     'i=0; while [ $i -lt 4000 ]; do echo "line $i"; i=$((i+1)); done; echo done >&2',
   ).promise;
@@ -148,11 +148,11 @@ test('long output keeps its head and tail, and the pipe is read to the end', asy
   assert.match(result.stdout, /\n… \[\d+ bytes omitted\]\n/);
   assert.ok(result.stdout.length < max + 100);
   assert.equal(result.stderr, 'done\n');
-  assert.ok(SHELL_OUTPUT_MAX_CHARS < 131_072);
+  assert.ok(SHELL_OUTPUT_MAX_BYTES < 131_072);
 });
 
 test('a cut of long output splits no character and no escape sequence', async (t) => {
-  const { cwd, shell } = await runner(t, { maxChars: 1_001 });
+  const { cwd, shell } = await runner(t, { maxBytes: 1_001 });
   const cases = {
     // An odd start puts the cut of the head inside a two byte character
     'one long line of accents': `x${'é'.repeat(2_000)}`,

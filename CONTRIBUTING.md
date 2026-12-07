@@ -9,7 +9,7 @@ npm ci
 make check
 ```
 
-`make check` runs prettier, eslint, the type check and every test, and it is what the CI runs. Run `make doctor` to see whether a machine can run the server.
+`make check` runs prettier, eslint, the type check and every test; run it before opening a pull request, there is no CI to run it for you. Run `make doctor` to see whether a machine can run the server.
 
 ## Layout
 
@@ -40,9 +40,10 @@ A theme is a folder `src/web/themes/<id>/` with a `theme.json` and the SVG files
 - `productName`: shown instead of pitwall in the top bar and the wordmarks.
 - `greeting`: a line under the wordmark on the home view.
 - `themeColor`: `#rrggbb` for the browser chrome.
-- `wakeWord`: 2 to 30 letters. Once a prompt that contains it, in any case, is sent, the page carries `data-summoned` for 2.4 s, which `style` can target with `&[data-summoned] …`. The prompt is sent unchanged.
-- `wakeReplies`: a list of strings, one of them shown at random on a wake call, in an overlay that does not catch clicks. The overlay holds an empty `.wake-reactor` box above the `.wake-reply` line for `style` to draw, as JARVIS does with its arc reactor. Only with `wakeWord`.
+- `wakeWord`: 2 to 30 letters. Once a prompt that contains it, in any case, is sent, the page carries `data-summoned` for `--wake-ms` (2.4 s), which `style` can target with `&[data-summoned] …` and use as an animation duration. The prompt is sent unchanged.
+- `wakeReplies`: a list of strings, one of them shown at random on a wake call, in an overlay that does not catch clicks. The overlay holds an empty `.wake-emblem` box above the `.wake-reply` line for `style` to draw, as JARVIS does with its arc reactor. Only with `wakeWord`.
 - `style`: CSS as an object, scoped to `:root[data-theme='<id>']` and emitted with CSS nesting. A string is a declaration (custom properties like `--bg` override the colors of `styles.css`), a list of strings is a comma separated value such as a background of several layers, and an object is a nested rule: a selector, or an `@media`, `@supports` or `@container` rule. Images use absolute paths such as `url('/themes/<id>/tree.svg')`.
+- Shared by every theme: `--accent-soft`, `--warn-soft`, `--danger-soft`, `--diff-add-bg`, `--diff-del-bg`, `--diff-add-mark`, `--diff-del-mark` and `--code-bg` derive from the other colors, so a theme may leave them out. `--mascot-content: ''` with `--mascot-url`, `--mascot-home-width`, `--mascot-home-height`, `--mascot-foot-width` and `--mascot-foot-height` draws an SVG next to the wordmarks, on the home view and in the sidebar footer.
 - `keyframes`: `{name: {stop: {property: value}}}`. Names are global, so they must be unique among all themes.
 
 Keys and values may not hold `{`, `}`, `;`, `\` or `/*`, and unknown fields are refused: the server does not start with a broken theme, and `test/server/themes.test.js` loads every shipped theme. Do not give `.topbar` a property that starts a stacking context (`backdrop-filter`, `filter`, `transform`, `opacity` below 1, `isolation`): its popovers would then stack under the transcript. Copy one of the existing themes to start.

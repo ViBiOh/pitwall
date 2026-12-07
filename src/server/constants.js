@@ -68,7 +68,7 @@ export const SHELL_KILL_GRACE_MS = 2_000;
 // A background job that keeps the pipes open must not hold the result once the shell exited
 export const SHELL_DRAIN_MS = 250;
 // Per stream, head and tail together; well under MAX_STRING so the event log never cuts it again
-export const SHELL_OUTPUT_MAX_CHARS = 30_000;
+export const SHELL_OUTPUT_MAX_BYTES = 30_000;
 // How far a cut of long output moves back to a line end, so it splits no character or escape
 export const SHELL_OUTPUT_CUT_LOOKBACK_BYTES = 1_000;
 export const SHELL_NAMES = ['bash', 'zsh', 'sh', 'dash', 'ksh'];

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { summary, task } from '../helpers/events.js';
-import { all, fakeEvent, focused, installDom, one, pause } from './dom.js';
+import { fakeEvent, focused, installDom, one, pause } from './dom.js';
 import { INFO, draftState, run, sessionState } from './state.js';
 
 /** @typedef {import('../../../src/web/js/lib/store.js').AppState} AppState */
@@ -14,8 +14,6 @@ const { createHeader } = await import('../../../src/web/js/ui/header.js');
 let calls;
 /** @type {ReturnType<typeof createHeader>} */
 let header;
-/** @type {import('../../../src/protocol.js').Skill[]|string} */
-let skillsAnswer;
 /** @type {string|null} */
 let renameAnswer;
 
@@ -37,7 +35,6 @@ beforeEach(() => {
   installDom();
   mock.timers.enable({ apis: ['setInterval'] });
   calls = [];
-  skillsAnswer = [];
   renameAnswer = null;
   header = createHeader({
     onMenu: () => {},
@@ -53,13 +50,7 @@ beforeEach(() => {
     onResume: () => {},
     onClose: () => {},
     onBell: () => {},
-    onTasks: (open) => calls.push(`tasks ${open}`),
-    onMcp: (open) => calls.push(`mcp ${open}`),
-    onSkills: (open) => calls.push(`skills ${open}`),
-    loadSkills: async (sessionId) => {
-      calls.push(`load skills ${sessionId}`);
-      return skillsAnswer;
-    },
+    onPopover: (popover) => calls.push(`popover ${popover}`),
     onRenameStart: (sessionId) => calls.push(`rename start ${sessionId}`),
     onRename: async (sessionId, title) => {
       calls.push(`rename ${sessionId} ${title}`);
@@ -67,8 +58,6 @@ beforeEach(() => {
     },
     onRenameEnd: () => calls.push('rename end'),
     onActivity: () => {},
-    onTerminal: (open) => calls.push(`terminal ${open}`),
-    onCompactOpen: (open) => calls.push(`compact open ${open}`),
     onCompact: (sessionId) => calls.push(`compact ${sessionId}`),
     mcp: {
       reconnectMcp: async (sessionId, name) => {
@@ -299,37 +288,37 @@ describe('mcp button', () => {
   });
 
   it('asks to open and to close, and reflects the state it is given', () => {
-    const open = withMcp([server('a', 'connected')], [{ type: 'ui/mcp', open: true }]);
+    const open = withMcp([server('a', 'connected')], [{ type: 'ui/popover', popover: 'mcp' }]);
     header.update(withMcp([server('a', 'connected')]));
     mcpButton().click();
-    assert.deepEqual(calls, ['mcp true']);
+    assert.deepEqual(calls, ['popover mcp']);
     header.update(open);
     assert.equal(mcpButton().getAttribute('aria-expanded'), 'true');
     assert.equal(one(header.el, '.mcp-panel').hidden, false);
     mcpButton().click();
-    assert.deepEqual(calls, ['mcp true', 'mcp false']);
+    assert.deepEqual(calls, ['popover mcp', 'popover null']);
   });
 
   it('keeps the panel closed when the session loses its servers', () => {
-    header.update(withMcp([server('a', 'connected')], [{ type: 'ui/mcp', open: true }]));
-    header.update(sessionState([{ type: 'ui/mcp', open: true }]));
+    header.update(withMcp([server('a', 'connected')], [{ type: 'ui/popover', popover: 'mcp' }]));
+    header.update(sessionState([{ type: 'ui/popover', popover: 'mcp' }]));
     assert.equal(one(header.el, '.mcp-panel').hidden, true);
     assert.equal(mcpButton().getAttribute('aria-expanded'), 'false');
   });
 
   it('closes on a press outside the panel, but not on its button or inside it', () => {
-    header.update(withMcp([server('a', 'connected')], [{ type: 'ui/mcp', open: true }]));
+    header.update(withMcp([server('a', 'connected')], [{ type: 'ui/popover', popover: 'mcp' }]));
     const press = (/** @type {any} */ target) =>
       globalThis.document.dispatchEvent(fakeEvent('pointerdown', { target }));
     press(one(header.el, '.mcp-panel'));
     press(mcpButton());
     assert.deepEqual(calls, []);
     press(globalThis.document.body);
-    assert.deepEqual(calls, ['mcp false']);
+    assert.deepEqual(calls, ['popover null']);
   });
 
   it('sends the actions of its panel to the session on screen', async () => {
-    header.update(withMcp([server('a', 'connected')], [{ type: 'ui/mcp', open: true }]));
+    header.update(withMcp([server('a', 'connected')], [{ type: 'ui/popover', popover: 'mcp' }]));
     const settle = () => new Promise((resolve) => setImmediate(resolve));
     one(header.el, '[data-action="reconnect"]').click();
     await settle();
@@ -345,7 +334,7 @@ describe('background tasks pill', () => {
       [
         { type: 'stream/sessions', sessions: [summary({ backgroundTasks: 1 })] },
         { type: 'stream/tasks', sessionId: 's1', tasks: [task()] },
-        { type: 'ui/tasks', open: true },
+        { type: 'ui/popover', popover: 'tasks' },
       ],
       sessionState(),
     );
@@ -353,7 +342,7 @@ describe('background tasks pill', () => {
     globalThis.document.dispatchEvent(
       fakeEvent('pointerdown', { target: globalThis.document.body }),
     );
-    assert.deepEqual(calls, ['tasks false']);
+    assert.deepEqual(calls, ['popover null']);
   });
 });
 
@@ -461,67 +450,6 @@ describe('rename', () => {
   });
 });
 
-describe('skills', () => {
-  const chip = () => one(header.el, '.pill-skills');
-  const popover = () => one(header.el, '.skills-popover');
-  const opened = () => run([{ type: 'ui/skills', open: true }], sessionState());
-
-  it('shows the chip only for a live session that did not fail', () => {
-    header.update(sessionState());
-    assert.equal(chip().hidden, false);
-    chip().click();
-    assert.deepEqual(calls, ['skills true']);
-    header.update(
-      run([{ type: 'stream/sessions', sessions: [summary({ status: 'failed' })] }], sessionState()),
-    );
-    assert.equal(chip().hidden, true);
-    header.update(run([{ type: 'route/changed', route: { view: 'home' } }], sessionState()));
-    assert.equal(chip().hidden, true);
-  });
-
-  it('loads the skills each time it opens and lists them', async () => {
-    skillsAnswer = [
-      { name: 'review', description: 'Review the diff', argumentHint: '[target]' },
-      { name: 'deploy', description: '', argumentHint: '' },
-    ];
-    header.update(opened());
-    assert.equal(popover().hidden, false);
-    assert.equal(chip().getAttribute('aria-expanded'), 'true');
-    await pause();
-    assert.deepEqual(
-      all(popover(), '.skill').map((row) => row.textContent),
-      ['/review [target]Review the diff', '/deploy'],
-    );
-    header.update(sessionState());
-    header.update(opened());
-    await pause();
-    assert.deepEqual(calls, ['load skills s1', 'load skills s1']);
-  });
-
-  /** @type {Record<string, {answer: import('../../../src/protocol.js').Skill[]|string, note: string}>} */
-  const notes = {
-    'no skills': { answer: [], note: 'No skills in this session.' },
-    'a failure': { answer: 'Session has failed; resume it', note: 'Session has failed; resume it' },
-  };
-  for (const [name, { answer, note }] of Object.entries(notes)) {
-    it(`says so for ${name}`, async () => {
-      skillsAnswer = answer;
-      header.update(opened());
-      await pause();
-      assert.equal(one(popover(), '.popover-note').textContent, note);
-      assert.equal(all(popover(), '.skill').length, 0);
-    });
-  }
-
-  it('closes on a press outside', () => {
-    header.update(opened());
-    globalThis.document.dispatchEvent(
-      fakeEvent('pointerdown', { target: globalThis.document.body }),
-    );
-    assert.deepEqual(calls, ['load skills s1', 'skills false']);
-  });
-});
-
 describe('branch', () => {
   const branch = () => one(header.el, '.topbar-branch');
   const warning = () => one(header.el, '.topbar-branch-warning');
@@ -610,7 +538,7 @@ describe('open in Claude Code', () => {
           sessions: [summary({ id: SESSION_ID, cwd: "/work/it's", ...fields })],
         },
         { type: 'route/changed', route: { view: 'session', id: SESSION_ID } },
-        { type: 'ui/terminal', open },
+        { type: 'ui/popover', popover: open ? 'terminal' : null },
       ],
       sessionState(),
     );
@@ -619,7 +547,7 @@ describe('open in Claude Code', () => {
     header.update(openSession({}, false));
     assert.deepEqual([button().hidden, popover().hidden], [false, true]);
     button().dispatchEvent(fakeEvent('click'));
-    assert.deepEqual([calls, copied], [['terminal true'], []]);
+    assert.deepEqual([calls, copied], [['popover terminal'], []]);
   });
 
   /** @type {Record<string, {fields: Partial<import('../../../src/protocol.js').SessionSummary>, command: string, note: RegExp}>} */
@@ -654,7 +582,7 @@ describe('open in Claude Code', () => {
   }
 
   it('is hidden, popover included, without a session to open', () => {
-    header.update(run([{ type: 'ui/terminal', open: true }], draftState()));
+    header.update(run([{ type: 'ui/popover', popover: 'terminal' }], draftState()));
     assert.deepEqual([button().hidden, popover().hidden], [true, true]);
   });
 });
@@ -686,7 +614,7 @@ describe('compact', () => {
             }),
           ],
         },
-        { type: 'ui/compact', open },
+        { type: 'ui/popover', popover: open ? 'compact' : null },
       ],
       sessionState(),
     );
@@ -719,12 +647,12 @@ describe('compact', () => {
   it('asks before compacting, then compacts the open session', () => {
     header.update(withContext({}));
     button().dispatchEvent(fakeEvent('click'));
-    assert.deepEqual(calls, ['compact open true']);
+    assert.deepEqual(calls, ['popover compact']);
     header.update(withContext({}, {}, true));
     assert.equal(popover().hidden, false);
     assert.match(popover().textContent, /72% of the context used/);
     one(popover(), 'button').dispatchEvent(fakeEvent('click'));
-    assert.deepEqual(calls, ['compact open true', 'compact s1']);
+    assert.deepEqual(calls, ['popover compact', 'compact s1']);
   });
 
   it('keeps the popover closed once there is nothing to offer', () => {

@@ -21,10 +21,10 @@ describe('wake overlay', () => {
     assert.equal(overlay.el.getAttribute('role'), 'status');
   });
 
-  it('shows a reactor for the theme to draw and announces the reply', () => {
+  it('shows an emblem for the theme to draw and announces the reply', () => {
     overlay.update({ reply: 'Right away, sir.', count: 1 });
     assert.equal(overlay.el.hidden, false);
-    assert.equal(one(overlay.el, '.wake-reactor').getAttribute('aria-hidden'), 'true');
+    assert.equal(one(overlay.el, '.wake-emblem').getAttribute('aria-hidden'), 'true');
     assert.equal(one(overlay.el, '.wake-reply').textContent, 'Right away, sir.');
   });
 

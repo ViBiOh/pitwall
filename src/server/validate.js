@@ -27,6 +27,7 @@ import {
 } from './constants.js';
 import { HttpError } from './http.js';
 import { decodeCanonicalBase64, isImageMediaType, matchesSignature } from './images.js';
+import { textProblem } from './text.js';
 
 /** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
 /** @typedef {import('../protocol.js').DecisionBody} DecisionBody */
@@ -70,13 +71,11 @@ function readObject(body, allowed, what = 'Body') {
  * @param {{allowBlank?: boolean}} [options]
  */
 function readText(value, field, max, { allowBlank = false } = {}) {
-  if (typeof value !== 'string' || (value.trim() === '' && !allowBlank)) {
-    throw badRequest(`"${field}" must be a ${allowBlank ? 'string' : 'non-blank string'}`);
+  const problem = textProblem(value, max, allowBlank);
+  if (problem !== null) {
+    throw badRequest(`"${field}" ${problem}`);
   }
-  if (value.length > max) {
-    throw badRequest(`"${field}" must be at most ${max} characters`);
-  }
-  return value;
+  return /** @type {string} */ (value);
 }
 
 /**
@@ -198,7 +197,7 @@ function readShell(raw, textField) {
 /**
  * @param {unknown} body
  * @param {PermissionMode[]} modes
- * @returns {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: true, cwd?: string}}
+ * @returns {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string}}
  */
 export function parseCreateSession(body, modes) {
   const raw = readObject(body ?? {}, [
@@ -230,7 +229,7 @@ export function parseCreateSession(body, modes) {
 
 /**
  * @param {unknown} body
- * @returns {{text: string, images: ImageAttachment[], shell?: true}}
+ * @returns {{text: string, images: ImageAttachment[], shell?: boolean}}
  */
 export function parseSendMessage(body) {
   const raw = readObject(body, ['text', 'images', 'shell']);

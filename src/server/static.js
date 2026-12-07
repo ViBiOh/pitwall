@@ -2,11 +2,14 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 
-export const CONTENT_TYPES = new Map([
+export const CSS_CONTENT_TYPE = 'text/css; charset=utf-8';
+export const SVG_CONTENT_TYPE = 'image/svg+xml';
+
+const CONTENT_TYPES = new Map([
   ['.html', 'text/html; charset=utf-8'],
-  ['.css', 'text/css; charset=utf-8'],
+  ['.css', CSS_CONTENT_TYPE],
   ['.js', 'text/javascript; charset=utf-8'],
-  ['.svg', 'image/svg+xml'],
+  ['.svg', SVG_CONTENT_TYPE],
 ]);
 
 /**

@@ -3,7 +3,7 @@ import { DELETE_WARNING } from '../lib/cleanup.js';
 import { revealInvisible } from '../lib/format.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
-import { closeOnBackdrop, trapTab } from './trap.js';
+import { createOverlay } from './overlay.js';
 
 /** @typedef {import('../lib/store.js').Dialog} Dialog */
 
@@ -47,16 +47,14 @@ export function createDeleteDialog({ onCancel, onConfirm, fallbackFocus }) {
     error,
     make('div', { class: 'dialog-actions' }, cancel, confirm),
   );
-  const root = make('div', { class: 'overlay', hidden: true }, form);
+  const overlay = createOverlay({ panel: form, onClose: onCancel, fallbackFocus });
 
   let sessionId = '';
-  let opener = /** @type {Element|null} */ (null);
   let busy = false;
   let force = false;
 
   /** @param {Extract<Dialog, {kind: 'delete'}>} dialog */
   function open(dialog) {
-    opener = document.activeElement;
     sessionId = dialog.id;
     busy = false;
     force = false;
@@ -93,28 +91,15 @@ export function createDeleteDialog({ onCancel, onConfirm, fallbackFocus }) {
       cancel.focus();
     }
   });
-  form.addEventListener('keydown', (event) => {
-    if (event.key === 'Tab') {
-      trapTab(form, event);
-    }
-  });
   cancel.addEventListener('click', () => onCancel());
-  closeOnBackdrop(root, onCancel);
 
   return {
-    el: root,
+    el: overlay.el,
     /** @param {Dialog|null} dialog */
     update(dialog) {
-      const wasHidden = root.hidden;
-      root.hidden = dialog?.kind !== 'delete';
-      if (dialog?.kind === 'delete' && wasHidden) {
+      const change = overlay.toggle(dialog?.kind === 'delete');
+      if (change === 'opened' && dialog?.kind === 'delete') {
         open(dialog);
-      } else if (root.hidden && !wasHidden) {
-        if (opener instanceof HTMLElement && opener.isConnected) {
-          opener.focus();
-        } else {
-          fallbackFocus();
-        }
       }
     },
   };

@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { writePrivateFileAtomic } from './atomic-file.js';
-import { MAX_SESSIONS, MODEL_TEXT_MAX_CHARS, PERMISSION_MODES, UUID_RE } from './constants.js';
+import { MAX_SESSIONS, PERMISSION_MODES, UUID_RE } from './constants.js';
 import { readSmallFile } from './small-file.js';
+import { isModelText } from './text.js';
 
 /** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
 /** @typedef {{id: string, permissionMode: PermissionMode, model: string | null, costUsd: number | null}} LiveEntry  id is the transcript to resume */
@@ -22,8 +23,7 @@ function isEntry(value) {
     typeof id === 'string' &&
     UUID_RE.test(id) &&
     PERMISSION_MODES.includes(/** @type {PermissionMode} */ (permissionMode)) &&
-    (model === null ||
-      (typeof model === 'string' && model !== '' && model.length <= MODEL_TEXT_MAX_CHARS)) &&
+    (model === null || isModelText(model)) &&
     (costUsd === undefined ||
       costUsd === null ||
       (typeof costUsd === 'number' && Number.isFinite(costUsd) && costUsd >= 0))

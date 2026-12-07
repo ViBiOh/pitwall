@@ -12,6 +12,7 @@ import { modelName, openCwd, serverProjects, sidebarGroups } from '../lib/select
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
 import { nameHue, hostTitle } from '../lib/host.js';
 import { currentTheme, productName, themeChoices } from '../lib/theme.js';
+import { wrapIndex } from '../lib/listbox.js';
 import { make, reconcile, setChildren, setCss } from './dom.js';
 import { icon } from './icons.js';
 
@@ -260,8 +261,8 @@ export function createSidebar({
     const current = items.findIndex((button) => button === document.activeElement);
     /** @type {Record<string, number>} */
     const targets = {
-      ArrowDown: (current + 1) % items.length,
-      ArrowUp: (current - 1 + items.length) % items.length,
+      ArrowDown: wrapIndex(current, 1, items.length),
+      ArrowUp: wrapIndex(current, -1, items.length),
       Home: 0,
       End: items.length - 1,
     };

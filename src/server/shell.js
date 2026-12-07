@@ -6,7 +6,7 @@ import {
   SHELL_KILL_GRACE_MS,
   SHELL_NAMES,
   SHELL_OUTPUT_CUT_LOOKBACK_BYTES,
-  SHELL_OUTPUT_MAX_CHARS,
+  SHELL_OUTPUT_MAX_BYTES,
   SHELL_TIMEOUT_MS,
   UNPRINTABLE_ALL_RE,
 } from './constants.js';
@@ -42,7 +42,27 @@ const NEWLINE = 0x0a;
 const LEAD_TWO = 0xc0;
 const LEAD_THREE = 0xe0;
 const LEAD_FOUR = 0xf0;
+const TWO_BYTE_SEQUENCE = 2;
+const THREE_BYTE_SEQUENCE = 3;
 const MAX_SEQUENCE_BYTES = 4;
+
+/**
+ * @param {Partial<ShellResult>} [overrides]
+ * @returns {ShellResult} the result of a command that did not run, unless overrides say otherwise
+ */
+export function blankShellResult(overrides = {}) {
+  return {
+    stdout: '',
+    stderr: '',
+    exitCode: null,
+    signal: null,
+    timedOut: false,
+    cancelled: false,
+    truncated: false,
+    durationMs: 0,
+    ...overrides,
+  };
+}
 
 /**
  * @param {Record<string, string | undefined>} env
@@ -84,9 +104,9 @@ function sequenceLength(byte) {
     return MAX_SEQUENCE_BYTES;
   }
   if (byte >= LEAD_THREE) {
-    return 3;
+    return THREE_BYTE_SEQUENCE;
   }
-  return byte >= LEAD_TWO ? 2 : 1;
+  return byte >= LEAD_TWO ? TWO_BYTE_SEQUENCE : 1;
 }
 
 /**
@@ -130,10 +150,10 @@ function tailAfterCut(bytes) {
 /**
  * Keeps the first and the last bytes and only counts the rest, so a command that prints without
  * end neither fills the memory nor gets stopped by a full pipe.
- * @param {number} maxChars
+ * @param {number} maxBytes
  */
-function createCollector(maxChars) {
-  const half = Math.floor(maxChars / 2);
+function createCollector(maxBytes) {
+  const half = Math.floor(maxBytes / 2);
   /** @type {Buffer[]} */
   const head = [];
   let headBytes = 0;
@@ -201,7 +221,7 @@ function createCollector(maxChars) {
  * @param {number} [deps.timeoutMs]
  * @param {number} [deps.killGraceMs]
  * @param {number} [deps.drainMs]
- * @param {number} [deps.maxChars] per stream
+ * @param {number} [deps.maxBytes] per stream
  * @param {() => number} [deps.now]
  * @param {typeof spawn} [deps.spawnChild]
  * @param {(pid: number, signal: NodeJS.Signals) => void} [deps.killProcess]
@@ -214,7 +234,7 @@ export function createShellRunner({
   timeoutMs = SHELL_TIMEOUT_MS,
   killGraceMs = SHELL_KILL_GRACE_MS,
   drainMs = SHELL_DRAIN_MS,
-  maxChars = SHELL_OUTPUT_MAX_CHARS,
+  maxBytes = SHELL_OUTPUT_MAX_BYTES,
   now = Date.now,
   spawnChild = spawn,
   killProcess = (pid, signal) => process.kill(pid, signal),
@@ -225,8 +245,8 @@ export function createShellRunner({
   return {
     run(command) {
       const startedAt = now();
-      const stdout = createCollector(maxChars);
-      const stderr = createCollector(maxChars);
+      const stdout = createCollector(maxBytes);
+      const stderr = createCollector(maxBytes);
       /** @type {(result: ShellResult) => void} */
       let settle = () => {};
       /** @type {Promise<ShellResult>} */

@@ -641,13 +641,15 @@ describe('store reducer', () => {
     });
 
     it('closes the popover when the tasks end or the route changes', () => {
-      const open = run([snapshot([first]), { type: 'ui/tasks', open: true }]);
-      assert.equal(open.ui.tasksOpen, true);
-      assert.equal(run([snapshot([first, second])], open).ui.tasksOpen, true);
-      assert.equal(run([snapshot([])], open).ui.tasksOpen, false);
+      const open = run([snapshot([first]), { type: 'ui/popover', popover: 'tasks' }]);
+      assert.equal(open.ui.popover, 'tasks');
+      assert.equal(run([snapshot([first, second])], open).ui.popover, 'tasks');
+      assert.equal(run([snapshot([])], open).ui.popover, null);
+      const other = run([snapshot([first]), { type: 'ui/popover', popover: 'mcp' }]);
+      assert.equal(run([snapshot([])], other).ui.popover, 'mcp');
       assert.equal(
-        run([{ type: 'route/changed', route: { view: 'home' } }], open).ui.tasksOpen,
-        false,
+        run([{ type: 'route/changed', route: { view: 'home' } }], open).ui.popover,
+        null,
       );
     });
   });
@@ -704,25 +706,18 @@ describe('store reducer', () => {
 
     it('closes the panel when the route changes', () => {
       const next = run([
-        { type: 'ui/mcp', open: true },
+        { type: 'ui/popover', popover: 'mcp' },
         { type: 'route/changed', route: { view: 'home' } },
       ]);
-      assert.equal(next.ui.mcpOpen, false);
+      assert.equal(next.ui.popover, null);
     });
 
     it('opens and closes the terminal popover, and closes it when the route changes', () => {
-      const opened = run([{ type: 'ui/terminal', open: true }]);
-      assert.equal(opened.ui.terminalOpen, true);
-      assert.equal(run([{ type: 'ui/terminal', open: false }], opened).ui.terminalOpen, false);
+      const opened = run([{ type: 'ui/popover', popover: 'terminal' }]);
+      assert.equal(opened.ui.popover, 'terminal');
+      assert.equal(run([{ type: 'ui/popover', popover: null }], opened).ui.popover, null);
       const moved = run([{ type: 'route/changed', route: { view: 'home' } }], opened);
-      assert.equal(moved.ui.terminalOpen, false);
-    });
-
-    it('opens the skills popover and closes it when the route changes', () => {
-      const opened = run([{ type: 'ui/skills', open: true }]);
-      assert.equal(opened.ui.skillsOpen, true);
-      const moved = run([{ type: 'route/changed', route: { view: 'home' } }], opened);
-      assert.equal(moved.ui.skillsOpen, false);
+      assert.equal(moved.ui.popover, null);
     });
 
     it('keeps a rename across the route to its own session only', () => {
@@ -740,10 +735,18 @@ describe('store reducer', () => {
     });
 
     it('opens the compact popover and closes it when the route changes', () => {
-      const opened = run([{ type: 'ui/compact', open: true }]);
-      assert.equal(opened.ui.compactOpen, true);
+      const opened = run([{ type: 'ui/popover', popover: 'compact' }]);
+      assert.equal(opened.ui.popover, 'compact');
       const moved = run([{ type: 'route/changed', route: { view: 'home' } }], opened);
-      assert.equal(moved.ui.compactOpen, false);
+      assert.equal(moved.ui.popover, null);
+    });
+
+    it('opening a popover closes the one that was open', () => {
+      const next = run([
+        { type: 'ui/popover', popover: 'terminal' },
+        { type: 'ui/popover', popover: 'compact' },
+      ]);
+      assert.equal(next.ui.popover, 'compact');
     });
   });
 

@@ -1,12 +1,6 @@
-import { ICON_LARGE } from '../constants.js';
-import { resolveKey } from '../lib/keymap.js';
 import { make } from './dom.js';
-import { icon } from './icons.js';
+import { createOverlay, dialogHead } from './overlay.js';
 import { IS_APPLE } from './platform.js';
-import { closeOnBackdrop } from './trap.js';
-
-/** @typedef {import('../lib/keymap.js').Command} Command */
-/** @typedef {import('../lib/keymap.js').KeyContext} KeyContext */
 
 const ALT = IS_APPLE ? '⌥' : 'Alt+';
 const SHIFT = IS_APPLE ? '⇧' : 'Shift+';
@@ -35,18 +29,16 @@ const SHORTCUTS = [
 ];
 
 /**
- * @param {{onClose: () => void}} deps
+ * @param {object} deps
+ * @param {() => void} deps.onClose
+ * @param {() => void} deps.fallbackFocus takes the focus when the control that opened the help is gone
  */
-export function createHelp({ onClose }) {
-  const closeButton = make(
-    'button',
-    { type: 'button', class: 'icon-button', 'aria-label': 'Close' },
-    icon('x', ICON_LARGE),
-  );
+export function createHelp({ onClose, fallbackFocus }) {
+  const head = dialogHead({ title: 'Keyboard shortcuts', onClose });
   const panel = make(
     'div',
     { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Keyboard shortcuts' },
-    make('div', { class: 'dialog-head' }, make('h2', null, 'Keyboard shortcuts'), closeButton),
+    head.el,
     make(
       'table',
       { class: 'shortcuts' },
@@ -64,40 +56,14 @@ export function createHelp({ onClose }) {
       ),
     ),
   );
-  const root = make('div', { class: 'overlay', hidden: true }, panel);
-  closeButton.addEventListener('click', () => onClose());
-  closeOnBackdrop(root, onClose);
+  const overlay = createOverlay({ panel, onClose, fallbackFocus });
   return {
-    el: root,
+    el: overlay.el,
     /** @param {boolean} open */
     update(open) {
-      const wasHidden = root.hidden;
-      root.hidden = !open;
-      if (open && wasHidden) {
-        closeButton.focus();
+      if (overlay.toggle(open) === 'opened') {
+        head.closeButton.focus();
       }
     },
   };
-}
-
-/**
- * @param {object} deps
- * @param {(event: KeyboardEvent) => KeyContext} deps.getContext
- * @param {(command: Command) => void} deps.onCommand
- * @returns {() => void} uninstall
- */
-export function installKeyboard({ getContext, onCommand }) {
-  /** @param {KeyboardEvent} event */
-  const listener = (event) => {
-    const resolved = resolveKey(event, getContext(event));
-    if (resolved === null) {
-      return;
-    }
-    if (resolved.prevent) {
-      event.preventDefault();
-    }
-    onCommand(resolved.command);
-  };
-  document.addEventListener('keydown', listener);
-  return () => document.removeEventListener('keydown', listener);
 }

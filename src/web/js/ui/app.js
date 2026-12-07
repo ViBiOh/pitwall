@@ -1,5 +1,13 @@
 import { TICK_MS } from '../constants.js';
-import { cleanupCap, sidebarOrder } from '../lib/selectors.js';
+import {
+  cleanupCap,
+  hasModal,
+  isBusy,
+  openOverlays,
+  openSummary,
+  sidebarOrder,
+} from '../lib/selectors.js';
+import { wrapIndex } from '../lib/listbox.js';
 import { make, setChildren } from './dom.js';
 import { createComposer } from './composer.js';
 import { createHeader } from './header.js';
@@ -11,7 +19,7 @@ import { createImageViewer } from './image-viewer.js';
 import { createLogin } from './login.js';
 import { createPicker } from './picker.js';
 import { createPinned } from './permission-card.js';
-import { createHelp } from './shortcuts.js';
+import { createHelp } from './help.js';
 import { createSidebar } from './sidebar.js';
 import { setCopyFailureHandler } from './copy-button.js';
 import { createToast } from './toast.js';
@@ -66,15 +74,11 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(open: boolean) => void} setHelp
  * @property {(open: boolean) => void} setPicker
  * @property {(open: boolean) => void} setSwitcher
- * @property {(open: boolean) => void} setTasks
- * @property {(open: boolean) => void} setMcp
- * @property {(open: boolean) => void} setSkills
+ * @property {(popover: import('../lib/store.js').Popover|null) => void} setPopover
  * @property {(sessionId: string) => Promise<import('../../../protocol.js').Skill[]|string>} loadSkills  the skills, also kept in the store, or why they could not be read
  * @property {(sessionId: string) => void} startRename  opens the session with its title ready to edit
  * @property {(sessionId: string, title: string) => Promise<string|null>} renameSession  the server's complaint, else null once renamed
  * @property {() => void} endRename
- * @property {(open: boolean) => void} setTerminal
- * @property {(open: boolean) => void} setCompact
  * @property {(sessionId: string) => Promise<void>} compact
  * @property {(open: boolean) => void} setActivity
  * @property {(key: string, text: string) => void} changeDraft
@@ -124,16 +128,11 @@ export function createApp({ store, actions, root }) {
     onResume: actions.resume,
     onClose: actions.closeSession,
     onBell: actions.toggleNotify,
-    onTasks: actions.setTasks,
-    onMcp: actions.setMcp,
-    onSkills: actions.setSkills,
-    loadSkills: actions.loadSkills,
+    onPopover: actions.setPopover,
     onRenameStart: actions.startRename,
     onRename: actions.renameSession,
     onRenameEnd: actions.endRename,
     onActivity: actions.setActivity,
-    onTerminal: actions.setTerminal,
-    onCompactOpen: actions.setCompact,
     onCompact: actions.compact,
     mcp: actions,
   });
@@ -148,7 +147,10 @@ export function createApp({ store, actions, root }) {
   });
   const banner = createConnectionBanner({ onRetry: actions.retryStream, onReload: actions.reload });
   const activity = createActivityPanel({ onClose: () => actions.setActivity(false) });
-  const help = createHelp({ onClose: () => actions.setHelp(false) });
+  const help = createHelp({
+    onClose: () => actions.setHelp(false),
+    fallbackFocus: () => composer.focus(),
+  });
   const picker = createPicker({
     onCancel: () => actions.setPicker(false),
     onStart: async (path) => {
@@ -240,6 +242,12 @@ export function createApp({ store, actions, root }) {
       return;
     }
     show(layout);
+    const modal = hasModal(openOverlays(state, false));
+    // Browsers drop focus() into an inert page and blur what goes inert, so the page is freed
+    // before the updates that focus the composer and made inert after the overlays saw their opener.
+    if (!modal) {
+      setBehindInert(false);
+    }
     layout.dataset.drawer = state.ui.drawerOpen ? 'open' : 'closed';
     sidebar.update(state, Date.now());
     header.update(state);
@@ -248,18 +256,47 @@ export function createApp({ store, actions, root }) {
     pinned.update(state);
     layout.dataset.activity = activity.update(state) ? 'open' : 'closed';
     picker.update(state, state.ui.pickerOpen);
-    switcher.update(state, state.ui.switcherOpen);
     composer.update(state);
     help.update(state.ui.helpOpen);
     deleteDialog.update(state.ui.dialog);
     cleanupDialog.update(state.ui.dialog, cleanupCap(state));
     imageViewer.update(state.ui.dialog);
+    // After the overlays it replaces, so their focus return comes first and the search box keeps it
+    switcher.update(state, state.ui.switcherOpen);
     toast.update(state.ui);
     wakeOverlay.update(state.ui.wake);
-    const modal =
-      state.ui.dialog !== null || state.ui.pickerOpen || state.ui.switcherOpen || state.ui.helpOpen;
+    if (modal) {
+      setBehindInert(true);
+    }
+  }
+
+  /** @type {Record<import('../lib/selectors.js').Overlay, () => void>} */
+  const closers = {
+    dialog: () => actions.closeDialog(),
+    activity: () => actions.setActivity(false),
+    picker: () => actions.setPicker(false),
+    switcher: () => actions.setSwitcher(false),
+    help: () => actions.setHelp(false),
+    tasks: () => actions.setPopover(null),
+    mcp: () => actions.setPopover(null),
+    terminal: () => actions.setPopover(null),
+    compact: () => actions.setPopover(null),
+    drawer: () => actions.setDrawer(false),
+  };
+
+  /** @param {AppState} state */
+  function closeOverlays(state) {
+    for (const name of openOverlays(state, false)) {
+      if (name !== 'drawer') {
+        closers[name]();
+      }
+    }
+  }
+
+  /** @param {boolean} inert */
+  function setBehindInert(inert) {
     for (const behind of [sidebar.el, main, activity.el]) {
-      behind.inert = modal;
+      behind.inert = inert;
     }
   }
 
@@ -288,9 +325,7 @@ export function createApp({ store, actions, root }) {
     const { route } = state;
     const current = route.view === 'session' ? ids.indexOf(route.id) : -1;
     const next =
-      current === -1 && direction < 0
-        ? ids.length - 1
-        : (current + direction + ids.length) % ids.length;
+      current === -1 && direction < 0 ? ids.length - 1 : wrapIndex(current, direction, ids.length);
     actions.openSession(ids[next]);
   }
 
@@ -316,30 +351,14 @@ export function createApp({ store, actions, root }) {
       const inEditable =
         target instanceof HTMLElement &&
         (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
-      const { route } = state;
-      const summary =
-        route.view === 'session'
-          ? state.sessions.find((session) => session.id === route.id)
-          : undefined;
       const inComposer = composer.isFocused();
       return {
         inComposer,
         composerEmpty: inComposer && composer.isEmpty(),
         inEditable,
-        overlayOpen:
-          state.ui.helpOpen ||
-          state.ui.drawerOpen ||
-          state.ui.pickerOpen ||
-          state.ui.switcherOpen ||
-          state.ui.dialog !== null ||
-          state.ui.tasksOpen ||
-          state.ui.mcpOpen ||
-          state.ui.skillsOpen ||
-          state.ui.terminalOpen ||
-          state.ui.compactOpen ||
-          activity.hasFocus(),
+        overlayOpen: openOverlays(state, activity.hasFocus()).length > 0,
         justComposed: composer.justComposed(),
-        busy: summary?.status === 'running' || summary?.status === 'awaiting',
+        busy: isBusy(openSummary(state)),
         interruptible:
           inComposer ||
           target === document.body ||
@@ -355,29 +374,7 @@ export function createApp({ store, actions, root }) {
           composer.submit();
           break;
         case 'close':
-          if (state.ui.dialog !== null) {
-            actions.closeDialog();
-          } else if (activity.hasFocus()) {
-            actions.setActivity(false);
-          } else if (state.ui.pickerOpen) {
-            actions.setPicker(false);
-          } else if (state.ui.switcherOpen) {
-            actions.setSwitcher(false);
-          } else if (state.ui.helpOpen) {
-            actions.setHelp(false);
-          } else if (state.ui.tasksOpen) {
-            actions.setTasks(false);
-          } else if (state.ui.mcpOpen) {
-            actions.setMcp(false);
-          } else if (state.ui.skillsOpen) {
-            actions.setSkills(false);
-          } else if (state.ui.terminalOpen) {
-            actions.setTerminal(false);
-          } else if (state.ui.compactOpen) {
-            actions.setCompact(false);
-          } else {
-            actions.setDrawer(false);
-          }
+          closers[openOverlays(state, activity.hasFocus())[0] ?? 'drawer']();
           break;
         case 'interrupt':
           actions.interrupt();
@@ -405,7 +402,9 @@ export function createApp({ store, actions, root }) {
           moveSelection(1);
           break;
         case 'quickSwitch':
-          actions.setPicker(false);
+          if (!state.ui.switcherOpen) {
+            closeOverlays(state);
+          }
           actions.setSwitcher(!state.ui.switcherOpen);
           break;
         case 'focusComposer':
