@@ -412,14 +412,13 @@ test('a resumed session loads the models and measures the context before any mes
   assert.equal(queries[0].calls.supportedModels, 1);
 });
 
-test('the cost spent before a restart stays, and the new spend adds to it', async () => {
+test('the cost spent before a restart shows until Claude Code reports the total it carries on from', async () => {
   const { manager, queries } = setup();
   const session = await manager.create({ costUsd: 1.25 });
   assert.equal(summaryOf(session).costUsd, 1.25);
-  queries[0].emit(result({ costUsd: 0.5 }));
+  queries[0].emit(result({ costUsd: 1.75 }));
   await settle();
-  assert.equal(summaryOf(session).costUsd, 1.75);
-  assert.equal(session.liveEntry().costUsd, 1.75);
+  assert.deepEqual([summaryOf(session).costUsd, session.liveEntry().costUsd], [1.75, 1.75]);
 });
 
 test('a restored model is saved for the next restart before the model list applies it', async () => {

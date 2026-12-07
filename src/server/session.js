@@ -105,7 +105,6 @@ export class LiveSession {
   #effort;
   /** @type {number | null} */
   #costUsd = null;
-  #costBefore = 0;
   /** @type {ContextUsage | null} */
   #context = null;
   /** @type {string | null} */
@@ -135,7 +134,7 @@ export class LiveSession {
    * @param {boolean} [deps.shell] the prompt is a `!` command
    * @param {string | null} [deps.model] picked once Claude Code offers it, as after a restart
    * @param {EffortLevel | null} [deps.effort] null leaves the model's default
-   * @param {number | null} [deps.costUsd] spent before a restart, which a new Claude Code process does not count
+   * @param {number | null} [deps.costUsd] spent before a restart, shown until the first result: a resumed Claude Code carries on from the total its transcript saved
    */
   constructor({
     sessionId,
@@ -194,7 +193,6 @@ export class LiveSession {
     this.#wantedModel = model;
     this.#effort = effort;
     this.#costUsd = costUsd;
-    this.#costBefore = costUsd ?? 0;
     this.#readBranch = readBranch;
     this.#resumedFromBranch = resumedFromBranch;
     this.#title = title ?? 'New session';
@@ -621,7 +619,7 @@ export class LiveSession {
         break;
       case 'turn':
         this.#turns += 1;
-        this.#costUsd = output.costUsd === null ? this.#costUsd : this.#costBefore + output.costUsd;
+        this.#costUsd = output.costUsd ?? this.#costUsd;
         this.#turnActive = (output.queuedTurnCount ?? 0) > 0;
         this.#unstarted = 0;
         this.#outbox.dropAnswered(output.queuedTurnCount);

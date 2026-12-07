@@ -153,7 +153,7 @@ export function createSessionManager({
 
     ids: () => new Set(sessions.keys()),
 
-    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  model is picked once Claude Code offers it, costUsd was spent before a restart; shell makes the prompt a `!` command */
+    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  model is picked once Claude Code offers it, costUsd was spent before a restart, shown until the first turn ends; shell makes the prompt a `!` command */
     async create({
       permissionMode,
       resume,

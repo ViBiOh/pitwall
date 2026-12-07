@@ -48,7 +48,7 @@
  * @property {number} queued             messages waiting behind the running turn or `!` command, `!` commands included; may count one Claude Code already took mid turn until that turn ends
  * @property {number} backgroundTasks    live background tasks (subagents, shells, monitors), at most MAX_TASKS
  * @property {string|null} attention     what the oldest pending request is about: the tool name, never text written by the model; "Sign in to <server>" for a link and "Auto mode: <tool>" for a classifier review
- * @property {number|null} costUsd       latest cumulative total_cost_usd, plus what a session restored after a restart had spent before it
+ * @property {number|null} costUsd       latest cumulative total_cost_usd, which a resumed session carries on from its transcript; a session restored after a restart shows what it had spent until its first turn ends
  * @property {string|null} error         set when status is 'failed'
  */
 
