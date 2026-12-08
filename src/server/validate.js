@@ -81,6 +81,18 @@ function readText(value, field, max, { allowBlank = false } = {}) {
 
 /**
  * @param {unknown} value
+ * @returns {import('../protocol.js').EffortLevel}
+ */
+function readEffort(value) {
+  const effort = EFFORT_LEVELS.find((level) => level === value);
+  if (effort === undefined) {
+    throw badRequest('"effort" is not a known level');
+  }
+  return effort;
+}
+
+/**
+ * @param {unknown} value
  * @param {string} field
  */
 function readUuid(value, field) {
@@ -198,7 +210,7 @@ function readShell(raw, textField) {
 /**
  * @param {unknown} body
  * @param {PermissionMode[]} modes
- * @returns {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string}}
+ * @returns {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string, startModel?: string, effort?: import('../protocol.js').EffortLevel}} startModel: whether Claude Code offers it is the manager's call
  */
 export function parseCreateSession(body, modes) {
   const raw = readObject(body ?? {}, [
@@ -208,6 +220,8 @@ export function parseCreateSession(body, modes) {
     'images',
     'shell',
     'cwd',
+    'model',
+    'effort',
   ]);
   if (raw.resume !== undefined && raw.cwd !== undefined) {
     throw badRequest('"cwd" cannot be combined with "resume": a resumed session keeps its own');
@@ -225,6 +239,10 @@ export function parseCreateSession(body, modes) {
     }),
     ...(images.length > 0 && { images }),
     ...(shell && { shell: true }),
+    ...(raw.model !== undefined && {
+      startModel: readText(raw.model, 'model', MODEL_TEXT_MAX_CHARS),
+    }),
+    ...(raw.effort !== undefined && { effort: readEffort(raw.effort) }),
   };
 }
 
@@ -269,11 +287,7 @@ export function parseSetModel(body) {
  */
 export function parseSetEffort(body) {
   const raw = readObject(body, ['effort']);
-  const effort = raw.effort === null ? null : EFFORT_LEVELS.find((level) => level === raw.effort);
-  if (effort === undefined) {
-    throw badRequest('"effort" is not a known level');
-  }
-  return { effort };
+  return { effort: raw.effort === null ? null : readEffort(raw.effort) };
 }
 
 /**

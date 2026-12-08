@@ -4,6 +4,7 @@ import {
   LOG_MAX_BYTES,
   LOG_MAX_EVENTS,
   LOG_REASON_MAX_CHARS,
+  MODEL_TEXT_MAX_CHARS,
   PERMISSION_HOOK_TIMEOUT_SECONDS,
   PERMISSION_MODES,
   SHORT_ID_CHARS,
@@ -21,6 +22,7 @@ import { createOutbox } from './outbox.js';
 import { createPermissionBroker } from './permission-broker.js';
 import { createScrubber } from './scrub.js';
 import { toSkills } from './skills.js';
+import { cleanText } from './text.js';
 import { createTrace } from './trace.js';
 
 /** @typedef {import('./sdk.js').Agent} Agent */
@@ -42,6 +44,8 @@ import { createTrace } from './trace.js';
  * @returns {PermissionMode | undefined}
  */
 const knownMode = (value) => PERMISSION_MODES.find((mode) => mode === value);
+
+const SETTING_SOURCES = /** @type {const} */ (['user', 'project', 'local']);
 
 /**
  * @param {string | null | undefined} value
@@ -101,6 +105,8 @@ export class LiveSession {
   #model = null;
   /** @type {string | null} */
   #wantedModel;
+  // Read from where Claude Code would read it, not reported by Claude Code itself
+  #modelGuessed = false;
   /** @type {EffortLevel | null} */
   #effort;
   /** @type {number | null} */
@@ -132,6 +138,7 @@ export class LiveSession {
    * @param {string | null} deps.prompt
    * @param {ImageAttachment[]} deps.images
    * @param {boolean} [deps.shell] the prompt is a `!` command
+   * @param {string | null} [deps.startModel] an offered model value the session starts on
    * @param {string | null} [deps.model] picked once Claude Code offers it, as after a restart
    * @param {EffortLevel | null} [deps.effort] null leaves the model's default
    * @param {number | null} [deps.costUsd] spent before a restart, shown until the first result: a resumed Claude Code carries on from the total its transcript saved
@@ -157,6 +164,7 @@ export class LiveSession {
     prompt,
     images,
     shell = false,
+    startModel = null,
     model = null,
     effort = null,
     costUsd = null,
@@ -190,6 +198,7 @@ export class LiveSession {
     this.#now = now;
     this.#onChange = onChange;
     this.#mode = permissionMode;
+    this.#model = startModel;
     this.#wantedModel = model;
     this.#effort = effort;
     this.#costUsd = costUsd;
@@ -212,12 +221,13 @@ export class LiveSession {
       options: {
         cwd,
         env,
-        settingSources: ['user', 'project', 'local'],
+        settingSources: [...SETTING_SOURCES],
         systemPrompt: { type: 'preset', preset: 'claude_code' },
         includePartialMessages: true,
         includeHookEvents: true,
         agentProgressSummaries: true,
         permissionMode,
+        ...(startModel !== null && { model: startModel }),
         ...(effort !== null && { effort }),
         disallowedTools: buildDenyRules(config),
         sandbox: { filesystem: { denyRead: buildSandboxDenyRead(config) } },
@@ -254,6 +264,9 @@ export class LiveSession {
     }
     void this.#pump(log);
     void this.#refreshBranch();
+    if (startModel === null) {
+      void this.#readStartModel(env);
+    }
   }
 
   get log() {
@@ -447,7 +460,7 @@ export class LiveSession {
       id: this.#sdkSessionId ?? this.id,
       permissionMode: this.#mode,
       // A restored model waits for the model list, and a restart meanwhile must keep it
-      model: this.#model ?? this.#wantedModel,
+      model: this.#modelGuessed ? this.#wantedModel : (this.#model ?? this.#wantedModel),
       effort: this.#effort,
       costUsd: this.#costUsd,
     };
@@ -473,6 +486,7 @@ export class LiveSession {
       throw new DomainError('model_rejected', 'Claude Code refused that model');
     }
     this.#model = model;
+    this.#modelGuessed = false;
     this.#onChange();
     void this.#measureContext();
     return model;
@@ -607,7 +621,10 @@ export class LiveSession {
         break;
       case 'meta':
         this.#sdkSessionId = output.sdkSessionId ?? this.#sdkSessionId;
-        this.#model = output.model ?? this.#model;
+        if (output.model !== undefined) {
+          this.#model = output.model;
+          this.#modelGuessed = false;
+        }
         this.#effort = knownEffort(output.effort) ?? this.#effort;
         this.#mode = knownMode(output.permissionMode) ?? this.#mode;
         this.#onChange();
@@ -655,6 +672,34 @@ export class LiveSession {
     }
   }
 
+  /**
+   * Claude Code names its model only in system/init, which comes with the first message, so until
+   * then the session shows the one it starts on, read where Claude Code reads it.
+   * @param {Record<string, string | undefined>} env
+   */
+  async #readStartModel(env) {
+    let model = env.ANTHROPIC_MODEL || null;
+    if (model === null) {
+      try {
+        const resolved = await this.#agent.resolveSettings({
+          cwd: this.cwd,
+          settingSources: [...SETTING_SOURCES],
+        });
+        model = typeof resolved.effective.model === 'string' ? resolved.effective.model : null;
+      } catch (err) {
+        this.#traceFailure('settings read failed', err);
+      }
+    }
+    if (this.#model !== null || this.#closing || this.#failed) {
+      return;
+    }
+    // A name cleaning would change is not the value Claude Code offers, so the select could not match it
+    this.#model =
+      model !== null && cleanText(model, MODEL_TEXT_MAX_CHARS) === model ? model : 'default';
+    this.#modelGuessed = true;
+    this.#onChange();
+  }
+
   async #loadModels() {
     let infos;
     try {
@@ -675,7 +720,7 @@ export class LiveSession {
     this.#wantedModel = null;
     if (
       wanted !== null &&
-      wanted !== this.#model &&
+      (this.#modelGuessed || wanted !== this.#model) &&
       this.#models.some(({ value }) => value === wanted)
     ) {
       this.setModel(wanted).catch((err) => this.#traceFailure('model restore failed', err));

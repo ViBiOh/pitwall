@@ -108,6 +108,10 @@ test('create session: accepted bodies', () => {
       input: { images: Array.from({ length: MAX_IMAGES }, () => attachment()) },
       expected: { images: Array.from({ length: MAX_IMAGES }, () => attachment()) },
     },
+    'a model and an effort to start on': {
+      input: { model: 'sonnet', effort: 'high' },
+      expected: { startModel: 'sonnet', effort: 'high' },
+    },
   });
 });
 
@@ -140,6 +144,10 @@ test('create session: refused bodies', () => {
       input: { images: Array.from({ length: MAX_IMAGES + 1 }, () => attachment()) },
       error: BAD,
     },
+    'a blank model': { input: { model: ' ' }, error: BAD },
+    'a model that is not text': { input: { model: 5 }, error: BAD },
+    'an unknown effort': { input: { effort: 'turbo' }, error: BAD },
+    'the default effort, which is leaving it out': { input: { effort: null }, error: BAD },
   });
 });
 

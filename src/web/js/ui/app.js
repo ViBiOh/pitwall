@@ -67,6 +67,8 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(mode: PermissionMode) => void} setDraftMode
  * @property {(sessionId: string, model: string) => Promise<{model: string}|null>} setModel  the model now in effect, null when the change failed
  * @property {(sessionId: string, effort: EffortLevel|null) => Promise<{effort: EffortLevel|null}|null>} setEffort  the level now in effect, null when the change failed
+ * @property {(model: string) => void} setDraftModel
+ * @property {(effort: EffortLevel|null) => void} setDraftEffort
  * @property {(sessionId: string, requestId: string, body: DecisionBody) => Promise<boolean>} decide
  * @property {(sessionId: string) => void} resume
  * @property {(sessionId: string) => void} closeSession
@@ -128,6 +130,8 @@ export function createApp({ store, actions, root }) {
     onDraftMode: actions.setDraftMode,
     onModel: actions.setModel,
     onEffort: actions.setEffort,
+    onDraftModel: actions.setDraftModel,
+    onDraftEffort: actions.setDraftEffort,
     onResume: actions.resume,
     onClose: actions.closeSession,
     onBell: actions.toggleNotify,

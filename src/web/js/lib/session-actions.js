@@ -14,6 +14,17 @@ function modeOf(state) {
 }
 
 /**
+ * @param {AppState} state
+ * @returns {{model?: string, effort?: import('../../../protocol.js').EffortLevel}} nothing picked leaves the defaults
+ */
+function picksOf(state) {
+  return {
+    ...(state.draftModel !== null && { model: state.draftModel }),
+    ...(state.draftEffort !== null && { effort: state.draftEffort }),
+  };
+}
+
+/**
  * @param {string} text
  * @param {ImageAttachment[]} images
  * @param {boolean} shell
@@ -52,6 +63,7 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
         } else if (route.view === 'draft') {
           const created = await api.createSession({
             ...modeOf(state),
+            ...picksOf(state),
             cwd: newSessionCwd(state),
             ...promptOf(text, images, shell),
           });

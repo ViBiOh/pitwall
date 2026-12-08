@@ -36,7 +36,7 @@
  * @property {string} title
  * @property {SessionStatus} status
  * @property {PermissionMode} permissionMode   mode actually in effect as Claude Code reports it
- * @property {string|null} model        what system/init reported, then the ModelOption value last picked
+ * @property {string|null} model        the model the session started with, as ANTHROPIC_MODEL, the settings or the create request name it, else 'default'; then what system/init reported, then the ModelOption value last picked
  * @property {EffortLevel|null} effort  what system/init reported when it does, then the level last picked; null is the model's default
  * @property {string|null} gitBranch    branch of the session directory, a short commit id when detached, null outside a repository or before the first read
  * @property {string|null} resumedFromBranch   branch the transcript recorded last, null for a new session or when none was recorded
@@ -70,6 +70,7 @@
  * @property {string} description        clamped to SKILL_TEXT_MAX_CHARS, may be empty
  * @property {string} argumentHint       e.g. "<file>", clamped to SKILL_TEXT_MAX_CHARS, may be empty
  */
+/** @typedef {{models: ModelOption[]}} ModelsResult  GET /api/models, the list the latest session reported since the server started, empty before any did */
 /** @typedef {{skills: Skill[]}} SkillsResult  GET /api/sessions/:id/skills, sorted by name, at most MAX_SKILLS */
 
 /** @typedef {'connected'|'failed'|'needs-auth'|'pending'|'disabled'} McpStatus */
@@ -192,7 +193,7 @@
 /** @typedef {{sessionId: string, entry: TraceEntry}} TraceData  only with ?trace=1; the whole retained ring is replayed oldest first after the tasks frame on every connect, then live entries */
 
 /** Request and response bodies */
-/** @typedef {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string}} CreateSessionBody  cwd is absolute and not allowed with resume; prompt may be blank only with images; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images */
+/** @typedef {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string, model?: string, effort?: EffortLevel}} CreateSessionBody  cwd is absolute and not allowed with resume; model is a value of GET /api/models and effort a level of that model, or of the default one without model; prompt may be blank only with images; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images */
 /** @typedef {{text: string, images?: ImageAttachment[], shell?: boolean}} SendMessageBody  1 to MAX_IMAGES images or omit; text may be blank only with images; shell: true runs text (without the `!`) as a `!` command and needs non-blank text and no images */
 /** @typedef {{permissionMode: PermissionMode}} SetModeBody */
 /** @typedef {{model: string}} SetModelBody  a ModelOption value of the session; answers 200 the same shape with the model now in effect */

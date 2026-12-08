@@ -105,6 +105,14 @@ async function loadHistory(sessionId) {
   }
 }
 
+// Read each time the new session view opens: the list follows the sessions that ran since
+function loadDraftModels() {
+  api.models().then(
+    ({ models }) => dispatch({ type: 'draftModels/loaded', models }),
+    (err) => toast(explain(err)),
+  );
+}
+
 function ensureRouteData() {
   const state = store.getState();
   const { route } = state;
@@ -412,6 +420,12 @@ const actions = {
       return null;
     }
   },
+  setDraftModel(model) {
+    dispatch({ type: 'draftModel/changed', model });
+  },
+  setDraftEffort(effort) {
+    dispatch({ type: 'draftEffort/changed', effort });
+  },
   async setEffort(sessionId, effort) {
     try {
       return await api.setEffort(sessionId, effort);
@@ -546,9 +560,13 @@ const connector = createConnector({
 });
 
 function syncRoute() {
-  dispatch({ type: 'route/changed', route: parseRoute(location.hash) });
+  const route = parseRoute(location.hash);
+  dispatch({ type: 'route/changed', route });
   streams.sync();
   ensureRouteData();
+  if (route.view === 'draft') {
+    loadDraftModels();
+  }
 }
 
 function retryRefusedStream() {

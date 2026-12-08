@@ -584,6 +584,64 @@ test('setModel refuses what the session cannot switch to', async () => {
   }
 });
 
+test('before init, the model is the one Claude Code starts on, and init replaces it', async () => {
+  /** @type {Record<string, {env?: Record<string, string>, settings?: Record<string, unknown>, settingsError?: Error, shown: string, traced: boolean}>} */
+  const cases = {
+    'ANTHROPIC_MODEL first': {
+      env: { ANTHROPIC_MODEL: 'claude-env' },
+      settings: { model: 'sonnet' },
+      shown: 'claude-env',
+      traced: false,
+    },
+    'then the model of the settings': {
+      settings: { model: 'sonnet' },
+      shown: 'sonnet',
+      traced: false,
+    },
+    'else the default': { shown: 'default', traced: false },
+    'a model of the settings that is not clean text': {
+      settings: { model: 'son\nnet' },
+      shown: 'default',
+      traced: false,
+    },
+    'settings that cannot be read': {
+      settingsError: new Error('broken'),
+      shown: 'default',
+      traced: true,
+    },
+  };
+  for (const [name, { env, settings, settingsError, shown, traced }] of Object.entries(cases)) {
+    const { manager, queries } = setup({ env, agentOptions: { settings, settingsError } });
+    const session = await manager.create({});
+    await settle();
+    assert.equal(summaryOf(session).model, shown, name);
+    assert.equal(session.liveEntry().model, null, `${name}: a guess is not saved for a restart`);
+    assert.equal(
+      session.trace.all().some((entry) => entry.title === 'settings read failed'),
+      traced,
+      name,
+    );
+    queries[0].emit(init({ model: 'claude-opus-5-5' }));
+    await settle();
+    assert.deepEqual(
+      [summaryOf(session).model, session.liveEntry().model],
+      ['claude-opus-5-5', 'claude-opus-5-5'],
+      name,
+    );
+  }
+});
+
+test('a model to start on goes to Claude Code and shows before init', async () => {
+  const { manager, queries, settingsCalls } = setup();
+  const session = await manager.create({ startModel: 'sonnet', effort: 'high' });
+  await settle();
+  assert.deepEqual(
+    [queries[0].options.model, queries[0].options.effort, summaryOf(session).model],
+    ['sonnet', 'high', 'sonnet'],
+  );
+  assert.equal(settingsCalls.length, 0);
+});
+
 test('the effort comes from the start, then from init when it reports one', async () => {
   /** @type {Record<string, {effort: import('../../src/protocol.js').EffortLevel | null, reported?: string | null, option: unknown, shown: string | null}>} */
   const cases = {

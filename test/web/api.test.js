@@ -82,6 +82,12 @@ describe('createApi', () => {
       url: '/api/sessions/abc/model',
       body: { model: 'sonnet' },
     },
+    models: {
+      call: (api) => api.models(),
+      method: 'GET',
+      url: '/api/models',
+      body: undefined,
+    },
     setEffort: {
       call: (api) => api.setEffort('abc', 'xhigh'),
       method: 'POST',

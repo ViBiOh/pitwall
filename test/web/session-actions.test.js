@@ -89,6 +89,31 @@ describe('session actions send', () => {
     assert.deepEqual(log, ['adopt new']);
   });
 
+  it('starts on the model and effort picked for the draft, and leaves out what was not', async () => {
+    /** @type {Record<string, {actions: import('../../src/web/js/lib/store.js').Action[], want: Record<string, string>}>} */
+    const cases = {
+      'both picked': {
+        actions: [
+          { type: 'draftModel/changed', model: 'sonnet' },
+          { type: 'draftEffort/changed', effort: 'high' },
+        ],
+        want: { model: 'sonnet', effort: 'high' },
+      },
+      'nothing picked': { actions: [], want: {} },
+    };
+    for (const [name, { actions: picks, want }] of Object.entries(cases)) {
+      created = [];
+      state = run(picks, draftState());
+      await actions.send('hi', []);
+      const { model, effort } = created[0];
+      assert.deepEqual(
+        { ...(model !== undefined && { model }), ...(effort !== undefined && { effort }) },
+        want,
+        name,
+      );
+    }
+  });
+
   it('leaves the mode out before the server info arrives', async () => {
     state = { ...draftState(), draftMode: null };
     await actions.send('hi', []);

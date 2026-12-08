@@ -195,6 +195,8 @@ export function createApi({
      * @returns {Promise<SetModelBody>}
      */
     setModel: (sessionId, model) => request('POST', `${session(sessionId)}/model`, { model }),
+    /** @returns {Promise<import('../../../protocol.js').ModelsResult>} */
+    models: () => request('GET', '/api/models'),
     /**
      * @param {string} sessionId
      * @param {EffortLevel|null} effort null for the model's default

@@ -49,6 +49,8 @@ export function createSessionManager({
   const locked = new Set();
   let closed = false;
   let historyRevision = 0;
+  /** @type {import('../protocol.js').ModelOption[]} what a new session can start on, before it runs */
+  let offered = [];
   /** @type {ReturnType<typeof setTimeout> | null} */
   let timer = null;
 
@@ -153,7 +155,27 @@ export function createSessionManager({
 
     ids: () => new Set(sessions.keys()),
 
-    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  model is picked once Claude Code offers it, costUsd was spent before a restart, shown until the first turn ends; shell makes the prompt a `!` command */
+    offeredModels: () => offered,
+
+    /**
+     * What a person picks for a new session; a restored session keeps what it had, offered or not.
+     * Without a model, the level must suit the default one, the model a session starts on.
+     * @param {{startModel?: string, effort?: EffortLevel}} picks
+     */
+    assertOffered({ startModel, effort }) {
+      if (startModel === undefined && effort === undefined) {
+        return;
+      }
+      const option = offered.find((candidate) => candidate.value === (startModel ?? 'default'));
+      if (startModel !== undefined && option === undefined) {
+        throw new DomainError('bad_request', 'Claude Code does not offer that model here');
+      }
+      if (effort !== undefined && option !== undefined && !option.efforts.includes(effort)) {
+        throw new DomainError('bad_request', 'That model does not take that effort');
+      }
+    },
+
+    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string, startModel?: string | null, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  startModel is a value of offeredModels the session starts on, model is picked once Claude Code offers it, costUsd was spent before a restart, shown until the first turn ends; shell makes the prompt a `!` command */
     async create({
       permissionMode,
       resume,
@@ -161,6 +183,7 @@ export function createSessionManager({
       images,
       shell = false,
       cwd,
+      startModel = null,
       model = null,
       effort = null,
       costUsd = null,
@@ -224,9 +247,13 @@ export function createSessionManager({
           prompt: prompt ?? null,
           images: images ?? [],
           shell,
+          startModel,
           model,
           effort,
           costUsd,
+        });
+        session.onModels((models) => {
+          offered = models;
         });
         sessions.set(sessionId, session);
         history.invalidateProjects();

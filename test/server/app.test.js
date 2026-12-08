@@ -441,6 +441,7 @@ test('routes: info and session lifecycle', async (t) => {
     themes: [],
   });
 
+  assert.deepEqual((await call({ path: '/api/models' })).json, { models: [] });
   const created = await call({ method: 'POST', path: '/api/sessions', json: { prompt: 'hello' } });
   assert.equal(created.status, 201);
   const { id: sessionId } = created.json.session;
@@ -851,6 +852,49 @@ test('routes: the skills of a live session', async (t) => {
     ],
   });
   assert.equal((await call({ path: `/api/sessions/${UUID}/skills` })).status, 404);
+});
+
+test('a new session starts on a model and effort of the latest list', async (t) => {
+  const { call, queries } = await start(t);
+  /** @param {unknown} json */
+  const create = (json) => call({ method: 'POST', path: '/api/sessions', json });
+  assert.equal(errorCode(await create({ model: 'sonnet' })), 'bad_request');
+
+  assert.equal((await create({})).status, 201);
+  queries[0].emit(init());
+  await settle();
+  assert.deepEqual(
+    (await call({ path: '/api/models' })).json.models.map(
+      (/** @type {any} */ option) => option.value,
+    ),
+    ['default', 'sonnet'],
+  );
+
+  /** @type {Record<string, {json: unknown, status: number, model?: string, effort?: string}>} */
+  const cases = {
+    'an offered model and a level it takes': {
+      json: { model: 'sonnet', effort: 'high' },
+      status: 201,
+      model: 'sonnet',
+      effort: 'high',
+    },
+    'a level of the default model': { json: { effort: 'max' }, status: 201, effort: 'max' },
+    'a model the list does not offer': { json: { model: 'claude-other' }, status: 400 },
+    'a level the model does not take': { json: { model: 'sonnet', effort: 'max' }, status: 400 },
+  };
+  for (const [name, { json, status, model, effort }] of Object.entries(cases)) {
+    const before = queries.length;
+    const response = await create(json);
+    assert.equal(response.status, status, name);
+    if (status === 201) {
+      const query = queries[before];
+      assert.deepEqual([query.options.model, query.options.effort], [model, effort], name);
+      if (model !== undefined) {
+        assert.equal(response.json.session.model, model, name);
+      }
+      await call({ method: 'DELETE', path: `/api/sessions/${response.json.session.id}` });
+    }
+  }
 });
 
 test('restart: the live sessions are resumed with their mode and effort, unless restore is off', async (t) => {

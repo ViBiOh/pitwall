@@ -52,6 +52,8 @@ beforeEach(() => {
       calls.push(`effort ${sessionId} ${effort}`);
       return { effort };
     },
+    onDraftModel: (model) => calls.push(`draft model ${model}`),
+    onDraftEffort: (effort) => calls.push(`draft effort ${effort}`),
     onResume: () => {},
     onClose: () => {},
     onBell: () => {},
@@ -215,6 +217,36 @@ describe('select icons', () => {
       assert.equal(iconNode.getAttribute('aria-hidden'), 'true', name);
       assert.equal(last, select, name);
     }
+  });
+});
+
+describe('selectors of a new session', () => {
+  /** @param {import('../../../src/protocol.js').ModelOption[]} models */
+  const draft = (models) =>
+    run(
+      [
+        { type: 'route/changed', route: { view: 'draft' } },
+        { type: 'draftModels/loaded', models },
+      ],
+      draftState(),
+    );
+
+  it('picks the model and effort the new session starts on, from the default', () => {
+    header.update(draft(MODELS));
+    assert.deepEqual(
+      [modelSelect().hidden, modelSelect().value, effortSelect().hidden, effortSelect().value],
+      [false, 'default', false, ''],
+    );
+    effortSelect().value = 'max';
+    effortSelect().dispatchEvent(fakeEvent('change'));
+    modelSelect().value = 'sonnet';
+    modelSelect().dispatchEvent(fakeEvent('change'));
+    assert.deepEqual(calls, ['draft effort max', 'draft model sonnet']);
+  });
+
+  it('are hidden before any session has listed the models', () => {
+    header.update(draft([]));
+    assert.deepEqual([modelSelect().hidden, effortSelect().hidden], [true, true]);
   });
 });
 

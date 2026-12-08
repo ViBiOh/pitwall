@@ -37,12 +37,41 @@ import { createTitleEditor } from './title-editor.js';
 /** @typedef {import('../../../protocol.js').EffortLevel} EffortLevel */
 
 /**
+ * A new session starts on the default model unless one is picked, from the list the latest
+ * session reported.
+ * @param {AppState} state
+ * @param {boolean} live
+ * @param {boolean} draft
+ * @returns {{models: import('../../../protocol.js').ModelOption[], model: string|null, effort: EffortLevel|null}}
+ */
+function picksOf(state, live, draft) {
+  if (draft) {
+    return {
+      models: state.draftModels,
+      model: state.draftModel ?? 'default',
+      effort: state.draftEffort,
+    };
+  }
+  const summary = openSummary(state);
+  if (!live || summary === undefined) {
+    return { models: [], model: null, effort: null };
+  }
+  return {
+    models: state.models[summary.id] ?? [],
+    model: summary.model,
+    effort: summary.effort,
+  };
+}
+
+/**
  * @param {object} deps
  * @param {() => void} deps.onMenu
  * @param {(id: string, mode: PermissionMode) => Promise<{permissionMode: PermissionMode}|null>} deps.onMode resolves the mode in effect, null on failure
  * @param {(mode: PermissionMode) => void} deps.onDraftMode
  * @param {(id: string, model: string) => Promise<{model: string}|null>} deps.onModel resolves the model in effect, null on failure
  * @param {(id: string, effort: EffortLevel|null) => Promise<{effort: EffortLevel|null}|null>} deps.onEffort resolves the level in effect, null on failure
+ * @param {(model: string) => void} deps.onDraftModel
+ * @param {(effort: EffortLevel|null) => void} deps.onDraftEffort
  * @param {(id: string) => void} deps.onResume
  * @param {(id: string) => void} deps.onClose
  * @param {() => void} deps.onBell
@@ -60,6 +89,8 @@ export function createHeader({
   onDraftMode,
   onModel,
   onEffort,
+  onDraftModel,
+  onDraftEffort,
   onResume,
   onClose,
   onBell,
@@ -187,6 +218,7 @@ export function createHeader({
 
   let sessionId = '';
   let live = false;
+  let draft = false;
   let activityOpen = false;
   let bellKey = '';
   let projectKey = '';
@@ -208,7 +240,13 @@ export function createHeader({
   const modelSelect = createChoiceSelect({
     name: 'Model',
     className: 'model-select',
-    onChange: async (model) => (await onModel(sessionId, model))?.model ?? null,
+    onChange: async (model) => {
+      if (draft) {
+        onDraftModel(model);
+        return model;
+      }
+      return (await onModel(sessionId, model))?.model ?? null;
+    },
   });
   const effortSelect = createChoiceSelect({
     name: 'Effort',
@@ -216,6 +254,10 @@ export function createHeader({
     onChange: async (value) => {
       // The select only offers DEFAULT_EFFORT and the levels the server listed
       const level = value === DEFAULT_EFFORT ? null : /** @type {EffortLevel} */ (value);
+      if (draft) {
+        onDraftEffort(level);
+        return value;
+      }
       const outcome = await onEffort(sessionId, level);
       return outcome === null ? null : (outcome.effort ?? DEFAULT_EFFORT);
     },
@@ -323,6 +365,7 @@ export function createHeader({
       const summary = openSummary(state);
       sessionId = route.view === 'session' ? route.id : '';
       live = summary !== undefined && summary.status !== 'failed';
+      draft = route.view === 'draft';
 
       let heading = productName(currentTheme(state));
       let pillText = '';
@@ -425,10 +468,9 @@ export function createHeader({
       const liveMode = summary && live ? summary.permissionMode : undefined;
       modeSelect.el.hidden = route.view === 'home' || failed;
       modeSelect.update(state.info?.permissionModes ?? [], liveMode ?? state.draftMode);
-      const models = live ? (state.models[sessionId] ?? []) : [];
-      const model = live ? (summary?.model ?? null) : null;
+      const { models, model, effort } = picksOf(state, live, draft);
       modelSelect.el.hidden = models.length === 0 || model === null;
-      const efforts = model === null ? null : effortChoices(models, model, summary?.effort ?? null);
+      const efforts = model === null ? null : effortChoices(models, model, effort);
       effortSelect.el.hidden = efforts === null || efforts.choices.length === 0;
       if (model !== null && models.length > 0) {
         const { choices, value } = modelChoices(models, model);
