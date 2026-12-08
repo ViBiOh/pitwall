@@ -69,13 +69,29 @@
     ".primary:not(:disabled)": {
       "box-shadow": "var(--glow)"
     },
-    ".choice-icon-effort": {
+    ".choice-icon-model, .choice-icon-effort, .choice-icon-mode": {
       "mask": "none",
+      "filter": "drop-shadow(0 0 2px rgb(63 208 255 / 0.45))"
+    },
+    ".choice-icon-model": {
+      "background": "url('/themes/jarvis/helmet.svg') center / contain no-repeat"
+    },
+    ".choice-icon-effort": {
       "background": "url('/themes/jarvis/reactor.svg') center / contain no-repeat"
     },
     ".choice-icon-mode": {
-      "mask": "none",
       "background": "url('/themes/jarvis/shield.svg') center / contain no-repeat"
+    },
+    "@media (prefers-reduced-motion: no-preference)": {
+      ".choice:hover .choice-icon-model": {
+        "animation": "jarvis-visor-boot 0.9s ease-out both"
+      },
+      ".choice:hover .choice-icon-effort": {
+        "animation": "jarvis-reactor-charge 1.2s linear infinite"
+      },
+      ".choice:hover .choice-icon-mode": {
+        "animation": "jarvis-shield-throw 1s cubic-bezier(0.3, 0.6, 0.4, 1)"
+      }
     },
     ".session-card[aria-current='page']": {
       "box-shadow": ["inset 2px 0 0 var(--accent)", "var(--glow)"]
@@ -157,6 +173,30 @@
     }
   },
   "keyframes": {
+    "jarvis-visor-boot": {
+      "0%": { "filter": "brightness(0.35) drop-shadow(0 0 0 rgb(63 208 255 / 0))" },
+      "12%": { "filter": "brightness(1.6) drop-shadow(0 0 4px rgb(126 227 255 / 0.9))" },
+      "22%": { "filter": "brightness(0.5) drop-shadow(0 0 0 rgb(63 208 255 / 0))" },
+      "34%": {
+        "filter": "brightness(1.8) drop-shadow(0 0 6px rgb(126 227 255 / 1))",
+        "translate": "0 -1px"
+      },
+      "100%": {
+        "filter": "brightness(1.1) drop-shadow(0 0 3px rgb(63 208 255 / 0.7))",
+        "translate": "0 0"
+      }
+    },
+    "jarvis-reactor-charge": {
+      "0%": { "rotate": "0deg", "filter": "drop-shadow(0 0 2px rgb(63 208 255 / 0.5))" },
+      "50%": { "filter": "brightness(1.4) drop-shadow(0 0 7px rgb(126 227 255 / 1))" },
+      "100%": { "rotate": "360deg", "filter": "drop-shadow(0 0 2px rgb(63 208 255 / 0.5))" }
+    },
+    "jarvis-shield-throw": {
+      "0%": { "translate": "0 0", "rotate": "0deg", "scale": "1" },
+      "45%": { "translate": "10px -3px", "rotate": "540deg", "scale": "0.7" },
+      "60%": { "translate": "10px -3px", "rotate": "600deg", "scale": "0.7" },
+      "100%": { "translate": "0 0", "rotate": "1080deg", "scale": "1" }
+    },
     "jarvis-type": {
       "from": {
         "width": "0"
