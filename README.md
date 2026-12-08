@@ -10,7 +10,7 @@ pitwall runs on a remote host (a dev box, a VM, a server) next to your code, and
 - Code coloured by language (bash, Python, JavaScript, TypeScript, Go, JSON, YAML, SQL, diff) in replies, commands, edits and your own messages, in every theme.
 - No build step, no database, no account: one Node process and files in your state directory.
 
-<p align="center"><img src="docs/assets/screenshot.svg" alt="The pitwall page with made up data. The sidebar lists sessions as cards grouped by project, each with its status, model, mode, branch, context use, cost and turns: one session needs an answer, one is running, one is idle with two background tasks. The open session shows its file reads, an edit, a review subagent and a test run that finished in the background, and a question from Claude with three options above the composer." width="100%"></p>
+<p align="center"><img src="docs/assets/screenshot.svg" alt="The pitwall page with made up data. The sidebar lists sessions as cards grouped by project, each with its status, model, mode, branch, context use, cost and turns: one session needs an answer and shakes, one is running, one finished while unread and shows in bold. The header holds the model, effort and permission mode selects. The open session shows its file reads, an edit, a review subagent and a test run that finished in the background, and a question from Claude with three options above the composer." width="100%"></p>
 
 ## How it works
 
