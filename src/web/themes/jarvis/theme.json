@@ -69,6 +69,14 @@
     ".primary:not(:disabled)": {
       "box-shadow": "var(--glow)"
     },
+    ".choice-icon-effort": {
+      "mask": "none",
+      "background": "url('/themes/jarvis/reactor.svg') center / contain no-repeat"
+    },
+    ".choice-icon-mode": {
+      "mask": "none",
+      "background": "url('/themes/jarvis/shield.svg') center / contain no-repeat"
+    },
     ".session-card[aria-current='page']": {
       "box-shadow": ["inset 2px 0 0 var(--accent)", "var(--glow)"]
     },
