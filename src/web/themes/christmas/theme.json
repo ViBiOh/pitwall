@@ -69,9 +69,32 @@
     ".topbar": {
       "border-bottom": "2px solid transparent",
       "border-image": "repeating-linear-gradient(90deg, #e0443f 0 14px, #f5f1e6 14px 28px) 1"
+    },
+    ".choice-icon-model, .choice-icon-effort, .choice-icon-mode": {
+      "mask": "none",
+      "transform-origin": "50% 0"
+    },
+    ".choice-icon-model": {
+      "background": "url('/themes/christmas/santa-hat.svg') center / contain no-repeat"
+    },
+    ".choice-icon-effort": {
+      "background": "url('/themes/christmas/bauble.svg') center / contain no-repeat"
+    },
+    ".choice-icon-mode": {
+      "background": "url('/themes/christmas/gift.svg') center / contain no-repeat"
+    },
+    "@media (prefers-reduced-motion: no-preference)": {
+      ".choice:hover .choice-icon": {
+        "animation": "bauble-swing 0.9s ease-in-out"
+      }
     }
   },
   "keyframes": {
+    "bauble-swing": {
+      "25%": { "rotate": "14deg" },
+      "60%": { "rotate": "-9deg" },
+      "85%": { "rotate": "4deg" }
+    },
     "snow-fall-near": {
       "to": {
         "transform": "translateY(100px)"

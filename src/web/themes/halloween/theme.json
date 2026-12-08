@@ -75,6 +75,24 @@
         "transform": "translateX(55vw)"
       }
     },
+    ".choice-icon-model, .choice-icon-effort, .choice-icon-mode": {
+      "mask": "none",
+      "filter": "drop-shadow(0 0 2px rgb(255 122 26 / 0.5))"
+    },
+    ".choice-icon-model": {
+      "background": "url('/themes/halloween/witch-hat.svg') center / contain no-repeat"
+    },
+    ".choice-icon-effort": {
+      "background": "url('/themes/halloween/cauldron.svg') center / contain no-repeat"
+    },
+    ".choice-icon-mode": {
+      "background": "url('/themes/halloween/ghost.svg') center / contain no-repeat"
+    },
+    "@media (prefers-reduced-motion: no-preference)": {
+      ".choice:hover .choice-icon": {
+        "animation": "ghost-float 1.2s ease-in-out infinite alternate"
+      }
+    },
     ".topbar": {
       "border-bottom": "2px solid transparent",
       "border-image": "linear-gradient(90deg, #a970ff, #ff7a1a, #8be04e) 1"
@@ -84,6 +102,10 @@
     }
   },
   "keyframes": {
+    "ghost-float": {
+      "from": { "translate": "0 1px" },
+      "to": { "translate": "0 -2px", "opacity": "0.75" }
+    },
     "bat-fly": {
       "from": {
         "transform": "translateX(-260px)"
