@@ -457,7 +457,9 @@ const actions = {
   async closeSession(sessionId) {
     try {
       await api.close(sessionId);
-      navigate('#/');
+      if (openSessionId() === sessionId) {
+        navigate('#/');
+      }
     } catch (err) {
       toast(explain(err));
     }

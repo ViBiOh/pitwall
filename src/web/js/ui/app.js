@@ -120,6 +120,7 @@ export function createApp({ store, actions, root }) {
     onArchive: actions.archiveSession,
     onDelete: actions.askDelete,
     onRename: actions.startRename,
+    onClose: actions.closeSession,
     onCleanup: actions.openCleanup,
     onSignOut: actions.signOut,
     onTheme: actions.setTheme,

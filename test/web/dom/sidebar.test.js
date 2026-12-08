@@ -76,6 +76,7 @@ beforeEach(() => {
     onArchive: (item, archived) => calls.push(`${archived ? 'archive' : 'unarchive'} ${item.id}`),
     onDelete: (item) => calls.push(`delete ${item.id}`),
     onRename: (sessionId) => calls.push(`rename ${sessionId}`),
+    onClose: (sessionId) => calls.push(`close ${sessionId}`),
     onCleanup: (cwd) => calls.push(`cleanup ${cwd}`),
     onSignOut: () => calls.push('sign out'),
     onTheme: (theme) => calls.push(`theme ${theme}`),
@@ -99,14 +100,21 @@ describe('row menu', () => {
     assert.equal(trigger('p1').getAttribute('aria-label'), 'Actions for Fix the flaky test');
   });
 
-  it('only offers Rename for a live session, so it cannot be archived or deleted from the list', () => {
+  it('only offers Rename and Close for a live session, so it cannot be archived or deleted from the list', () => {
     openMenu('s1');
     assert.deepEqual(
       items().map((item) => item.textContent),
-      ['Rename'],
+      ['Rename', 'Close'],
     );
     items()[0].click();
     assert.deepEqual(calls, ['rename s1']);
+    assert.equal(menu().hidden, true);
+  });
+
+  it('closes a live session from its menu', () => {
+    openMenu('s1');
+    items()[1].click();
+    assert.deepEqual(calls, ['close s1']);
     assert.equal(menu().hidden, true);
   });
 

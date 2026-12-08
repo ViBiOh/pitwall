@@ -65,6 +65,7 @@ function statusDot(session, unread) {
  * @param {(item: PastSession, archived: boolean) => void} deps.onArchive
  * @param {(item: PastSession) => void} deps.onDelete
  * @param {(sessionId: string) => void} deps.onRename
+ * @param {(sessionId: string) => void} deps.onClose
  * @param {(cwd: string|null) => void} deps.onCleanup the project to clean up, null for every project
  * @param {() => void} deps.onSignOut
  * @param {(theme: string) => void} deps.onTheme
@@ -78,6 +79,7 @@ export function createSidebar({
   onArchive,
   onDelete,
   onRename,
+  onClose,
   onCleanup,
   onSignOut,
   onTheme,
@@ -243,7 +245,7 @@ export function createSidebar({
   }
 
   /**
-   * A live session can only be renamed: archiving or deleting it would pull it from under Claude Code.
+   * A live session can only be renamed or closed: archiving or deleting it would pull it from under Claude Code.
    * @param {HTMLElement} trigger
    * @param {string} sessionId
    * @param {PastSession|null} item null for a live session
@@ -255,7 +257,7 @@ export function createSidebar({
       menu,
       menuItem('edit', 'Rename', () => onRename(sessionId)),
       item === null
-        ? null
+        ? menuItem('x', 'Close', () => onClose(sessionId))
         : [
             menuItem(
               item.archived ? 'unarchive' : 'archive',
