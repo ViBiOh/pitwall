@@ -120,12 +120,11 @@ export function createHistory({ agent, root, now = Date.now }) {
         if (message.type === 'system') {
           continue;
         }
-        const outputs = normalizer.push({
-          type: message.type,
-          uuid: message.uuid,
-          message: message.message,
-          parent_tool_use_id: message.parent_tool_use_id ?? null,
-        });
+        // Whole, as it carries fields SessionMessage does not declare, which tell a typed prompt
+        // from a message the SDK injected
+        const outputs = normalizer.push(
+          /** @type {import('./normalize.js').ApiMessage} */ (message),
+        );
         for (const output of outputs) {
           if (output.kind === 'event') {
             log.append(output.event);

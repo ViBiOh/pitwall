@@ -378,7 +378,17 @@ test('history mode emits user events, live mode does not', () => {
   const message = { type: 'user', uuid: 'u', message: { role: 'user', content: 'hello' } };
   assert.deepEqual(events(run([message], 'live')), []);
   assert.deepEqual(events(run([message], 'history')), [{ type: 'user', uuid: 'u', text: 'hello' }]);
-  assert.deepEqual(events(run([{ ...message, isSynthetic: true }], 'history')), []);
+  assert.deepEqual(events(run([{ ...message, origin: { kind: 'human' } }], 'history')), [
+    { type: 'user', uuid: 'u', text: 'hello' },
+  ]);
+  const hidden = {
+    'a synthetic message': { isSynthetic: true },
+    'a meta message, such as the summary a compaction leaves': { is_meta: true },
+    'a message from another agent': { origin: { kind: 'peer', from: 'a7d3' } },
+  };
+  for (const [name, fields] of Object.entries(hidden)) {
+    assert.deepEqual(events(run([{ ...message, ...fields }], 'history')), [], name);
+  }
 });
 
 /**

@@ -19,6 +19,8 @@ import { clipTaskText, createTaskTracker } from './tasks.js';
  * @property {string[]} [supersedes]
  * @property {string} [error]
  * @property {boolean} [isSynthetic]
+ * @property {boolean} [is_meta] undeclared by the SDK, which sets it on history it injected itself
+ * @property {{kind: string}} [origin]
  * @property {unknown} [tool_use_result]
  */
 /**
@@ -265,7 +267,15 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
     }
     const text = joinText(content, { omitImages: true });
     const images = inlineImages(msg.message).map(imageMeta);
-    if (mode === 'live' || msg.isSynthetic || (text === '' && images.length === 0)) {
+    // Only what the user typed is a bubble: in history, the summary a compaction leaves and the
+    // report of another agent are user messages too
+    if (
+      mode === 'live' ||
+      msg.isSynthetic ||
+      msg.is_meta ||
+      msg.origin?.kind === 'peer' ||
+      (text === '' && images.length === 0)
+    ) {
       return [];
     }
     const shell = images.length === 0 ? parseShellText(text) : null;

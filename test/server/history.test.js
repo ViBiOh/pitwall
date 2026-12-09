@@ -345,6 +345,35 @@ test('loadHistoryEvents numbers events, skips system messages and keeps ts 0', a
   assert.equal(trimmed, false);
 });
 
+test('loadHistoryEvents shows typed prompts only, not the user messages the SDK injected', async () => {
+  const user = (/** @type {string} */ uuid, /** @type {object} */ fields) => ({
+    type: 'user',
+    uuid,
+    message: { role: 'user', content: uuid },
+    parent_tool_use_id: null,
+    ...fields,
+  });
+  const { history } = setup({
+    messages: {
+      x: [
+        user('summary', { is_meta: true }),
+        user('typed', { origin: { kind: 'human' } }),
+        user('report', {
+          is_meta: true,
+          isQueuedCommand: true,
+          origin: { kind: 'peer', from: 'a7' },
+        }),
+        user('injected', { isSynthetic: true }),
+      ],
+    },
+  });
+  const { events } = await history.loadHistoryEvents('x', PROJECT_A);
+  assert.deepEqual(
+    events.map((event) => event.type === 'user' && event.text),
+    ['typed'],
+  );
+});
+
 test('loadHistoryEvents keeps only the last 2000 messages and flags trimming', async () => {
   const messages = Array.from({ length: 2_500 }, (_item, i) => ({
     type: 'user',
