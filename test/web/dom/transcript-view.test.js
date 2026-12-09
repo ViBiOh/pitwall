@@ -679,6 +679,30 @@ describe('transcript view streaming', () => {
     assert.equal(element.className, 'msg msg-assistant');
   });
 
+  it('offers to copy a settled reply as the Markdown Claude wrote', async () => {
+    /** @type {string[]} */
+    const copied = [];
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { clipboard: { writeText: async (/** @type {string} */ text) => copied.push(text) } },
+    });
+    const first = withEvents([delta('**a')]);
+    view.update(first);
+    assert.deepEqual(all(items(), '.msg-copy'), []);
+    const markdown = '**ab**\n\n```js\nx\n```';
+    view.update(
+      withEvents(
+        [event('text', { blockId: 'b1', parentToolUseId: null, uuid: 'a1', text: markdown })],
+        first,
+      ),
+    );
+    const button = one(one(items(), '.msg-assistant'), '.msg-copy');
+    assert.equal(button.getAttribute('aria-label'), 'Copy as Markdown');
+    button.dispatchEvent(/** @type {any} */ ({ type: 'click' }));
+    await Promise.resolve();
+    assert.deepEqual(copied, [markdown]);
+  });
+
   it('schedules no catch up when nothing is behind', () => {
     const first = withEvents([delta('a')]);
     view.update(first);

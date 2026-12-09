@@ -13,6 +13,7 @@ import { openCwd, openSummary, shownTranscript } from '../lib/selectors.js';
 import { stillRunningLabel } from '../lib/tasks.js';
 import { currentTheme, productName } from '../lib/theme.js';
 import { highlighted } from './code.js';
+import { copyButton } from './copy-button.js';
 import { make, reconcile, resetReconcile, setChildren } from './dom.js';
 import { icon } from './icons.js';
 import { renderMd } from './md.js';
@@ -201,14 +202,16 @@ function renderItem(item, ctx, background, previous) {
       );
     case 'text': {
       const className = `msg msg-assistant${item.streaming ? ' streaming' : ''}`;
+      const copy = item.streaming ? null : copyButton(item.text, 'Copy as Markdown');
+      copy?.classList.add('msg-copy');
       // The same element across redraws keeps the height the browser measured, where a fresh one
       // would get a frame at the content-visibility estimate
       if (previous instanceof HTMLElement && previous.classList.contains('msg-assistant')) {
         previous.className = className;
-        setChildren(previous, renderMd(item.text));
+        setChildren(previous, renderMd(item.text), copy);
         return previous;
       }
-      return make('div', { class: className }, renderMd(item.text));
+      return make('div', { class: className }, renderMd(item.text), copy);
     }
     case 'thinking':
       return make(
