@@ -19,9 +19,12 @@ import {
 } from './validate.js';
 import {
   CLEANUP_MAX_SESSIONS,
+  FILE_EXTENSIONS,
   HTTP_STATUS,
   MAX_BODY_BYTES,
-  MAX_IMAGE_BODY_BYTES,
+  MAX_ATTACHMENT_BODY_BYTES,
+  MAX_FILE_BYTES,
+  MAX_FILES,
   MAX_IMAGE_BYTES,
   MAX_IMAGES,
   MAX_PROMPT_CHARS,
@@ -70,6 +73,9 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
       maxImages: MAX_IMAGES,
       maxImageBytes: MAX_IMAGE_BYTES,
       imageMediaTypes: IMAGE_MEDIA_TYPES,
+      maxFiles: MAX_FILES,
+      maxFileBytes: MAX_FILE_BYTES,
+      fileExtensions: FILE_EXTENSIONS,
       traceMaxEntries: TRACE_MAX_ENTRIES,
       cleanupMaxSessions: CLEANUP_MAX_SESSIONS,
       maxTitleChars: TITLE_MAX_CHARS,
@@ -125,20 +131,20 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
         const session = await manager.create(request);
         return { status: HTTP_STATUS.CREATED, body: { session: session.summary() } };
       },
-      MAX_IMAGE_BODY_BYTES,
+      MAX_ATTACHMENT_BODY_BYTES,
     ],
     [
       'POST',
       '/api/sessions/:id/messages',
       ({ params, body }) => {
         const session = requireSession(params.id);
-        const { text, images, shell } = parseSendMessage(body);
+        const { text, images, files, shell } = parseSendMessage(body);
         return {
           status: HTTP_STATUS.ACCEPTED,
-          body: { uuid: session.send(text, images, { shell }) },
+          body: { uuid: session.send(text, [...images, ...files], { shell }) },
         };
       },
-      MAX_IMAGE_BODY_BYTES,
+      MAX_ATTACHMENT_BODY_BYTES,
     ],
     [
       'POST',

@@ -7,7 +7,7 @@ import {
   TRANSCRIPT_SHOW_EARLIER,
 } from '../constants.js';
 import { duration, relativeTime, revealInvisible } from '../lib/format.js';
-import { imageChipLabel } from '../lib/images.js';
+import { fileChipLabel, imageChipLabel } from '../lib/attachment-types.js';
 import { splitWritten } from '../lib/markdown.js';
 import { openCwd, openSummary, shownTranscript } from '../lib/selectors.js';
 import { stillRunningLabel } from '../lib/tasks.js';
@@ -173,10 +173,10 @@ function renderItem(item, ctx, background, previous) {
         make(
           'div',
           { class: 'bubble' },
-          item.images.length > 0
+          item.images.length + item.files.length > 0
             ? make(
                 'ul',
-                { class: 'bubble-images', 'aria-label': 'Attached images' },
+                { class: 'bubble-attachments', 'aria-label': 'Attachments' },
                 item.images.map((image, index) =>
                   make(
                     'li',
@@ -185,7 +185,7 @@ function renderItem(item, ctx, background, previous) {
                       'button',
                       {
                         type: 'button',
-                        class: 'image-chip',
+                        class: 'attachment-chip',
                         title: 'Show the image',
                         on: {
                           click: () => ctx.openImage(item.uuid, index, imageChipLabel(image)),
@@ -194,6 +194,9 @@ function renderItem(item, ctx, background, previous) {
                       imageChipLabel(image),
                     ),
                   ),
+                ),
+                item.files.map((file) =>
+                  make('li', null, make('span', { class: 'attachment-chip' }, fileChipLabel(file))),
                 ),
               )
             : null,

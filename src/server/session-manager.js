@@ -11,6 +11,7 @@ import { createShellRunner } from './shell.js';
 /** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
 /** @typedef {import('../protocol.js').EffortLevel} EffortLevel */
 /** @typedef {import('../protocol.js').ImageAttachment} ImageAttachment */
+/** @typedef {import('../protocol.js').FileAttachment} FileAttachment */
 
 /**
  * @param {object} deps
@@ -175,12 +176,13 @@ export function createSessionManager({
       }
     },
 
-    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string, startModel?: string | null, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  startModel is a value of offeredModels the session starts on, model is picked once Claude Code offers it, costUsd was spent before a restart, shown until the first turn ends; shell makes the prompt a `!` command */
+    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, startModel?: string | null, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  startModel is a value of offeredModels the session starts on, model is picked once Claude Code offers it, costUsd was spent before a restart, shown until the first turn ends; shell makes the prompt a `!` command */
     async create({
       permissionMode,
       resume,
       prompt,
-      images,
+      images = [],
+      files = [],
       shell = false,
       cwd,
       startModel = null,
@@ -245,7 +247,7 @@ export function createSessionManager({
           title,
           prefill,
           prompt: prompt ?? null,
-          images: images ?? [],
+          attachments: [...images, ...files],
           shell,
           startModel,
           model,

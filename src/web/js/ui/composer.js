@@ -13,11 +13,11 @@ import { createAttachmentTray } from './attachment-tray.js';
 import { createCommandMenu } from './command-menu.js';
 import { make, setCss } from './dom.js';
 import { icon } from './icons.js';
-import { identifyImages, readImage } from './image-files.js';
-import { installImageInput } from './image-input.js';
+import { identifyImages, readAttachment } from './attachment-files.js';
+import { installAttachmentInput } from './attachment-input.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
-/** @typedef {import('../../../protocol.js').ImageAttachment} ImageAttachment */
+/** @typedef {import('../../../protocol.js').Attachment} Attachment */
 /** @typedef {import('../../../protocol.js').Skill} Skill */
 /** @typedef {import('../lib/transcript.js').Transcript} Transcript */
 
@@ -36,7 +36,7 @@ function placeholderOf(failed, isHistory) {
 /**
  * @param {object} deps
  * @param {(key: string, text: string) => void} deps.onDraft
- * @param {(text: string, images: ImageAttachment[], options: {shell: boolean}) => Promise<boolean>} deps.onSend shell: text is a command to run on the host, without its `!`
+ * @param {(text: string, attachments: Attachment[], options: {shell: boolean}) => Promise<boolean>} deps.onSend shell: text is a command to run on the host, without its `!`
  * @param {() => void} deps.onInterrupt
  * @param {(message: string) => void} deps.onNotice
  * @param {(sessionId: string) => Promise<Skill[]|string>} deps.loadSkills the skills land in the store; a string says why they could not be read
@@ -47,7 +47,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     revokeUrl: (url) => URL.revokeObjectURL(url),
   });
   const warning = make('p', { class: 'composer-warning', role: 'status', hidden: true });
-  const tray = createAttachmentTray({ onRemove: removeImage });
+  const tray = createAttachmentTray({ onRemove: removeAttachment });
   const textarea = /** @type {HTMLTextAreaElement} */ (
     make('textarea', {
       rows: 1,
@@ -71,8 +71,8 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       {
         type: 'button',
         class: 'icon-button',
-        'aria-label': 'Attach images',
-        title: 'Attach images (or paste or drop them)',
+        'aria-label': 'Attach images or files',
+        title: 'Attach images or files (or paste or drop them)',
       },
       icon('paperclip', ICON_LARGE),
     )
@@ -110,8 +110,8 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     make(
       'div',
       { class: 'drop-hint', 'aria-hidden': 'true' },
-      icon('image', ICON_LARGE),
-      'Drop images to attach',
+      icon('paperclip', ICON_LARGE),
+      'Drop images or files to attach',
     ),
   );
   const form = make(
@@ -132,7 +132,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
   );
 
   let draftKey = '';
-  /** @type {import('../lib/images.js').ImageLimits|null} */
+  /** @type {import('../lib/attachment-types.js').AttachmentLimits|null} */
   let limits = null;
   /** @type {Set<string>} */
   let liveSessions = new Set();
@@ -273,7 +273,10 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
   function syncLimits(state) {
     limits = state.info?.limits ?? null;
     if (limits !== null) {
-      picker.setAttribute('accept', limits.imageMediaTypes.join(','));
+      picker.setAttribute(
+        'accept',
+        [...limits.imageMediaTypes, ...limits.fileExtensions].join(','),
+      );
     }
   }
 
@@ -288,20 +291,20 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     box.toggleAttribute('data-shell', shell);
   }
 
-  function syncImages() {
+  function syncAttachments() {
     tray.update(attachments.list(draftKey));
     syncSend();
   }
 
   /** @param {string} key */
-  function removeImage(key) {
+  function removeAttachment(key) {
     attachments.remove(draftKey, [key]);
-    syncImages();
+    syncAttachments();
     textarea.focus();
   }
 
   /** @param {File[]} files */
-  async function addImages(files) {
+  async function addFiles(files) {
     const target = draftKey;
     const active = limits;
     if (active === null) {
@@ -312,19 +315,23 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       onNotice(problem);
     }
     if (added > 0 && target === draftKey) {
-      syncImages();
+      syncAttachments();
     }
   }
 
   /**
    * @param {{file: File}[]} queued
-   * @returns {Promise<ImageAttachment[]|null>}
+   * @returns {Promise<Attachment[]|null>}
    */
   async function encode(queued) {
+    const active = limits;
+    if (active === null) {
+      return null;
+    }
     try {
-      return await Promise.all(queued.map((item) => readImage(item.file)));
+      return await Promise.all(queued.map((item) => readAttachment(item.file, active)));
     } catch {
-      onNotice('Could not read an attached image');
+      onNotice('Could not read an attached file');
       return null;
     }
   }
@@ -342,15 +349,15 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       return;
     }
     if (command !== null && queued.length > 0) {
-      onNotice('A shell command cannot carry images: remove them, or the !');
+      onNotice('A shell command cannot carry attachments: remove them, or the !');
       return;
     }
     sending = true;
     form.setAttribute('aria-busy', 'true');
     send.disabled = true;
     const sentKey = draftKey;
-    const images = await encode(queued);
-    const sent = images !== null && (await onSend(text, images, { shell: command !== null }));
+    const encoded = await encode(queued);
+    const sent = encoded !== null && (await onSend(text, encoded, { shell: command !== null }));
     sending = false;
     form.removeAttribute('aria-busy');
     if (sent) {
@@ -365,14 +372,15 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
         autosize();
       }
     }
-    syncImages();
+    syncAttachments();
   }
 
-  installImageInput({
+  installAttachmentInput({
     textarea,
     canAttach: () => attachable,
+    fileExtensions: () => limits?.fileExtensions ?? [],
     onFiles(files) {
-      addImages(files);
+      addFiles(files);
       textarea.focus();
     },
     onDropping: (active) => box.toggleAttribute('data-dropping', active),
@@ -406,7 +414,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
   });
   attach.addEventListener('click', () => picker.click());
   picker.addEventListener('change', () => {
-    addImages(Array.from(picker.files ?? []));
+    addFiles(Array.from(picker.files ?? []));
     picker.value = '';
   });
   stop.addEventListener('click', () => onInterrupt());
@@ -421,7 +429,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     justComposed: () => composedRecently,
     isFocused: () => document.activeElement === textarea,
     isEmpty: () => textarea.value === '',
-    /** @param {string[]} sessionIds sessions that no longer exist: their pending images go with them */
+    /** @param {string[]} sessionIds sessions that no longer exist: their pending attachments go with them */
     forget(sessionIds) {
       for (const sessionId of sessionIds) {
         attachments.clear(sessionId);

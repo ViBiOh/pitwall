@@ -56,19 +56,3 @@ export const imageMeta = ({ mediaType, data }) => ({
   mediaType,
   bytes: Buffer.byteLength(data, 'base64'),
 });
-
-/**
- * @param {string} text
- * @param {ImageAttachment[]} images
- * @returns {string | object[]} the content of a user message
- */
-export function toContent(text, images) {
-  if (images.length === 0) {
-    return text;
-  }
-  const blocks = images.map(({ mediaType, data }) => ({
-    type: 'image',
-    source: { type: 'base64', media_type: mediaType, data },
-  }));
-  return text.trim() === '' ? blocks : [...blocks, { type: 'text', text }];
-}

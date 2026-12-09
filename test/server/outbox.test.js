@@ -179,7 +179,7 @@ test('Claude Code counts say which delivered messages still wait', () => {
 });
 
 test('the queue is limited by count and by bytes, counted as UTF-8', () => {
-  /** @type {Record<string, {fill: (outbox: ReturnType<typeof setup>['outbox']) => void, text: string, images?: any[]}>} */
+  /** @type {Record<string, {fill: (outbox: ReturnType<typeof setup>['outbox']) => void, text: string, attachments?: any[]}>} */
   const cases = {
     'too many messages': {
       fill: (outbox) => {
@@ -200,14 +200,19 @@ test('the queue is limited by count and by bytes, counted as UTF-8', () => {
     'an image': {
       fill: (outbox) => outbox.sendMessage('big', 'x'.repeat(MAX_QUEUED_BYTES - 10), []),
       text: '',
-      images: [attachment()],
+      attachments: [attachment()],
+    },
+    'a file': {
+      fill: (outbox) => outbox.sendMessage('big', 'x'.repeat(MAX_QUEUED_BYTES - 10), []),
+      text: '',
+      attachments: [{ name: 'a.json', text: 'é'.repeat(6) }],
     },
   };
 
-  for (const [name, { fill, text, images = [] }] of Object.entries(cases)) {
+  for (const [name, { fill, text, attachments = [] }] of Object.entries(cases)) {
     const { outbox } = setup();
     fill(outbox);
-    assert.throws(() => outbox.assertRoom(text, images), isDomainError('queue_full'), name);
+    assert.throws(() => outbox.assertRoom(text, attachments), isDomainError('queue_full'), name);
   }
 });
 

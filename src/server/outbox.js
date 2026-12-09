@@ -1,10 +1,10 @@
 import { MAX_QUEUED_BYTES, MAX_QUEUED_MESSAGES } from './constants.js';
+import { payloadBytes, toContent } from './attachments.js';
 import { DomainError } from './errors.js';
-import { toContent } from './images.js';
 import { blankShellResult } from './shell.js';
 import { shellContent } from './shell-tags.js';
 
-/** @typedef {import('../protocol.js').ImageAttachment} ImageAttachment */
+/** @typedef {import('../protocol.js').Attachment} Attachment */
 /** @typedef {import('./event-log.js').EventInput} EventInput */
 /** @typedef {import('./shell.js').ShellResult} ShellResult */
 /** @typedef {import('./shell.js').ShellRunner} ShellRunner */
@@ -12,19 +12,11 @@ import { shellContent } from './shell-tags.js';
  * A message the server keeps until Claude Code is done with what came before it: a `!` command,
  * or a message sent after one that has not run yet.
  * @typedef {{kind: 'shell', uuid: string, command: string, bytes: number}
- *   | {kind: 'message', uuid: string, text: string, images: ImageAttachment[], bytes: number}} HeldItem
+ *   | {kind: 'message', uuid: string, text: string, attachments: Attachment[], bytes: number}} HeldItem
  */
 /** @typedef {{uuid: string, command: string, kill: () => void, cancelled: boolean}} RunningShell */
 
 const neverRan = () => blankShellResult({ cancelled: true });
-
-/**
- * @param {string} text
- * @param {ImageAttachment[]} images
- * @returns {number}
- */
-const payloadBytes = (text, images) =>
-  images.reduce((sum, image) => sum + image.data.length, Buffer.byteLength(text));
 
 /** @param {ShellResult} result */
 function shellOutcome({ exitCode, signal, timedOut, cancelled }) {
@@ -82,7 +74,7 @@ export function createOutbox({
   function releaseMessages() {
     while (held[0]?.kind === 'message') {
       const item = /** @type {Extract<HeldItem, {kind: 'message'}>} */ (held.shift());
-      release(item.uuid, toContent(item.text, item.images), item.bytes);
+      release(item.uuid, toContent(item.text, item.attachments), item.bytes);
     }
   }
 
@@ -166,14 +158,14 @@ export function createOutbox({
     /**
      * Held messages count apart from the ones Claude Code reports.
      * @param {string} text
-     * @param {ImageAttachment[]} images
+     * @param {Attachment[]} attachments
      */
-    assertRoom(text, images) {
+    assertRoom(text, attachments) {
       const sizes = [...queuedSizes, ...held.map((item) => item.bytes)];
       const queuedBytes = sizes.reduce((sum, size) => sum + size, 0);
       if (
         sizes.length >= MAX_QUEUED_MESSAGES ||
-        queuedBytes + payloadBytes(text, images) > MAX_QUEUED_BYTES
+        queuedBytes + payloadBytes(text, attachments) > MAX_QUEUED_BYTES
       ) {
         throw new DomainError(
           'queue_full',
@@ -193,14 +185,14 @@ export function createOutbox({
     /**
      * @param {string} uuid
      * @param {string} text
-     * @param {ImageAttachment[]} images
+     * @param {Attachment[]} attachments
      */
-    sendMessage(uuid, text, images) {
-      const bytes = payloadBytes(text, images);
+    sendMessage(uuid, text, attachments) {
+      const bytes = payloadBytes(text, attachments);
       if (held.length > 0 || running !== null) {
-        held.push({ kind: 'message', uuid, text, images, bytes });
+        held.push({ kind: 'message', uuid, text, attachments, bytes });
       } else {
-        release(uuid, toContent(text, images), bytes);
+        release(uuid, toContent(text, attachments), bytes);
       }
     },
 

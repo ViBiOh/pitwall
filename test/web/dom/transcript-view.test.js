@@ -385,8 +385,23 @@ describe('transcript view items', () => {
       { mediaType: 'image/jpeg', bytes: 4096 },
     ];
     view.update(withEvents([event('user', { uuid: 'u1', text: 'look', images })]));
-    all(items(), '.image-chip')[1].click();
+    all(items(), '.attachment-chip')[1].click();
     assert.deepEqual(calls, ['image s1 u1 1 image · JPEG · 4 KB']);
+  });
+
+  it('lists attached files after the images, as chips that open nothing', () => {
+    const images = [{ mediaType: 'image/png', bytes: 2048 }];
+    const files = [{ name: 'ci.yml', bytes: 512 }];
+    view.update(withEvents([event('user', { uuid: 'u1', text: '', images, files })]));
+    const chips = all(items(), '.attachment-chip');
+    assert.deepEqual(
+      chips.map((chip) => [chip.tagName, chip.textContent]),
+      [
+        ['BUTTON', 'image · PNG · 2 KB'],
+        ['SPAN', 'ci.yml · 512 B'],
+      ],
+    );
+    assert.equal(all(items(), '.bubble-text').length, 0);
   });
 });
 

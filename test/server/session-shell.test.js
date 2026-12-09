@@ -197,11 +197,12 @@ test('held messages count toward the queue limit, and Claude Code reports never 
   assert.throws(() => session.send('full again'), isDomainError('queue_full'));
 });
 
-test('a command is refused with images or blank, and the session stays as it was', async () => {
+test('a command is refused with attachments or blank, and the session stays as it was', async () => {
   const { manager, shell } = setupManager();
   const session = await manager.create({});
   const cases = {
     'with an image': () => session.send('ls', [attachment()], { shell: true }),
+    'with a file': () => session.send('ls', [{ name: 'a.json', text: '{}' }], { shell: true }),
     blank: () => session.send('  ', [], { shell: true }),
   };
   for (const [name, call] of Object.entries(cases)) {

@@ -127,6 +127,15 @@ describe('session actions send', () => {
     state = draftState();
     await actions.send('hi', [/** @type {any} */ (image)]);
     assert.deepEqual(created[0].images, [image]);
+    assert.equal('files' in created[0], false);
+  });
+
+  it('attaches files to a new session apart from images', async () => {
+    const config = { name: 'a.yaml', text: 'a: 1' };
+    state = draftState();
+    await actions.send('', [config]);
+    assert.deepEqual(created[0].files, [config]);
+    assert.equal('images' in created[0], false);
   });
 
   describe('a past session on screen', () => {

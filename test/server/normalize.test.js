@@ -537,6 +537,47 @@ test('history user messages keep only the metadata of their images', () => {
   }
 });
 
+test('history user messages show attached files as metadata, apart from the typed text', () => {
+  const fileBlock = (/** @type {string} */ name, /** @type {string} */ text) => ({
+    type: 'text',
+    text: `<attached-file name="${name}">\n${text}\n</attached-file>`,
+  });
+  const cases = {
+    'text and a file': {
+      content: [{ type: 'text', text: 'check this' }, fileBlock('a.json', '{"secret": 1}')],
+      expected: { text: 'check this', files: [{ name: 'a.json', bytes: 13 }] },
+    },
+    'files only': {
+      content: [fileBlock('a.yaml', 'a: 1'), fileBlock('b.yml', '')],
+      expected: {
+        text: '',
+        files: [
+          { name: 'a.yaml', bytes: 4 },
+          { name: 'b.yml', bytes: 0 },
+        ],
+      },
+    },
+    'an image, text and a file': {
+      content: [imageBlock(attachment()), { type: 'text', text: 'x' }, fileBlock('c.json', '[]')],
+      expected: {
+        text: 'x',
+        images: [{ mediaType: 'image/png', bytes: imageBytes().length }],
+        files: [{ name: 'c.json', bytes: 2 }],
+      },
+    },
+    'a file next to what looks like a command': {
+      content: [{ type: 'text', text: '<bash-input>ls</bash-input>' }, fileBlock('d.json', '1')],
+      expected: { text: '<bash-input>ls</bash-input>', files: [{ name: 'd.json', bytes: 1 }] },
+    },
+  };
+  for (const [name, { content, expected }] of Object.entries(cases)) {
+    const message = { type: 'user', uuid: 'u', message: { role: 'user', content } };
+    const emitted = events(run([message], 'history'));
+    assert.deepEqual(emitted, [{ type: 'user', uuid: 'u', ...expected }], name);
+    assert.equal(JSON.stringify(emitted).includes('secret'), false, name);
+  }
+});
+
 test('the background task level becomes a tasks output, once per change', () => {
   const normalizer = createNormalizer({ mode: 'live', now: () => 7 });
   const [first] = normalizer.push(backgroundTasks([{ id: 'a', description: 'npm run dev' }]));

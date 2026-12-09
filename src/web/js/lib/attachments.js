@@ -1,7 +1,7 @@
-import { validateImages } from './images.js';
+import { validateAttachments } from './attachment-types.js';
 
-/** @typedef {import('./images.js').FileLike} FileLike */
-/** @typedef {import('./images.js').ImageLimits} ImageLimits */
+/** @typedef {import('./attachment-types.js').FileLike} FileLike */
+/** @typedef {import('./attachment-types.js').AttachmentLimits} AttachmentLimits */
 /**
  * @template {FileLike} T
  * @typedef {{key: string, file: T}} Pending
@@ -12,7 +12,7 @@ import { validateImages } from './images.js';
  */
 
 /**
- * Pending images per draft. A draft that is not on screen holds no object URL: `release` revokes them and
+ * Pending images and files per draft. A draft that is not on screen holds no object URL: `release` revokes them and
  * `list` creates them again, so a URL is live only while its thumbnail can be seen.
  * @template {FileLike} T
  * @param {{createUrl: (file: T) => string, revokeUrl: (url: string) => void}} deps
@@ -74,14 +74,18 @@ export function createAttachments({ createUrl, revokeUrl }) {
     /**
      * @param {string} draft
      * @param {T[]} files
-     * @param {ImageLimits} limits
+     * @param {AttachmentLimits} limits
      * @returns {{added: number, problem: string|null}}
      */
     add(draft, files, limits) {
       const current = pending.get(draft) ?? [];
-      const { accepted, problem } = validateImages(current.length, files, limits);
+      const { accepted, problem } = validateAttachments(
+        current.map((item) => item.file),
+        files,
+        limits,
+      );
       if (accepted.length > 0) {
-        const added = accepted.map((file) => ({ key: `image-${++counter}`, file }));
+        const added = accepted.map((file) => ({ key: `attachment-${++counter}`, file }));
         store(pending, draft, [...current, ...added]);
         const visible = shown.get(draft);
         if (visible !== undefined) {

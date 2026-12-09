@@ -1,11 +1,17 @@
 import { SNIFF_BYTES } from '../constants.js';
-import { base64Payload, sniffImageType } from '../lib/images.js';
+import {
+  base64Payload,
+  isImageFile,
+  sniffImageType,
+  wireFileName,
+} from '../lib/attachment-types.js';
 
+/** @typedef {import('../../../protocol.js').Attachment} Attachment */
 /** @typedef {import('../../../protocol.js').ImageAttachment} ImageAttachment */
 
 /**
  * @param {File} file
- * @returns {Promise<File>} the same bytes typed as their signature says, or untyped when they are no known image
+ * @returns {Promise<File>} the same bytes typed as their signature says, or untyped when they are no known image, as a text file is
  */
 async function identifyImage(file) {
   let type = '';
@@ -29,7 +35,7 @@ export function identifyImages(files) {
  * @param {File} file a file whose type came from identifyImages
  * @returns {Promise<ImageAttachment>}
  */
-export function readImage(file) {
+function readImage(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.addEventListener('load', () =>
@@ -41,4 +47,16 @@ export function readImage(file) {
     reader.addEventListener('error', () => reject(reader.error));
     reader.readAsDataURL(file);
   });
+}
+
+/**
+ * @param {File} file a file whose type came from identifyImages
+ * @param {import('../lib/attachment-types.js').AttachmentLimits} limits
+ * @returns {Promise<Attachment>}
+ */
+export async function readAttachment(file, limits) {
+  if (isImageFile(file, limits)) {
+    return readImage(file);
+  }
+  return { name: wireFileName(file.name), text: await file.text() };
 }

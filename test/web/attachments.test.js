@@ -6,7 +6,7 @@ import { LIMITS } from './helpers/limits.js';
 
 const MAX_IMAGES = LIMITS.maxImages;
 
-/** @typedef {import('../../src/web/js/lib/images.js').FileLike} FileLike */
+/** @typedef {import('../../src/web/js/lib/attachment-types.js').FileLike} FileLike */
 
 /** @param {string} name */
 const png = (name) => ({ name, type: 'image/png', size: 10 });
@@ -35,7 +35,7 @@ function setup() {
     /**
      * @param {string} draft
      * @param {FileLike[]} files
-     * @param {import('../../src/web/js/lib/images.js').ImageLimits} [limits]
+     * @param {import('../../src/web/js/lib/attachment-types.js').AttachmentLimits} [limits]
      */
     add: (draft, files, limits = LIMITS) => real.add(draft, files, limits),
   };

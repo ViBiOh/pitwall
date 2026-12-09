@@ -1,9 +1,10 @@
+import { attachmentFields } from './attachment-types.js';
 import { newSessionCwd } from './selectors.js';
 import { ApiError } from '../net/api.js';
 
 /** @typedef {import('./store.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').SessionSummary} SessionSummary */
-/** @typedef {import('../../../protocol.js').ImageAttachment} ImageAttachment */
+/** @typedef {import('../../../protocol.js').Attachment} Attachment */
 
 /**
  * @param {AppState} state
@@ -26,15 +27,15 @@ function picksOf(state) {
 
 /**
  * @param {string} text
- * @param {ImageAttachment[]} images
+ * @param {Attachment[]} attachments
  * @param {boolean} shell
- * @returns {{prompt: string, images?: ImageAttachment[], shell?: boolean}}
+ * @returns {Pick<import('../../../protocol.js').CreateSessionBody, 'prompt'|'images'|'files'|'shell'>}
  */
-function promptOf(text, images, shell) {
+function promptOf(text, attachments, shell) {
   if (shell) {
     return { prompt: text, shell: true };
   }
-  return images.length > 0 ? { prompt: text, images } : { prompt: text };
+  return { prompt: text, ...attachmentFields(attachments) };
 }
 
 /**
@@ -50,22 +51,22 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
   return {
     /**
      * @param {string} text
-     * @param {ImageAttachment[]} images
+     * @param {Attachment[]} attachments
      * @param {{shell?: boolean}} [options] shell: text is a `!` command, without the `!`
      * @returns {Promise<boolean>} whether the message went out
      */
-    async send(text, images, { shell = false } = {}) {
+    async send(text, attachments, { shell = false } = {}) {
       const state = getState();
       const { route } = state;
       try {
         if (route.view === 'session' && state.sessions.some((item) => item.id === route.id)) {
-          await api.send(route.id, text, images, shell);
+          await api.send(route.id, text, attachments, shell);
         } else if (route.view === 'draft') {
           const created = await api.createSession({
             ...modeOf(state),
             ...picksOf(state),
             cwd: newSessionCwd(state),
-            ...promptOf(text, images, shell),
+            ...promptOf(text, attachments, shell),
           });
           adopt(created.session);
         } else if (route.view === 'session') {
@@ -73,7 +74,7 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
             const resumed = await api.createSession({
               resume: route.id,
               ...modeOf(state),
-              ...promptOf(text, images, shell),
+              ...promptOf(text, attachments, shell),
             });
             adopt(resumed.session);
           } catch (err) {
@@ -81,7 +82,7 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
             if (!(err instanceof ApiError && err.code === 'already_live')) {
               throw err;
             }
-            await api.send(route.id, text, images, shell);
+            await api.send(route.id, text, attachments, shell);
             navigate(`#/s/${route.id}`);
           }
         } else {

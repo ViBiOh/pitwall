@@ -3,15 +3,24 @@ import { describe, it } from 'node:test';
 
 import {
   base64Payload,
+  attachmentFields,
+  fileChipLabel,
   fileLabel,
   imageChipLabel,
-  pastedImages,
+  pastedFiles,
   sniffImageType,
-  validateImages,
-} from '../../src/web/js/lib/images.js';
+  validateAttachments,
+  wireFileName,
+} from '../../src/web/js/lib/attachment-types.js';
 import { LIMITS } from './helpers/limits.js';
 
-const { maxImages: MAX_IMAGES, maxImageBytes: MAX_IMAGE_BYTES } = LIMITS;
+const {
+  maxImages: MAX_IMAGES,
+  maxImageBytes: MAX_IMAGE_BYTES,
+  maxFiles: MAX_FILES,
+  fileExtensions: EXTENSIONS,
+} = LIMITS;
+const ACCEPTED_FILES = '.json, .yaml or .yml';
 
 /**
  * @param {string} type
@@ -21,7 +30,7 @@ const { maxImages: MAX_IMAGES, maxImageBytes: MAX_IMAGE_BYTES } = LIMITS;
 const file = (type, size = 1000, name = 'shot.png') => ({ name, type, size });
 
 describe('imageChipLabel', () => {
-  /** @type {Record<string, [import('../../src/web/js/lib/images.js').ImageInfo, string]>} */
+  /** @type {Record<string, [import('../../src/web/js/lib/attachment-types.js').ImageInfo, string]>} */
   const cases = {
     megabytes: [{ mediaType: 'image/png', bytes: 1.2 * 1024 * 1024 }, 'image · PNG · 1.2 MB'],
     kilobytes: [{ mediaType: 'image/jpeg', bytes: 340 * 1024 }, 'image · JPEG · 340 KB'],
@@ -37,11 +46,11 @@ describe('imageChipLabel', () => {
   }
 });
 
-describe('pastedImages sources', () => {
+describe('pastedFiles sources', () => {
   const pasted = file('image/png');
   const other = file('image/jpeg');
 
-  /** @type {Record<string, [import('../../src/web/js/lib/images.js').TransferLike, unknown[]]>} */
+  /** @type {Record<string, [import('../../src/web/js/lib/attachment-types.js').TransferLike, unknown[]]>} */
   const cases = {
     'reads file items': [
       {
@@ -61,25 +70,31 @@ describe('pastedImages sources', () => {
     'empty transfer': [{}, []],
   };
   for (const [name, [input, want]] of Object.entries(cases)) {
-    it(name, () => assert.deepEqual(pastedImages(input), want));
+    it(name, () => assert.deepEqual(pastedFiles(input, EXTENSIONS), want));
   }
 });
 
-describe('pastedImages', () => {
-  it('keeps only image files and leaves plain text pastes alone', () => {
+describe('pastedFiles', () => {
+  it('keeps images and text files of an accepted extension, and leaves plain text pastes alone', () => {
     const png = file('image/png');
-    const files = [file('application/pdf'), png, file('text/plain')];
-    assert.deepEqual(pastedImages({ files }), [png]);
-    assert.deepEqual(pastedImages({ items: [{ kind: 'string', getAsFile: () => null }] }), []);
+    const yaml = file('', 10, 'CI.YAML');
+    const json = file('application/json', 10, 'a.json');
+    const files = [file('application/pdf'), png, file('text/plain', 10, 'a.txt'), yaml, json];
+    assert.deepEqual(pastedFiles({ files }, EXTENSIONS), [png, yaml, json]);
+    assert.deepEqual(pastedFiles({ files }, []), [png]);
+    assert.deepEqual(
+      pastedFiles({ items: [{ kind: 'string', getAsFile: () => null }] }, EXTENSIONS),
+      [],
+    );
   });
 });
 
-describe('validateImages', () => {
+describe('validateAttachments', () => {
   const limits = LIMITS;
   const png = file('image/png');
   const names = (/** @type {{name: string}[]} */ files) => files.map((item) => item.name);
 
-  /** @type {Record<string, {attached?: number, incoming: ReturnType<typeof file>[], accepted: string[], problem: string|null}>} */
+  /** @type {Record<string, {attached?: ReturnType<typeof file>[], incoming: ReturnType<typeof file>[], accepted: string[], problem: string|null}>} */
   const cases = {
     'accepts every supported type': {
       incoming: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].map((type, index) =>
@@ -91,12 +106,46 @@ describe('validateImages', () => {
     'rejects an unsupported type': {
       incoming: [file('image/svg+xml', 10, 'logo.svg')],
       accepted: [],
-      problem: 'logo.svg is not a PNG, JPEG, GIF or WebP image',
+      problem: `logo.svg is not a PNG, JPEG, GIF or WebP image, nor a ${ACCEPTED_FILES} file`,
     },
     'rejects a non image': {
       incoming: [file('application/pdf', 10, 'notes.pdf')],
       accepted: [],
-      problem: 'notes.pdf is not a PNG, JPEG, GIF or WebP image',
+      problem: `notes.pdf is not a PNG, JPEG, GIF or WebP image, nor a ${ACCEPTED_FILES} file`,
+    },
+    'accepts text files by extension, whatever their case': {
+      incoming: [file('', 10, 'a.json'), file('', 10, 'b.YAML'), file('', 10, 'c.yml')],
+      accepted: ['a.json', 'b.YAML', 'c.yml'],
+      problem: null,
+    },
+    'rejects an empty text file': {
+      incoming: [file('', 0, 'empty.json')],
+      accepted: [],
+      problem: 'empty.json is empty',
+    },
+    'accepts a text file at its own size limit': {
+      incoming: [file('', LIMITS.maxFileBytes, 'edge.json')],
+      accepted: ['edge.json'],
+      problem: null,
+    },
+    'rejects a text file one byte over its size limit': {
+      incoming: [file('', LIMITS.maxFileBytes + 1, 'big.json')],
+      accepted: [],
+      problem: 'big.json is larger than 256 KB',
+    },
+    'caps the files apart from the images': {
+      attached: Array.from({ length: MAX_IMAGES }, () => png),
+      incoming: Array.from({ length: MAX_FILES + 1 }, (_slot, index) =>
+        file('', 10, `${index}.yml`),
+      ),
+      accepted: ['0.yml', '1.yml', '2.yml', '3.yml'],
+      problem: `At most ${MAX_FILES} files per message`,
+    },
+    'reports both caps': {
+      attached: [...Array(MAX_IMAGES).fill(png), ...Array(MAX_FILES).fill(file('', 1, 'a.json'))],
+      incoming: [png, file('', 1, 'b.json')],
+      accepted: [],
+      problem: `At most ${MAX_IMAGES} images per message (+1 more)`,
     },
     'rejects an empty file': {
       incoming: [file('image/png', 0, 'blank.png')],
@@ -126,13 +175,13 @@ describe('validateImages', () => {
       problem: `At most ${MAX_IMAGES} images per message`,
     },
     'counts images already attached': {
-      attached: MAX_IMAGES - 1,
+      attached: Array(MAX_IMAGES - 1).fill(png),
       incoming: [file('image/png', 10, 'a'), file('image/png', 10, 'b')],
       accepted: ['a'],
       problem: `At most ${MAX_IMAGES} images per message`,
     },
     'rejects everything when the draft is full': {
-      attached: MAX_IMAGES,
+      attached: Array(MAX_IMAGES).fill(png),
       incoming: [png],
       accepted: [],
       problem: `At most ${MAX_IMAGES} images per message`,
@@ -140,29 +189,64 @@ describe('validateImages', () => {
     'keeps the good files and summarizes the rest': {
       incoming: [file('application/pdf', 10, 'a.pdf'), png, file('image/bmp', 10, 'b.bmp')],
       accepted: ['shot.png'],
-      problem: 'a.pdf is not a PNG, JPEG, GIF or WebP image (+1 more)',
+      problem: `a.pdf is not a PNG, JPEG, GIF or WebP image, nor a ${ACCEPTED_FILES} file (+1 more)`,
     },
     'names are made safe to display': {
       incoming: [file('application/pdf', 10, 'a‮b\n.pdf')],
       accepted: [],
-      problem: 'a⟨U+202E⟩b .pdf is not a PNG, JPEG, GIF or WebP image',
+      problem: `a⟨U+202E⟩b .pdf is not a PNG, JPEG, GIF or WebP image, nor a ${ACCEPTED_FILES} file`,
     },
     'nothing incoming': { incoming: [], accepted: [], problem: null },
   };
-  for (const [name, { attached = 0, incoming, accepted, problem }] of Object.entries(cases)) {
+  for (const [name, { attached = [], incoming, accepted, problem }] of Object.entries(cases)) {
     it(name, () => {
-      const result = validateImages(attached, incoming, limits);
+      const result = validateAttachments(attached, incoming, limits);
       assert.deepEqual(names(result.accepted), accepted);
       assert.equal(result.problem, problem);
     });
   }
 });
 
+describe('fileChipLabel', () => {
+  it('shows the name and the size', () => {
+    assert.equal(fileChipLabel({ name: 'ci.yml', bytes: 2048 }), 'ci.yml · 2 KB');
+    assert.equal(fileChipLabel({ name: 'a\u202e.json', bytes: 5 }), 'a⟨U+202E⟩.json · 5 B');
+  });
+});
+
+describe('wireFileName', () => {
+  const cases = {
+    'a plain name': ['config.json', 'config.json'],
+    'quotes and brackets': ['a"<b>.json', 'a__b_.json'],
+    slashes: ['a/b\\c.yml', 'a_b_c.yml'],
+    'control and format characters': ['a\nb\u202e.yaml', 'a_b_.yaml'],
+    unicode: ['données.json', 'données.json'],
+  };
+  for (const [name, [input, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(wireFileName(input), want));
+  }
+});
+
+describe('attachmentFields', () => {
+  const image = { mediaType: /** @type {const} */ ('image/png'), data: 'QUJD' };
+  const json = { name: 'a.json', text: '{}' };
+  /** @type {Record<string, [import('../../src/protocol.js').Attachment[], object]>} */
+  const cases = {
+    nothing: [[], {}],
+    'an image': [[image], { images: [image] }],
+    'a file': [[json], { files: [json] }],
+    'both, split by kind': [[json, image], { images: [image], files: [json] }],
+  };
+  for (const [name, [input, want]] of Object.entries(cases)) {
+    it(name, () => assert.deepEqual(attachmentFields(input), want));
+  }
+});
+
 describe('fileLabel', () => {
   const cases = new Map([
     ['shot.png', 'shot.png'],
-    ['', 'Image'],
-    ['   ', 'Image'],
+    ['', 'File'],
+    ['   ', 'File'],
     ['x'.repeat(100), `${'x'.repeat(39)}…`],
   ]);
   for (const [input, want] of cases) {
@@ -211,7 +295,7 @@ describe('sniffImageType', () => {
   });
 });
 
-describe('validateImages with the limits the server announced', () => {
+describe('validateAttachments with the limits the server announced', () => {
   const png = file('image/png', 10, 'a.png');
   const jpeg = file('image/jpeg', 10, 'b.jpg');
   const gif = file('image/gif', 10, 'c.gif');
@@ -234,19 +318,31 @@ describe('validateImages with the limits the server announced', () => {
       limits: { imageMediaTypes: ['image/png', 'image/jpeg'] },
       incoming: [png, gif],
       accepted: ['a.png'],
-      problem: 'c.gif is not a PNG or JPEG image',
+      problem: `c.gif is not a PNG or JPEG image, nor a ${ACCEPTED_FILES} file`,
     },
     'a single accepted type': {
       limits: { imageMediaTypes: ['image/png'] },
       incoming: [jpeg],
       accepted: [],
-      problem: 'b.jpg is not a PNG image',
+      problem: `b.jpg is not a PNG image, nor a ${ACCEPTED_FILES} file`,
     },
     'a lower size limit': {
       limits: { maxImageBytes: 5 },
       incoming: [png],
       accepted: [],
       problem: 'a.png is larger than 5 B',
+    },
+    'a single text extension': {
+      limits: { fileExtensions: ['.json'] },
+      incoming: [file('', 10, 'a.yaml')],
+      accepted: [],
+      problem: 'a.yaml is not a PNG, JPEG, GIF or WebP image, nor a .json file',
+    },
+    'a lower file count': {
+      limits: { maxFiles: 1 },
+      incoming: [file('', 10, 'a.json'), file('', 10, 'b.json')],
+      accepted: ['a.json'],
+      problem: 'At most 1 file per message',
     },
     'a size limit in kilobytes': {
       limits: { maxImageBytes: 100 * 1024 },
@@ -257,7 +353,7 @@ describe('validateImages with the limits the server announced', () => {
   };
   for (const [name, { limits, incoming, accepted, problem }] of Object.entries(cases)) {
     it(name, () => {
-      const result = validateImages(0, incoming, { ...LIMITS, ...limits });
+      const result = validateAttachments([], incoming, { ...LIMITS, ...limits });
       assert.deepEqual(
         result.accepted.map((item) => item.name),
         accepted,

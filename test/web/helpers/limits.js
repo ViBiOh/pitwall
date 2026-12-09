@@ -10,4 +10,7 @@ export const LIMITS = {
   traceMaxEntries: 500,
   cleanupMaxSessions: 1000,
   maxTitleChars: 80,
+  maxFiles: 4,
+  maxFileBytes: 256 * 1024,
+  fileExtensions: ['.json', '.yaml', '.yml'],
 };

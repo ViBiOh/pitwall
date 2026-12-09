@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  FILE_NAME_MAX_CHARS,
   MAX_BODY_BYTES,
-  MAX_IMAGE_BODY_BYTES,
+  MAX_ATTACHMENT_BODY_BYTES,
+  MAX_FILE_BYTES,
+  MAX_FILES,
   MAX_IMAGE_BYTES,
   MAX_IMAGES,
   MAX_PROMPT_CHARS,
@@ -12,7 +15,6 @@ import {
   imageMeta,
   isImageMediaType,
   matchesSignature,
-  toContent,
 } from '../../src/server/images.js';
 import { startTestApp } from '../helpers/app.js';
 import { createFakeAgent } from '../helpers/fake-agent.js';
@@ -80,18 +82,6 @@ test('metadata is the media type and the decoded size', () => {
   assert.deepEqual(imageMeta(attachment('image/gif', 10)), { mediaType: 'image/gif', bytes: 16 });
 });
 
-test('content is the text alone, or image blocks before the text', () => {
-  const png = attachment('image/png');
-  const block = {
-    type: 'image',
-    source: { type: 'base64', media_type: 'image/png', data: png.data },
-  };
-  assert.equal(toContent('hi', []), 'hi');
-  assert.deepEqual(toContent('hi', [png]), [block, { type: 'text', text: 'hi' }]);
-  assert.deepEqual(toContent('', [png]), [block]);
-  assert.deepEqual(toContent('  \n', [png, png]), [block, block]);
-});
-
 /** @param {import('node:test').TestContext} t */
 async function start(t) {
   const fake = createFakeAgent();
@@ -149,6 +139,30 @@ test('a message can carry images with or without text', async (t) => {
       name,
     );
   }
+});
+
+test('a message can carry files next to images, and a new session can start with one', async (t) => {
+  const ctx = await start(t);
+  const file = { name: 'ci.yml', text: 'on: push' };
+  const fileBlock = {
+    type: 'text',
+    text: '<attached-file name="ci.yml">\non: push\n</attached-file>',
+  };
+  const sessionId = await createSession(ctx, { files: [file] });
+  assert.deepEqual((await ctx.queries[0].nextUserMessage()).message.content, [fileBlock]);
+
+  const png = attachment('image/png');
+  const sent = await ctx.call({
+    method: 'POST',
+    path: `/api/sessions/${sessionId}/messages`,
+    json: { text: 'why', images: [png], files: [file] },
+  });
+  assert.equal(sent.status, 202);
+  assert.deepEqual((await ctx.queries[0].nextUserMessage()).message.content, [
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png.data } },
+    { type: 'text', text: 'why' },
+    fileBlock,
+  ]);
 });
 
 test('image bodies are validated strictly', async (t) => {
@@ -221,8 +235,12 @@ test('the largest allowed request fits the body limit and anything bigger is 413
   const largest = {
     text: 'a'.repeat(MAX_PROMPT_CHARS),
     images: Array(MAX_IMAGES).fill(attachment('image/png', MAX_IMAGE_BYTES - 8)),
+    files: Array(MAX_FILES).fill({
+      name: `${'n'.repeat(FILE_NAME_MAX_CHARS - 5)}.json`,
+      text: '\u0001'.repeat(MAX_FILE_BYTES),
+    }),
   };
-  assert.equal(JSON.stringify(largest).length < MAX_IMAGE_BODY_BYTES, true);
+  assert.equal(JSON.stringify(largest).length < MAX_ATTACHMENT_BODY_BYTES, true);
   const sent = await ctx.call({
     method: 'POST',
     path: `/api/sessions/${sessionId}/messages`,
@@ -236,7 +254,7 @@ test('the largest allowed request fits the body limit and anything bigger is 413
     'Origin: http://localhost:33044',
     `Authorization: Bearer ${ctx.token}`,
     'Content-Type: application/json',
-    `Content-Length: ${MAX_IMAGE_BODY_BYTES + 1}`,
+    `Content-Length: ${MAX_ATTACHMENT_BODY_BYTES + 1}`,
     '',
     '',
   ].join('\r\n');

@@ -33,7 +33,7 @@ import { createTranscriptView } from './transcript-view.js';
 /** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
 /** @typedef {import('../../../protocol.js').EffortLevel} EffortLevel */
 /** @typedef {import('../../../protocol.js').DecisionBody} DecisionBody */
-/** @typedef {import('../../../protocol.js').ImageAttachment} ImageAttachment */
+/** @typedef {import('../../../protocol.js').Attachment} Attachment */
 /** @typedef {import('../../../protocol.js').PastSession} PastSession */
 /** @typedef {import('../../../protocol.js').CleanupBody} CleanupBody */
 /** @typedef {import('../lib/mcp.js').McpAuthStart} McpAuthStart */
@@ -60,7 +60,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {() => void} loadMore
  * @property {(sessionId: string) => void} retryHistory
  * @property {() => void} retryStream    reconnect after the server refused another stream
- * @property {(text: string, images: ImageAttachment[], options: {shell: boolean}) => Promise<boolean>} send shell: text is a `!` command, without the `!`
+ * @property {(text: string, attachments: Attachment[], options: {shell: boolean}) => Promise<boolean>} send shell: text is a `!` command, without the `!`
  * @property {(message: string) => void} notify
  * @property {() => void} interrupt
  * @property {(sessionId: string, mode: PermissionMode) => Promise<{permissionMode: PermissionMode}|null>} setMode  the mode now in effect, null when the change failed

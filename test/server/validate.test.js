@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   CLEANUP_MAX_DAYS,
+  FILE_NAME_MAX_CHARS,
   HISTORY_DEFAULT_LIMIT,
   HISTORY_MAX_LIMIT,
   HISTORY_MAX_OFFSET,
@@ -9,6 +10,8 @@ import {
   MAX_ANSWERS,
   MAX_CWD_CHARS,
   MAX_DENY_MESSAGE,
+  MAX_FILE_BYTES,
+  MAX_FILES,
   MAX_IMAGE_BASE64_CHARS,
   MAX_IMAGE_BYTES,
   MAX_IMAGES,
@@ -37,6 +40,8 @@ import { attachment, imageBytes } from '../helpers/images.js';
 
 const UUID = '0b7e1c2a-4d5e-4f60-8a71-92b3c4d5e6f7';
 const CODE = 'abcdefghijklmnopqrstuv';
+const config = { name: 'config.json', text: '{"a": 1}' };
+
 const MODES = /** @type {import('../../src/protocol.js').PermissionMode[]} */ (
   PERMISSION_MODES.filter((mode) => mode !== 'bypassPermissions')
 );
@@ -104,6 +109,11 @@ test('create session: accepted bodies', () => {
       input: { images: [attachment('image/jpeg')] },
       expected: { images: [attachment('image/jpeg')] },
     },
+    'a file without a prompt': { input: { files: [config] }, expected: { files: [config] } },
+    'a blank prompt with images and files': {
+      input: { prompt: ' ', images: [attachment()], files: [config] },
+      expected: { prompt: ' ', images: [attachment()], files: [config] },
+    },
     'the most images': {
       input: { images: Array.from({ length: MAX_IMAGES }, () => attachment()) },
       expected: { images: Array.from({ length: MAX_IMAGES }, () => attachment()) },
@@ -140,6 +150,7 @@ test('create session: refused bodies', () => {
     'a cwd past the limit': { input: { cwd: `/${'c'.repeat(MAX_CWD_CHARS)}` }, error: BAD },
     'images that are not a list': { input: { images: attachment() }, error: BAD },
     'an empty list of images': { input: { images: [] }, error: BAD },
+    'an empty list of files': { input: { files: [] }, error: BAD },
     'too many images': {
       input: { images: Array.from({ length: MAX_IMAGES + 1 }, () => attachment()) },
       error: BAD,
@@ -171,18 +182,21 @@ test('images: each one is checked for type, encoding, size and content', () => {
   assert.notEqual(urlSafe, plus.toString('base64'));
   const parse = (/** @type {unknown} */ image) => parseSendMessage({ text: 'x', images: [image] });
   check(parse, {
-    'a png': { input: attachment('image/png'), expected: { text: 'x', images: [attachment()] } },
+    'a png': {
+      input: attachment('image/png'),
+      expected: { text: 'x', images: [attachment()], files: [] },
+    },
     'a jpeg': {
       input: attachment('image/jpeg'),
-      expected: { text: 'x', images: [attachment('image/jpeg')] },
+      expected: { text: 'x', images: [attachment('image/jpeg')], files: [] },
     },
     'a gif': {
       input: attachment('image/gif'),
-      expected: { text: 'x', images: [attachment('image/gif')] },
+      expected: { text: 'x', images: [attachment('image/gif')], files: [] },
     },
     'a webp': {
       input: attachment('image/webp'),
-      expected: { text: 'x', images: [attachment('image/webp')] },
+      expected: { text: 'x', images: [attachment('image/webp')], files: [] },
     },
     'an svg': { input: { mediaType: 'image/svg+xml', data: png }, error: BAD },
     'a media type that is not text': { input: { mediaType: 5, data: png }, error: BAD },
@@ -270,14 +284,14 @@ test('images: the number of the image is named in the error', () => {
 
 test('send message', () => {
   check(parseSendMessage, {
-    'a text': { input: { text: 'hello' }, expected: { text: 'hello', images: [] } },
+    'a text': { input: { text: 'hello' }, expected: { text: 'hello', images: [], files: [] } },
     'a text at the limit': {
       input: { text: 't'.repeat(MAX_PROMPT_CHARS) },
-      expected: { text: 't'.repeat(MAX_PROMPT_CHARS), images: [] },
+      expected: { text: 't'.repeat(MAX_PROMPT_CHARS), images: [], files: [] },
     },
     'a blank text with an image': {
       input: { text: '', images: [attachment()] },
-      expected: { text: '', images: [attachment()] },
+      expected: { text: '', images: [attachment()], files: [] },
     },
     'no body': { input: undefined, error: BAD },
     'no text': { input: {}, error: BAD },
@@ -286,6 +300,52 @@ test('send message', () => {
     'a text past the limit': { input: { text: 't'.repeat(MAX_PROMPT_CHARS + 1) }, error: BAD },
     'an empty list of images': { input: { text: 'x', images: [] }, error: BAD },
     'an unknown field': { input: { text: 'x', mode: 'plan' }, error: BAD },
+    'a blank text with a file': {
+      input: { text: ' ', files: [config] },
+      expected: { text: ' ', images: [], files: [config] },
+    },
+    'an empty list of files': { input: { text: 'x', files: [] }, error: BAD },
+    'files that are not a list': { input: { text: 'x', files: config }, error: BAD },
+    'too many files': {
+      input: { text: 'x', files: Array.from({ length: MAX_FILES + 1 }, () => config) },
+      error: BAD,
+    },
+  });
+});
+
+test('files: each one is checked for name, text and size', () => {
+  const parse = (/** @type {unknown} */ file) => parseSendMessage({ text: 'x', files: [file] });
+  const accepted = (/** @type {{name: string, text: string}} */ file) => ({
+    input: file,
+    expected: { text: 'x', images: [], files: [file] },
+  });
+  check(parse, {
+    'a json file': accepted(config),
+    'a yaml file': accepted({ name: 'ci.yaml', text: 'on: push\n' }),
+    'an upper case extension': accepted({ name: 'CI.YML', text: '' }),
+    'a file at the size limit': accepted({ name: 'a.json', text: 'a'.repeat(MAX_FILE_BYTES) }),
+    'a name at the limit': accepted({
+      name: `${'n'.repeat(FILE_NAME_MAX_CHARS - 5)}.json`,
+      text: '{}',
+    }),
+    'another extension': { input: { name: 'notes.txt', text: 'x' }, error: BAD },
+    'no extension': { input: { name: 'json', text: 'x' }, error: BAD },
+    'a name past the limit': {
+      input: { name: `${'n'.repeat(FILE_NAME_MAX_CHARS - 4)}.json`, text: '{}' },
+      error: BAD,
+    },
+    'a quote in the name': { input: { name: 'a".json', text: '{}' }, error: BAD },
+    'an angle bracket in the name': { input: { name: 'a>.json', text: '{}' }, error: BAD },
+    'a path': { input: { name: 'dir/a.json', text: '{}' }, error: BAD },
+    'a newline in the name': { input: { name: 'a\n.json', text: '{}' }, error: BAD },
+    'a name that is not text': { input: { name: 5, text: '{}' }, error: BAD },
+    'text that is not text': { input: { name: 'a.json', text: 5 }, error: BAD },
+    'a NUL in the text': { input: { name: 'a.json', text: 'a\0b' }, error: BAD },
+    'an unknown field': { input: { ...config, mediaType: 'text/plain' }, error: BAD },
+    'a file past the size limit': {
+      input: { name: 'a.json', text: 'é'.repeat(MAX_FILE_BYTES / 2 + 1) },
+      error: httpError(413, 'payload_too_large'),
+    },
   });
 });
 
@@ -293,15 +353,15 @@ test('the shell flag needs a command and no images', () => {
   check(parseSendMessage, {
     'a command': {
       input: { text: 'ls -la', shell: true },
-      expected: { text: 'ls -la', images: [], shell: true },
+      expected: { text: 'ls -la', images: [], files: [], shell: true },
     },
     'false is a plain message': {
       input: { text: '!ls', shell: false },
-      expected: { text: '!ls', images: [] },
+      expected: { text: '!ls', images: [], files: [] },
     },
     'false with an image': {
       input: { text: '', images: [attachment()], shell: false },
-      expected: { text: '', images: [attachment()] },
+      expected: { text: '', images: [attachment()], files: [] },
     },
     'a blank command': { input: { text: '   ', shell: true }, error: BAD },
     'an empty command': { input: { text: '', shell: true }, error: BAD },
@@ -310,6 +370,7 @@ test('the shell flag needs a command and no images', () => {
       input: { text: 'ls', images: [attachment()], shell: true },
       error: BAD,
     },
+    'a command with a file': { input: { text: 'ls', files: [config], shell: true }, error: BAD },
     'a flag that is not a boolean': { input: { text: 'ls', shell: 'yes' }, error: BAD },
     'a flag of 1': { input: { text: 'ls', shell: 1 }, error: BAD },
   });
@@ -329,6 +390,7 @@ test('the shell flag needs a command and no images', () => {
     'no prompt': { input: { shell: true }, error: BAD },
     'a blank prompt': { input: { prompt: ' ', shell: true }, error: BAD },
     'an image': { input: { prompt: 'ls', images: [attachment()], shell: true }, error: BAD },
+    'a file': { input: { prompt: 'ls', files: [config], shell: true }, error: BAD },
     'a flag that is not a boolean': { input: { prompt: 'ls', shell: 'true' }, error: BAD },
   });
 });

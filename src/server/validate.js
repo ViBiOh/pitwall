@@ -1,9 +1,12 @@
 import { isAbsolute } from 'node:path';
 import {
   ARCHIVED_FILTERS,
+  BYTES_PER_KIB,
   BYTES_PER_MIB,
   CLEANUP_MAX_DAYS,
   EFFORT_LEVELS,
+  FILE_EXTENSIONS,
+  FILE_NAME_MAX_CHARS,
   HISTORY_DEFAULT_LIMIT,
   HTTP_STATUS,
   INTEGER_RE,
@@ -14,6 +17,8 @@ import {
   MAX_ANSWERS,
   MAX_CWD_CHARS,
   MAX_DENY_MESSAGE,
+  MAX_FILE_BYTES,
+  MAX_FILES,
   MAX_IMAGE_BASE64_CHARS,
   MAX_IMAGE_BYTES,
   MAX_IMAGES,
@@ -33,6 +38,7 @@ import { textProblem } from './text.js';
 /** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
 /** @typedef {import('../protocol.js').DecisionBody} DecisionBody */
 /** @typedef {import('../protocol.js').ImageAttachment} ImageAttachment */
+/** @typedef {import('../protocol.js').FileAttachment} FileAttachment */
 
 /** @param {string} message */
 function badRequest(message) {
@@ -185,8 +191,54 @@ function readImages(value) {
   return value.map((item, index) => readImage(item, index + 1));
 }
 
+// The name goes in a quoted attribute of the block that frames the file for Claude
+const FILE_NAME_FORBIDDEN_RE = /["<>/\\]/;
+
 /**
- * A command runs with the text itself, so it cannot be blank and cannot carry images.
+ * @param {unknown} value
+ * @param {number} position
+ * @returns {FileAttachment}
+ */
+function readFile(value, position) {
+  const label = `File ${position}`;
+  const { name, text } = readObject(value, ['name', 'text'], label);
+  if (
+    typeof name !== 'string' ||
+    name.length > FILE_NAME_MAX_CHARS ||
+    UNPRINTABLE_RE.test(name) ||
+    FILE_NAME_FORBIDDEN_RE.test(name) ||
+    !FILE_EXTENSIONS.some((extension) => name.toLowerCase().endsWith(extension))
+  ) {
+    throw badRequest(
+      `${label}: "name" must be at most ${FILE_NAME_MAX_CHARS} characters without quotes, angle brackets, slashes or control characters, ending with ${FILE_EXTENSIONS.join(', ')}`,
+    );
+  }
+  if (typeof text !== 'string' || text.includes('\0')) {
+    throw badRequest(`${label}: "text" must be text without NUL characters`);
+  }
+  if (Buffer.byteLength(text) > MAX_FILE_BYTES) {
+    throw new HttpError(
+      HTTP_STATUS.PAYLOAD_TOO_LARGE,
+      'payload_too_large',
+      `${label} is larger than ${MAX_FILE_BYTES / BYTES_PER_KIB} KiB`,
+    );
+  }
+  return { name, text };
+}
+
+/**
+ * @param {unknown} value
+ * @returns {FileAttachment[]}
+ */
+function readFiles(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_FILES) {
+    throw badRequest(`"files" must be an array of 1 to ${MAX_FILES} files`);
+  }
+  return value.map((item, index) => readFile(item, index + 1));
+}
+
+/**
+ * A command runs with the text itself, so it cannot be blank and cannot carry attachments.
  * @param {Record<string, unknown>} raw
  * @param {string} textField
  * @returns {boolean}
@@ -198,8 +250,10 @@ function readShell(raw, textField) {
   if (typeof raw.shell !== 'boolean') {
     throw badRequest('"shell" must be true or false');
   }
-  if (raw.shell && raw.images !== undefined) {
-    throw badRequest('"images" cannot be combined with "shell"');
+  for (const field of ['images', 'files']) {
+    if (raw.shell && raw[field] !== undefined) {
+      throw badRequest(`"${field}" cannot be combined with "shell"`);
+    }
   }
   if (raw.shell && raw[textField] === undefined) {
     throw badRequest(`"shell" needs a "${textField}"`);
@@ -210,7 +264,7 @@ function readShell(raw, textField) {
 /**
  * @param {unknown} body
  * @param {PermissionMode[]} modes
- * @returns {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string, startModel?: string, effort?: import('../protocol.js').EffortLevel}} startModel: whether Claude Code offers it is the manager's call
+ * @returns {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, startModel?: string, effort?: import('../protocol.js').EffortLevel}} startModel: whether Claude Code offers it is the manager's call
  */
 export function parseCreateSession(body, modes) {
   const raw = readObject(body ?? {}, [
@@ -218,6 +272,7 @@ export function parseCreateSession(body, modes) {
     'resume',
     'prompt',
     'images',
+    'files',
     'shell',
     'cwd',
     'model',
@@ -228,6 +283,8 @@ export function parseCreateSession(body, modes) {
   }
   const shell = readShell(raw, 'prompt');
   const images = raw.images === undefined ? [] : readImages(raw.images);
+  const files = raw.files === undefined ? [] : readFiles(raw.files);
+  const attached = images.length + files.length > 0;
   return {
     ...(raw.permissionMode !== undefined && {
       permissionMode: readMode(raw.permissionMode, modes),
@@ -235,9 +292,10 @@ export function parseCreateSession(body, modes) {
     ...(raw.resume !== undefined && { resume: readUuid(raw.resume, 'resume') }),
     ...(raw.cwd !== undefined && { cwd: readCwd(raw.cwd, 'cwd') }),
     ...(raw.prompt !== undefined && {
-      prompt: readText(raw.prompt, 'prompt', MAX_PROMPT_CHARS, { allowBlank: images.length > 0 }),
+      prompt: readText(raw.prompt, 'prompt', MAX_PROMPT_CHARS, { allowBlank: attached }),
     }),
     ...(images.length > 0 && { images }),
+    ...(files.length > 0 && { files }),
     ...(shell && { shell: true }),
     ...(raw.model !== undefined && {
       startModel: readText(raw.model, 'model', MODEL_TEXT_MAX_CHARS),
@@ -248,15 +306,19 @@ export function parseCreateSession(body, modes) {
 
 /**
  * @param {unknown} body
- * @returns {{text: string, images: ImageAttachment[], shell?: boolean}}
+ * @returns {{text: string, images: ImageAttachment[], files: FileAttachment[], shell?: boolean}}
  */
 export function parseSendMessage(body) {
-  const raw = readObject(body, ['text', 'images', 'shell']);
+  const raw = readObject(body, ['text', 'images', 'files', 'shell']);
   const shell = readShell(raw, 'text');
   const images = raw.images === undefined ? [] : readImages(raw.images);
+  const files = raw.files === undefined ? [] : readFiles(raw.files);
   return {
-    text: readText(raw.text, 'text', MAX_PROMPT_CHARS, { allowBlank: images.length > 0 }),
+    text: readText(raw.text, 'text', MAX_PROMPT_CHARS, {
+      allowBlank: images.length + files.length > 0,
+    }),
     images,
+    files,
     ...(shell && { shell: true }),
   };
 }

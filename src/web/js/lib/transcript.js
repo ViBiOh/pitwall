@@ -3,9 +3,10 @@
 /** @typedef {import('../../../protocol.js').PatchHunk} PatchHunk */
 /** @typedef {import('../../../protocol.js').ResetData} ResetData */
 /** @typedef {import('../../../protocol.js').ProgressData} ProgressData */
-/** @typedef {import('./images.js').ImageInfo} ImageInfo */
+/** @typedef {import('./attachment-types.js').ImageInfo} ImageInfo */
+/** @typedef {import('../../../protocol.js').FileMeta} FileMeta */
 /** @typedef {{key: string, rev: number}} ItemBase */
-/** @typedef {ItemBase & {kind: 'user', uuid: string, text: string, images: ImageInfo[], ts: number}} UserItem */
+/** @typedef {ItemBase & {kind: 'user', uuid: string, text: string, images: ImageInfo[], files: FileMeta[], ts: number}} UserItem */
 /** @typedef {ItemBase & {kind: 'text', uuid: string|null, text: string, streaming: boolean, parentToolUseId: string|null}} TextItem */
 /** @typedef {ItemBase & {kind: 'thinking', uuid: string, text: string}} ThinkingItem */
 /** @typedef {{isError: boolean, text: string, patch: PatchHunk[]|null, truncated: boolean}} ToolResult */
@@ -243,6 +244,7 @@ function reduceEvent(draft, event) {
             uuid: event.uuid,
             text: event.text,
             images: event.images ?? [],
+            files: event.files ?? [],
             ts: event.ts,
           },
           null,

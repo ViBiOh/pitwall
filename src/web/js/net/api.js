@@ -1,4 +1,5 @@
 import { HTTP_NO_CONTENT, HTTP_UNAUTHORIZED, REQUEST_TIMEOUT_MS } from '../constants.js';
+import { attachmentFields } from '../lib/attachment-types.js';
 
 /** @typedef {import('../../../protocol.js').ServerInfo} ServerInfo */
 /** @typedef {import('../../../protocol.js').SessionSummary} SessionSummary */
@@ -11,7 +12,7 @@ import { HTTP_NO_CONTENT, HTTP_UNAUTHORIZED, REQUEST_TIMEOUT_MS } from '../const
 /** @typedef {import('../../../protocol.js').SetModelBody} SetModelBody */
 /** @typedef {import('../../../protocol.js').SetEffortBody} SetEffortBody */
 /** @typedef {import('../../../protocol.js').EffortLevel} EffortLevel */
-/** @typedef {import('../../../protocol.js').ImageAttachment} ImageAttachment */
+/** @typedef {import('../../../protocol.js').Attachment} Attachment */
 /** @typedef {import('../../../protocol.js').SendMessageBody} SendMessageBody */
 /** @typedef {import('../../../protocol.js').ArchivedFilter} ArchivedFilter */
 /** @typedef {import('../../../protocol.js').CleanupBody} CleanupBody */
@@ -167,15 +168,15 @@ export function createApi({
     /**
      * @param {string} sessionId
      * @param {string} text
-     * @param {ImageAttachment[]} [images]
+     * @param {Attachment[]} [attachments]
      * @param {boolean} [shell] text is a `!` command, without the `!`
      * @returns {Promise<{uuid: string}>}
      */
-    send(sessionId, text, images = [], shell = false) {
+    send(sessionId, text, attachments = [], shell = false) {
       /** @type {SendMessageBody} */
       const body = {
         text,
-        ...(images.length > 0 && { images }),
+        ...attachmentFields(attachments),
         ...(shell && { shell: true }),
       };
       return request('POST', `${session(sessionId)}/messages`, body);

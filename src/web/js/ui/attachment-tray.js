@@ -1,6 +1,6 @@
 import { ICON_LARGE, ICON_SMALL } from '../constants.js';
 import { formatBytes } from '../lib/format.js';
-import { fileLabel } from '../lib/images.js';
+import { fileLabel } from '../lib/attachment-types.js';
 import { make, reconcile } from './dom.js';
 import { icon } from './icons.js';
 
@@ -11,7 +11,7 @@ import { icon } from './icons.js';
  * @param {(key: string) => void} deps.onRemove
  */
 export function createAttachmentTray({ onRemove }) {
-  const list = make('ul', { class: 'thumbs', 'aria-label': 'Attached images', hidden: true });
+  const list = make('ul', { class: 'thumbs', 'aria-label': 'Attachments', hidden: true });
 
   /**
    * @param {Attachment} item
@@ -19,12 +19,18 @@ export function createAttachmentTray({ onRemove }) {
    */
   function render(item, position) {
     const name = fileLabel(item.file.name);
-    const preview = make('img', {
-      class: 'thumb-image',
-      src: item.url,
-      alt: `Image ${position + 1}: ${name}`,
-      draggable: false,
-    });
+    // identifyImages leaves only real images typed
+    const kind = item.file.type.startsWith('image/') ? 'image' : 'file';
+    const label = `${kind === 'image' ? 'Image' : 'File'} ${position + 1}: ${name}`;
+    const preview =
+      kind === 'image'
+        ? make('img', { class: 'thumb-image', src: item.url, alt: label, draggable: false })
+        : make(
+            'span',
+            { class: 'thumb-file', role: 'img', 'aria-label': label },
+            icon('file', ICON_LARGE),
+            make('span', { class: 'thumb-name' }, name),
+          );
     const thumb = make(
       'li',
       { class: 'thumb', title: `${name} · ${formatBytes(item.file.size)}` },
@@ -34,13 +40,15 @@ export function createAttachmentTray({ onRemove }) {
         {
           type: 'button',
           class: 'thumb-remove',
-          'aria-label': `Remove image ${position + 1}`,
+          'aria-label': `Remove ${kind} ${position + 1}`,
           on: { click: () => onRemove(item.key) },
         },
         icon('x', ICON_SMALL),
       ),
     );
-    preview.addEventListener('error', () => preview.replaceWith(icon('image', ICON_LARGE)));
+    if (kind === 'image') {
+      preview.addEventListener('error', () => preview.replaceWith(icon('image', ICON_LARGE)));
+    }
     return thumb;
   }
 

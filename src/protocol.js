@@ -4,6 +4,9 @@
 /** @typedef {'image/png'|'image/jpeg'|'image/gif'|'image/webp'} ImageMediaType */
 /** @typedef {{mediaType: ImageMediaType, data: string}} ImageAttachment  data is base64 without a data: prefix */
 /** @typedef {{mediaType: ImageMediaType, bytes: number}} ImageMeta  decoded size; the data itself is never logged or replayed */
+/** @typedef {{name: string, text: string}} FileAttachment  a text file of an accepted extension; name is a base name without quotes or angle brackets */
+/** @typedef {{name: string, bytes: number}} FileMeta  UTF-8 size of the text; the text itself is never logged or replayed */
+/** @typedef {ImageAttachment|FileAttachment} Attachment  not on the wire: what server and web pass around for one message, images and files in one list */
 /** @typedef {'subagent'|'shell'|'monitor'|'workflow'|'other'} TaskKind */
 /** @typedef {'sdk'|'tool'|'hook'|'stderr'|'error'} TraceKind */
 /**
@@ -130,6 +133,9 @@
  * @property {number} maxImages          per message
  * @property {number} maxImageBytes      decoded size of one image
  * @property {ImageMediaType[]} imageMediaTypes   what the server accepts, checked against the file signature
+ * @property {number} maxFiles           text files per message
+ * @property {number} maxFileBytes       UTF-8 size of one text file
+ * @property {string[]} fileExtensions   lower case, with the dot, that a text file name must end with
  * @property {number} traceMaxEntries    size of the per session trace ring
  * @property {number} cleanupMaxSessions  most sessions one cleanup call acts on; a count equal to it means there may be more
  * @property {number} maxTitleChars      longest session title, after trimming
@@ -159,7 +165,7 @@
 
 /** Session events. seq is per live session, starts at 1, strictly increasing; history events are numbered 1..n. */
 /** @typedef {{seq: number, ts: number, truncated?: true}} EventBase */
-/** @typedef {EventBase & {type: 'user', uuid: string, text: string, images?: ImageMeta[]}} UserEvent  images only when present */
+/** @typedef {EventBase & {type: 'user', uuid: string, text: string, images?: ImageMeta[], files?: FileMeta[]}} UserEvent  images and files only when present */
 /** @typedef {EventBase & {type: 'text_delta', blockId: string, parentToolUseId: string|null, text: string}} TextDeltaEvent */
 /** @typedef {EventBase & {type: 'text', blockId: string, parentToolUseId: string|null, uuid: string, text: string}} TextEvent */
 /** @typedef {EventBase & {type: 'thinking', blockId: string, parentToolUseId: string|null, uuid: string, text: string}} ThinkingEvent */
@@ -193,8 +199,8 @@
 /** @typedef {{sessionId: string, entry: TraceEntry}} TraceData  only with ?trace=1; the whole retained ring is replayed oldest first after the tasks frame on every connect, then live entries */
 
 /** Request and response bodies */
-/** @typedef {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], shell?: boolean, cwd?: string, model?: string, effort?: EffortLevel}} CreateSessionBody  cwd is absolute and not allowed with resume; model is a value of GET /api/models and effort a level of that model, or of the default one without model; prompt may be blank only with images; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images */
-/** @typedef {{text: string, images?: ImageAttachment[], shell?: boolean}} SendMessageBody  1 to MAX_IMAGES images or omit; text may be blank only with images; shell: true runs text (without the `!`) as a `!` command and needs non-blank text and no images */
+/** @typedef {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, model?: string, effort?: EffortLevel}} CreateSessionBody  cwd is absolute and not allowed with resume; model is a value of GET /api/models and effort a level of that model, or of the default one without model; prompt may be blank only with images or files; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images or files */
+/** @typedef {{text: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean}} SendMessageBody  1 to MAX_IMAGES images and 1 to MAX_FILES files, or omit; text may be blank only with images or files; shell: true runs text (without the `!`) as a `!` command and needs non-blank text and no images or files */
 /** @typedef {{permissionMode: PermissionMode}} SetModeBody */
 /** @typedef {{model: string}} SetModelBody  a ModelOption value of the session; answers 200 the same shape with the model now in effect */
 /** @typedef {{effort: EffortLevel|null}} SetEffortBody  a level the current model takes, null for its default; answers 200 the same shape with the level now in effect */

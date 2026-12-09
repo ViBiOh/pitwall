@@ -1,4 +1,5 @@
 import { MILLIS_PER_SECOND } from './constants.js';
+import { parseFileBlock } from './attachments.js';
 import { imageMeta, isImageMediaType } from './images.js';
 import { blankShellResult } from './shell.js';
 import { parseShellText } from './shell-tags.js';
@@ -101,6 +102,13 @@ function joinText(content, { omitImages = false } = {}) {
     .filter((part) => part !== null)
     .join('\n');
 }
+
+/**
+ * @param {ContentBlock | null} block
+ * @returns {import('../protocol.js').FileMeta | null}
+ */
+const fileOfBlock = (block) =>
+  block?.type === 'text' ? parseFileBlock(String(block.text ?? '')) : null;
 
 /**
  * The images a user message shows, in order: their position is the index the UI asks for.
@@ -265,7 +273,13 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
         }),
       );
     }
-    const text = joinText(content, { omitImages: true });
+    const files = blocksOf(msg.message)
+      .map(fileOfBlock)
+      .filter((file) => file !== null);
+    const typed = Array.isArray(content)
+      ? content.filter((/** @type {ContentBlock | null} */ block) => fileOfBlock(block) === null)
+      : content;
+    const text = joinText(typed, { omitImages: true });
     const images = inlineImages(msg.message).map(imageMeta);
     // Only what the user typed is a bubble: in history, the summary a compaction leaves and the
     // report of another agent are user messages too
@@ -274,11 +288,11 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
       msg.isSynthetic ||
       msg.is_meta ||
       msg.origin?.kind === 'peer' ||
-      (text === '' && images.length === 0)
+      (text === '' && images.length === 0 && files.length === 0)
     ) {
       return [];
     }
-    const shell = images.length === 0 ? parseShellText(text) : null;
+    const shell = images.length === 0 && files.length === 0 ? parseShellText(text) : null;
     if (shell) {
       return shellEvents(msg.uuid, shell);
     }
@@ -289,6 +303,7 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
         uuid: msg.uuid,
         text,
         ...(images.length > 0 && { images }),
+        ...(files.length > 0 && { files }),
       }),
     ];
   }

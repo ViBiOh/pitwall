@@ -6,7 +6,7 @@ pitwall runs on a remote host (a dev box, a VM, a server) next to your code, and
 
 - Several sessions at once, across the projects under one root, with resume, archive and cleanup of past sessions.
 - Approvals in the page: allow once, deny with feedback, or allow for the session. Questions and plans have their own cards.
-- A panel for each session's MCP servers (status, reconnect, enable, sign in), skills and custom commands after `/`, background tasks and images in messages.
+- A panel for each session's MCP servers (status, reconnect, enable, sign in), skills and custom commands after `/`, background tasks, and images and JSON or YAML files in messages.
 - Code coloured by language (bash, Python, JavaScript, TypeScript, Go, JSON, YAML, SQL, diff) in replies, commands, edits and your own messages, in every theme.
 - No build step, no database, no account: one Node process and files in your state directory.
 
@@ -133,7 +133,7 @@ Using the page:
 - **Skills:** start a message with `/` in a live session to pick one of its skills or custom commands. The list narrows as you type; Up and Down move, Tab or Enter fills in the name, Esc closes the list.
 - **Earlier messages:** in an empty message box, Up brings back your last message in the session, ready to edit and send again, and Up again goes further back; Down comes forward, back to an empty box. Editing a recalled message makes it yours: the arrows then move the caret.
 - **Go to session:** Alt+K (or Cmd+K on macOS) searches every project for a session by words of its title or project, live sessions first, then past ones as far as the sidebar has loaded them (all projects, or the one its filter shows). Up and Down move, Enter opens, Esc closes.
-- **Images:** paste, drop or attach up to 4 images per message. Click an image of a sent message to view it.
+- **Images and files:** paste, drop or attach up to 4 images and 4 JSON or YAML files per message. Click an image of a sent message to view it.
 - **Background work:** a session with background tasks (subagents, shells, monitors) shows as running in the background while idle. The progress lines of subagents come from extra model calls that Claude Code makes (`agentProgressSummaries`), which count against your usage.
 - **Approvals:** requests appear in a card above the composer.
 - **Notifications:** the bell asks for browser notification permission. The tab title and favicon also flag sessions that need you.
@@ -153,7 +153,7 @@ Using the page:
 | Alt+Up / Alt+Down | Previous or next session                               |
 | Alt+K, or Cmd+K   | Go to any session by title or project                  |
 | Up / Down         | In an empty message box: earlier messages              |
-| Ctrl+V or Cmd+V   | Paste an image into the message                        |
+| Ctrl+V or Cmd+V   | Paste an image or a file into the message              |
 | /                 | Focus the message box                                  |
 | ?                 | Show the shortcuts                                     |
 
@@ -229,8 +229,9 @@ Also:
 - The Unix socket has mode 0600 and is created under a restrictive umask, so it is never open to others, even for an instant. The state directory must be a real directory owned by you, not a symbolic link, and is created and kept at 0700, as is every directory the server creates above it. With a custom `--socket` the parent directory is never changed, and it is refused when group or world writable unless sticky. TCP mode (`--port`) binds 127.0.0.1 only: prefer the socket on shared hosts.
 - Model, tool and file output is untrusted: the UI builds DOM nodes only, with a strict CSP and Trusted Types, and links must be http or https. A link whose text differs from its address shows the host it goes to.
 - Approvals are never given by the server: modes and rules stay Claude Code's business. "Always allow" only ever creates a session scoped rule and never writes your settings files. A request too large to display in full is denied with a notice rather than shown truncated. The one exception is what you type yourself: a message that starts with `!` runs as you, directly, like a command in a terminal, outside Claude Code's permission modes, deny rules (including the ones above that protect the state directory), hooks and sandbox. It runs without a terminal and in a process group of its own, which a timeout (2 minutes) or Stop kills. Its output goes to Claude and into the Claude Code transcript, with the token and secret looking values redacted; the command and output are never written to the server log or the trace.
-- Limits apply everywhere: 1 MiB bodies (about 28 MiB on the two routes that take images), 8 sessions, 8 streams (a ninth is refused with 429, no open one is dropped), bounded event logs, history and input queues.
+- Limits apply everywhere: 1 MiB bodies (about 34 MiB on the two routes that take images and files), 8 sessions, 8 streams (a ninth is refused with 429, no open one is dropped), bounded event logs, history and input queues.
 - Images (up to 4 per message, 5 MiB each, PNG, JPEG, GIF or WebP) are checked by type, canonical base64 and file signature before they reach Claude Code. The server keeps them in memory only. Claude Code itself stores the image data in its transcript under `~/.claude/projects`, as in a terminal, and a resumed session reads it from there. Viewing a sent image reads it back from that transcript and checks it again like an upload.
+- Files (up to 4 per message, 256 KiB each, `.json`, `.yaml` or `.yml`) are checked for their name, size and the absence of NUL characters, not for their syntax. Claude Code gets each one as a text block framed by `<attached-file>` and stores it in its transcript like the rest of the message; the page only shows the name and size.
 - When auto mode cannot review a call, Claude Code denies it and, in a headless session, never asks. The server asks you instead, but only for the two exact messages Claude Code uses for that case. If you allow it, exactly that call (same tool, same input, same agent) is let through once, for 2 minutes at most, and not after a mode change. Any other denial, including a safety monitor block, stays denied.
 - The token, login codes, prompts, tool input and output are never logged, except Claude Code stderr and error stacks with `--debug`, and values of environment variables whose names look secret, and common token shapes, are redacted from those. Control and bidirectional characters in a log line are escaped, so a message cannot forge a line or drive your terminal. The log (`pitwall.log`, mode 0600, opened without following symlinks, rotated at 2 MiB with 2 older files) is found with `make logs` or `node bin/pitwall.js logfile`.
 - Each session keeps a bounded trace, sent only to a client that opts in with `trace=1`. It holds message types and counts, tool names and their permission decisions, the outcome and exit code of permission hooks, and server errors. It holds no prompts, outputs, tool input or denial reasons. Claude Code stderr is kept in it, clipped, so it can contain paths and fragments of commands.

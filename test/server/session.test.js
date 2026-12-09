@@ -847,12 +847,53 @@ test('images become content blocks and the log keeps only their metadata', async
   }
 });
 
-test('a first prompt can carry images', async () => {
+test('files become text blocks after the typed text and the log keeps only their metadata', async () => {
+  const config = { name: 'config.json', text: '{"token": "hidden"}' };
+  const fileBlock = {
+    type: 'text',
+    text: '<attached-file name="config.json">\n{"token": "hidden"}\n</attached-file>',
+  };
+  const cases = {
+    'text and a file': {
+      text: 'read it',
+      attachments: [config],
+      content: [{ type: 'text', text: 'read it' }, fileBlock],
+      title: 'read it',
+    },
+    'a file only': {
+      text: '',
+      attachments: [config],
+      content: [fileBlock],
+      title: 'New session',
+    },
+  };
+  for (const [name, { text, attachments, content, title }] of Object.entries(cases)) {
+    const { manager, queries } = setup();
+    const session = await manager.create({});
+    session.send(text, attachments);
+    assert.deepEqual((await queries[0].nextUserMessage()).message, { role: 'user', content }, name);
+    const event = findEvent(session, 'user');
+    assert.deepEqual(event.files, [{ name: 'config.json', bytes: 19 }], name);
+    assert.equal(event.images, undefined, name);
+    assert.equal(summaryOf(session).title, title, name);
+    assert.equal(JSON.stringify(eventsOf(session)).includes('hidden'), false, name);
+  }
+});
+
+test('a first prompt can carry images and files', async () => {
   const { manager, queries } = setup();
-  const session = await manager.create({ prompt: '', images: [attachment()] });
+  const session = await manager.create({
+    prompt: '',
+    images: [attachment()],
+    files: [{ name: 'a.yaml', text: 'a: 1' }],
+  });
   const { message } = await queries[0].nextUserMessage();
-  assert.equal(message.content[0].type, 'image');
+  assert.deepEqual(
+    message.content.map((/** @type {{type: string}} */ block) => block.type),
+    ['image', 'text'],
+  );
   assert.equal(findEvent(session, 'user').images.length, 1);
+  assert.deepEqual(findEvent(session, 'user').files, [{ name: 'a.yaml', bytes: 4 }]);
 });
 
 test('the session starts in the directory it was given', async () => {

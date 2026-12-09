@@ -13,7 +13,7 @@ import {
 import { buildDenyRules, buildSandboxDenyRead } from './deny-rules.js';
 import { DomainError } from './errors.js';
 import { EventLog } from './event-log.js';
-import { imageMeta } from './images.js';
+import { attachmentMeta } from './attachments.js';
 import { createInputQueue } from './input-queue.js';
 import { createMcpPanel } from './mcp.js';
 import { toContextUsage, toModelOptions } from './models.js';
@@ -33,7 +33,7 @@ import { createTrace } from './trace.js';
 /** @typedef {import('../protocol.js').SessionSummary} SessionSummary */
 /** @typedef {import('../protocol.js').ProgressData} ProgressData */
 /** @typedef {import('../protocol.js').SessionEvent} SessionEvent */
-/** @typedef {import('../protocol.js').ImageAttachment} ImageAttachment */
+/** @typedef {import('../protocol.js').Attachment} Attachment */
 /** @typedef {import('../protocol.js').BackgroundTask} BackgroundTask */
 /** @typedef {import('../protocol.js').ModelOption} ModelOption */
 /** @typedef {import('../protocol.js').ContextUsage} ContextUsage */
@@ -136,7 +136,7 @@ export class LiveSession {
    * @param {string | null} deps.title
    * @param {{events: SessionEvent[], trimmed: boolean} | null} deps.prefill
    * @param {string | null} deps.prompt
-   * @param {ImageAttachment[]} deps.images
+   * @param {Attachment[]} deps.attachments
    * @param {boolean} [deps.shell] the prompt is a `!` command
    * @param {string | null} [deps.startModel] an offered model value the session starts on
    * @param {string | null} [deps.model] picked once Claude Code offers it, as after a restart
@@ -162,7 +162,7 @@ export class LiveSession {
     title,
     prefill,
     prompt,
-    images,
+    attachments,
     shell = false,
     startModel = null,
     model = null,
@@ -259,8 +259,8 @@ export class LiveSession {
       void this.#loadModels();
       void this.#measureContext();
     }
-    if (prompt || images.length > 0) {
-      this.send(prompt ?? '', images, { shell });
+    if (prompt || attachments.length > 0) {
+      this.send(prompt ?? '', attachments, { shell });
     }
     void this.#pump(log);
     void this.#refreshBranch();
@@ -352,16 +352,16 @@ export class LiveSession {
    * A `!` command waits for everything sent before it, and whatever is sent after it waits for
    * its output, which goes to Claude as one message once the command ends.
    * @param {string} text the command itself when shell is set
-   * @param {ImageAttachment[]} [images]
+   * @param {Attachment[]} [attachments]
    * @param {{shell?: boolean}} [options]
    * @returns {string}
    */
-  send(text, images = [], { shell = false } = {}) {
+  send(text, attachments = [], { shell = false } = {}) {
     this.assertLive();
-    if (shell && (images.length > 0 || text.trim() === '')) {
-      throw new DomainError('bad_request', 'A shell command needs a command and no images');
+    if (shell && (attachments.length > 0 || text.trim() === '')) {
+      throw new DomainError('bad_request', 'A shell command needs a command and no attachments');
     }
-    this.#outbox.assertRoom(text, images);
+    this.#outbox.assertRoom(text, attachments);
     const uuid = randomUUID();
     if (!this.#titled) {
       const title = toTitle(shell ? `!${text}` : text);
@@ -378,9 +378,9 @@ export class LiveSession {
         type: 'user',
         uuid,
         text,
-        ...(images.length > 0 && { images: images.map(imageMeta) }),
+        ...attachmentMeta(attachments),
       });
-      this.#outbox.sendMessage(uuid, text, images);
+      this.#outbox.sendMessage(uuid, text, attachments);
     }
     this.#touch();
     this.#outbox.drain();

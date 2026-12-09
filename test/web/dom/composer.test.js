@@ -29,7 +29,7 @@ const png = (/** @type {string} */ name = 'shot.png') => file(name, 'image/png',
 let dom;
 /** @type {ReturnType<typeof trackObjectUrls>} */
 let urls;
-/** @type {{text: string, images: {mediaType: string, data: string}[], shell?: boolean}[]} */
+/** @type {{text: string, attachments: import('../../../src/protocol.js').Attachment[], shell?: boolean}[]} */
 let sent;
 /** @type {string[]} */
 let notices;
@@ -100,8 +100,8 @@ beforeEach(() => {
   skillsAnswer = [];
   composer = createComposer({
     onDraft: (key, text) => drafts.push([key, text]),
-    onSend: async (text, images, { shell }) => {
-      sent.push({ text, images, shell });
+    onSend: async (text, attachments, { shell }) => {
+      sent.push({ text, attachments, shell });
       return accept;
     },
     onInterrupt: () => {},
@@ -157,8 +157,26 @@ describe('composer send', () => {
     sendButton().click();
     await waitFor(() => sent.length === 1, 'a send');
     assert.equal(sent[0].text, '');
-    assert.equal(sent[0].images[0].mediaType, 'image/jpeg');
-    assert.equal(sent[0].images[0].data, Buffer.from(JPEG).toString('base64'));
+    assert.deepEqual(sent[0].attachments, [
+      { mediaType: 'image/jpeg', data: Buffer.from(JPEG).toString('base64') },
+    ]);
+  });
+
+  it('sends a text file as its name and text, next to an image', async () => {
+    const json = file(
+      'a"b<c>.json',
+      'application/json',
+      [...'{"a": 1}'].map((char) => char.charCodeAt(0)),
+    );
+    paste([png(), json]);
+    await attached(2);
+    type('look');
+    sendButton().click();
+    await waitFor(() => sent.length === 1, 'a send');
+    assert.deepEqual(sent[0].attachments, [
+      { mediaType: 'image/png', data: Buffer.from(PNG).toString('base64') },
+      { name: 'a_b_c_.json', text: '{"a": 1}' },
+    ]);
   });
 
   it('removes the thumbnails and revokes their URLs once the send is accepted', async () => {
@@ -231,7 +249,7 @@ describe('shell commands', () => {
     type('!  git status  ');
     sendButton().click();
     await waitFor(() => sent.length === 1, 'a send');
-    assert.deepEqual(sent[0], { text: 'git status', images: [], shell: true });
+    assert.deepEqual(sent[0], { text: 'git status', attachments: [], shell: true });
     await waitFor(() => textarea().value === '', 'a cleared box');
     assert.equal(badge().hidden, true);
   });
@@ -240,7 +258,7 @@ describe('shell commands', () => {
     type('hello');
     sendButton().click();
     await waitFor(() => sent.length === 1, 'a send');
-    assert.deepEqual(sent[0], { text: 'hello', images: [], shell: false });
+    assert.deepEqual(sent[0], { text: 'hello', attachments: [], shell: false });
   });
 
   it('cannot send a mark alone', () => {
@@ -248,8 +266,8 @@ describe('shell commands', () => {
     assert.equal(sendButton().disabled, true);
   });
 
-  it('refuses a command with images and keeps both', async () => {
-    paste([png()]);
+  it('refuses a command with attachments and keeps both', async () => {
+    paste([file('ci.yml', '', TEXT)]);
     await attached(1);
     type('!ls');
     await composer.submit();
@@ -286,7 +304,16 @@ describe('pasting and dropping images', () => {
     assert.equal(thumbs().length, 0);
   });
 
-  it('ignores a paste of files that are not images', async () => {
+  it('attaches a pasted text file of an accepted extension as a file tile', async () => {
+    paste([file('ci.YAML', '', TEXT)]);
+    await attached(1);
+    assert.equal(one(thumbs()[0], '.thumb-name').textContent, 'ci.YAML');
+    assert.equal(one(thumbs()[0], '.thumb-file').getAttribute('aria-label'), 'File 1: ci.YAML');
+    assert.equal(one(thumbs()[0], '.thumb-remove').getAttribute('aria-label'), 'Remove file 1');
+    assert.equal(all(composer.el, '.thumb-image').length, 0);
+  });
+
+  it('ignores a paste of files that are neither images nor accepted text files', async () => {
     const event = paste([file('notes.txt', 'text/plain', TEXT)]);
     assert.equal(sliceSpy.mock.callCount(), 0);
     assert.equal(thumbs().length, 0);
@@ -317,7 +344,10 @@ describe('pasting and dropping images', () => {
   it('says why a file is refused', async () => {
     paste([file('notes.txt', 'image/png', TEXT)]);
     await waitFor(() => notices.length === 1, 'a notice');
-    assert.equal(notices[0], 'notes.txt is not a PNG, JPEG, GIF or WebP image');
+    assert.equal(
+      notices[0],
+      'notes.txt is not a PNG, JPEG, GIF or WebP image, nor a .json, .yaml or .yml file',
+    );
     assert.equal(thumbs().length, 0);
     assert.equal(urls.created.length, 0);
   });
@@ -342,6 +372,13 @@ describe('limits announced by the server', () => {
       sessionState(),
     );
 
+  it('caps the files at the announced count', async () => {
+    show(withLimits({ maxFiles: 1 }));
+    drop([file('a.json', '', TEXT), file('b.json', '', TEXT)]);
+    await attached(1);
+    assert.deepEqual(notices, ['At most 1 file per message']);
+  });
+
   it('caps the images at the announced count', async () => {
     show(withLimits({ maxImages: 1 }));
     paste([png('a.png'), png('b.png')]);
@@ -353,12 +390,12 @@ describe('limits announced by the server', () => {
     show(withLimits({ imageMediaTypes: ['image/jpeg'] }));
     paste([png('a.png')]);
     await waitFor(() => notices.length === 1, 'a notice');
-    assert.equal(notices[0], 'a.png is not a JPEG image');
+    assert.equal(notices[0], 'a.png is not a JPEG image, nor a .json, .yaml or .yml file');
   });
 
   it('lets the file picker offer exactly the announced types', () => {
-    show(withLimits({ imageMediaTypes: ['image/png', 'image/webp'] }));
-    assert.equal(one(composer.el, 'input').getAttribute('accept'), 'image/png,image/webp');
+    show(withLimits({ imageMediaTypes: ['image/png', 'image/webp'], fileExtensions: ['.json'] }));
+    assert.equal(one(composer.el, 'input').getAttribute('accept'), 'image/png,image/webp,.json');
   });
 });
 

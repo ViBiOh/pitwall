@@ -1,4 +1,4 @@
-import { pastedImages } from '../lib/images.js';
+import { pastedFiles } from '../lib/attachment-types.js';
 
 const EDITABLE_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
@@ -24,13 +24,20 @@ function carriesFiles(event) {
  * Pasted and dropped files land on the whole page: a dropped file the page ignores would
  * navigate the tab away from the session.
  * @param {object} deps
- * @param {HTMLTextAreaElement} deps.textarea the only editable that may receive a pasted image
+ * @param {HTMLTextAreaElement} deps.textarea the only editable that may receive a pasted file
  * @param {() => boolean} deps.canAttach
+ * @param {() => string[]} deps.fileExtensions of the text files a paste may carry
  * @param {(files: File[]) => void} deps.onFiles
  * @param {(active: boolean) => void} deps.onDropping
  * @returns {() => void} uninstall
  */
-export function installImageInput({ textarea, canAttach, onFiles, onDropping }) {
+export function installAttachmentInput({
+  textarea,
+  canAttach,
+  fileExtensions,
+  onFiles,
+  onDropping,
+}) {
   let depth = 0;
 
   /** @param {boolean} active */
@@ -47,7 +54,7 @@ export function installImageInput({ textarea, canAttach, onFiles, onDropping }) 
     if (!transfer || !canAttach() || (isEditable(event.target) && event.target !== textarea)) {
       return;
     }
-    const files = /** @type {File[]} */ (pastedImages(transfer));
+    const files = /** @type {File[]} */ (pastedFiles(transfer, fileExtensions()));
     if (files.length === 0) {
       return;
     }

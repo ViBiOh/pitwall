@@ -112,6 +112,20 @@ describe('createApi', () => {
       url: '/api/sessions/abc/messages',
       body: { text: 'look', images: [{ mediaType: 'image/png', data: 'QUJD' }] },
     },
+    'send with a file and an image puts each kind in its own key': {
+      call: (api) =>
+        api.send('abc', 'why', [
+          { name: 'a.json', text: '{}' },
+          { mediaType: 'image/png', data: 'QUJD' },
+        ]),
+      method: 'POST',
+      url: '/api/sessions/abc/messages',
+      body: {
+        text: 'why',
+        images: [{ mediaType: 'image/png', data: 'QUJD' }],
+        files: [{ name: 'a.json', text: '{}' }],
+      },
+    },
     'send without images omits the key': {
       call: (api) => api.send('abc', 'hi', []),
       method: 'POST',

@@ -1,9 +1,14 @@
+export const BYTES_PER_KIB = 1_024;
 export const BYTES_PER_MIB = 1_048_576;
 export const MAX_BODY_BYTES = BYTES_PER_MIB;
 export const MAX_IMAGES = 4;
 export const MAX_IMAGE_BYTES = 5 * BYTES_PER_MIB;
 // base64 spells every 3 bytes with 4 characters
 export const MAX_IMAGE_BASE64_CHARS = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
+export const MAX_FILES = 4;
+export const MAX_FILE_BYTES = 256 * BYTES_PER_KIB;
+export const FILE_EXTENSIONS = ['.json', '.yaml', '.yml'];
+export const FILE_NAME_MAX_CHARS = 255;
 export const MAX_CWD_CHARS = 4_096;
 export const MAX_RECENT_PROJECTS = 10;
 export const PROJECT_SCAN_SESSIONS = 200;
@@ -37,7 +42,7 @@ export const MAX_MCP_AUTH_FLOWS = 8;
 export const HOST_BROWSER_SETTLE_MS = 2_000;
 export const ROUTE_TEXT_PARAM_MAX_CHARS = 1_200;
 export const MAX_QUEUED_MESSAGES = 20;
-export const MAX_QUEUED_BYTES = 2 * MAX_IMAGES * MAX_IMAGE_BYTES;
+export const MAX_QUEUED_BYTES = 2 * (MAX_IMAGES * MAX_IMAGE_BYTES + MAX_FILES * MAX_FILE_BYTES);
 export const MAX_CONCURRENT_LARGE_BODIES = 3;
 export const MAX_CONCURRENT_HISTORY_LOADS = 2;
 export const RECENT_PROJECTS_CACHE_MS = 5_000;
@@ -75,11 +80,14 @@ export const SHELL_NAMES = ['bash', 'zsh', 'sh', 'dash', 'ksh'];
 export const DEFAULT_SHELL = '/bin/sh';
 // A control character is escaped to six bytes in JSON, the widest a character gets
 const JSON_MAX_BYTES_PER_CHAR = 6;
-const JSON_IMAGE_OVERHEAD_BYTES = 128;
+const JSON_ATTACHMENT_OVERHEAD_BYTES = 128;
 const JSON_BODY_OVERHEAD_BYTES = 1_024;
-// The largest body that can hold a valid prompt, working directory and every image
-export const MAX_IMAGE_BODY_BYTES =
-  MAX_IMAGES * (MAX_IMAGE_BASE64_CHARS + JSON_IMAGE_OVERHEAD_BYTES) +
+// The largest body that can hold a valid prompt, working directory and every attachment
+export const MAX_ATTACHMENT_BODY_BYTES =
+  MAX_IMAGES * (MAX_IMAGE_BASE64_CHARS + JSON_ATTACHMENT_OVERHEAD_BYTES) +
+  MAX_FILES *
+    ((MAX_FILE_BYTES + FILE_NAME_MAX_CHARS) * JSON_MAX_BYTES_PER_CHAR +
+      JSON_ATTACHMENT_OVERHEAD_BYTES) +
   (MAX_PROMPT_CHARS + MAX_CWD_CHARS) * JSON_MAX_BYTES_PER_CHAR +
   JSON_BODY_OVERHEAD_BYTES;
 export const MAX_DENY_MESSAGE = 2_000;

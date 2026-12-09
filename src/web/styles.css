@@ -2241,6 +2241,22 @@ textarea:disabled {
   border-radius: inherit;
 }
 
+.thumb-file {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: 0 var(--space-1);
+}
+
+.thumb-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .thumb-remove {
   position: absolute;
   top: -8px;
@@ -2289,7 +2305,7 @@ textarea:disabled {
   animation: fade var(--duration) var(--ease);
 }
 
-.bubble-images {
+.bubble-attachments {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -2299,11 +2315,11 @@ textarea:disabled {
   margin: var(--space-2) 0;
 }
 
-.bubble-images + .bubble-text {
+.bubble-attachments + .bubble-text {
   margin-top: var(--space-2);
 }
 
-.image-chip {
+.attachment-chip {
   padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--bg-hover);
@@ -2313,12 +2329,12 @@ textarea:disabled {
   white-space: nowrap;
 }
 
-button.image-chip {
+button.attachment-chip {
   border: 0;
   cursor: zoom-in;
 }
 
-button.image-chip:hover {
+button.attachment-chip:hover {
   color: var(--text);
 }
 
