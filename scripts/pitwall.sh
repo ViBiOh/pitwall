@@ -65,7 +65,6 @@ commands:
   stop      stop the server
   restart   stop, then start
   status    show whether the server runs, its pid, tmux server, socket and log, and how to stop it
-            (exit status 0 when it runs, 3 when it does not)
   url       print the login URL
   logs      print the end of the server log
   attach    attach to the tmux session (detach with Ctrl-b d)
@@ -76,6 +75,10 @@ commands:
   config    ask for ROOT, PROJECTS and whether the browser runs on this machine, and save the
             answers in .env; Enter keeps the value shown, every other line of .env is kept
   help      print this text
+
+make only:
+  install   npm ci, then init --ask, then doctor
+  check     format check, lint, typecheck and tests (npm run check)
 
 settings, taken from make VAR=value (or the options and PW_<NAME> variables below), then from .env,
 then the defaults. Variables of your shell are never read:

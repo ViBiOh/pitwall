@@ -25,14 +25,14 @@ make check
 - Change `src/protocol.js` and `docs/protocol.md` together with the code that uses them.
 - Every server limit is a named constant in `src/server/constants.js`.
 - Tests are table driven, wait for events instead of sleeping, and clean up what they create.
-- Comments say why, never what. Variable names have at least three characters, except the usual `i`, `j`, `k`, `req`, `res` and `err`.
+- Comments say why, never what. Variable names have at least three characters, except the usual `i`, `j`, `k`, `req`, `res` and `err`, `a` and `b` for the two sides of a comparison or swap, and `t` in tests.
 - No dependency is added without a discussion: the runtime has one on purpose. The page vendors one file, `src/web/js/vendor/prism.js`, built by `scripts/vendor-prism.sh` from a pinned Prism version: change the version or the languages there and run it again, never edit the file by hand.
 
 Send a pull request with a short description of the problem and how you checked the fix.
 
 ## Adding a theme
 
-A theme is a folder `src/web/themes/<id>/` with a `theme.json` and the SVG files it uses, served at `/themes/<id>/<file>.svg`. The id is lowercase letters, digits and dashes, and `default` is taken by the built in look. Restart the server to pick up a change; no other file needs editing.
+A theme is a folder `src/web/themes/<id>/` with a `theme.json` and the SVG files it uses, served at `/themes/<id>/<file>.svg`. The id is lowercase letters, digits and dashes, starting with a letter, and `default` is taken by the built in look. Restart the server to pick up a change; no other file needs editing.
 
 `theme.json` fields, all optional except `label`:
 

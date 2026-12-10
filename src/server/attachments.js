@@ -22,7 +22,7 @@ export const isImage = (item) => 'mediaType' in item;
 export const isFile = (item) => !isImage(item);
 
 /** @param {FileAttachment} file @returns {FileMeta} */
-export const fileMeta = ({ name, text }) => ({ name, bytes: Buffer.byteLength(text) });
+const fileMeta = ({ name, text }) => ({ name, bytes: Buffer.byteLength(text) });
 
 /**
  * @param {Attachment[]} attachments

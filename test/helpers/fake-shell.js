@@ -4,7 +4,7 @@
  * @param {Partial<ShellResult>} [fields]
  * @returns {ShellResult}
  */
-export const shellResult = (fields = {}) => ({
+const shellResult = (fields = {}) => ({
   stdout: '',
   stderr: '',
   exitCode: 0,

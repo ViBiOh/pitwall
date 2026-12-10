@@ -75,7 +75,6 @@ describe('describeTool', () => {
       assert.equal(description.summary, summary);
       assert.equal(description.detail.kind, kind);
       assert.ok(description.label);
-      assert.ok(description.icon);
     });
   }
 

@@ -16,7 +16,6 @@ import { oneLine, relPath, revealInvisible } from './format.js';
  * @typedef {object} ToolDescription
  * @property {string} label
  * @property {string} summary
- * @property {string} icon
  * @property {ToolDetail} detail
  * @property {ToolFlag[]} flags
  * @property {[string, string][]} extras top level input keys that neither the detail nor a flag shows
@@ -180,7 +179,6 @@ function describeBody(name, input, cwd) {
       return {
         label: 'Bash',
         summary: oneLine(description || command.split('\n')[0], SUMMARY_MAX_CHARS),
-        icon: 'terminal',
         detail: { kind: 'command', command, description },
         shown: ['command', 'description'],
       };
@@ -195,7 +193,6 @@ function describeBody(name, input, cwd) {
       return {
         label: 'Read',
         summary: `${filePath}${range}`,
-        icon: 'file',
         detail: { kind: 'path', path: filePath },
         shown: ['file_path'],
       };
@@ -204,7 +201,6 @@ function describeBody(name, input, cwd) {
       return {
         label: 'Edit',
         summary: filePath,
-        icon: 'edit',
         detail: {
           kind: 'diff',
           path: filePath,
@@ -222,7 +218,6 @@ function describeBody(name, input, cwd) {
       return {
         label: 'Write',
         summary: filePath,
-        icon: 'edit',
         detail: {
           kind: 'diff',
           path: filePath,
@@ -235,7 +230,6 @@ function describeBody(name, input, cwd) {
       return {
         label: 'NotebookEdit',
         summary: notebook,
-        icon: 'edit',
         detail: {
           kind: 'diff',
           path: notebook,
@@ -248,7 +242,6 @@ function describeBody(name, input, cwd) {
       return {
         label: 'MultiEdit',
         summary: filePath,
-        icon: 'edit',
         detail: {
           kind: 'diff',
           path: filePath,
@@ -267,7 +260,6 @@ function describeBody(name, input, cwd) {
       return {
         label: name,
         summary: `${str(input.pattern)}${where ? ` in ${relPath(where, cwd)}` : ''}`,
-        icon: 'search',
         detail: { kind: 'pairs', pairs: pairsOf(input, keys) },
         shown: keys,
       };
@@ -276,7 +268,6 @@ function describeBody(name, input, cwd) {
       return {
         label: 'WebFetch',
         summary: hostOf(str(input.url)),
-        icon: 'globe',
         detail: { kind: 'pairs', pairs: pairsOf(input, ['url', 'prompt']) },
         shown: ['url', 'prompt'],
       };
@@ -284,7 +275,6 @@ function describeBody(name, input, cwd) {
       return {
         label: 'WebSearch',
         summary: str(input.query),
-        icon: 'globe',
         detail: { kind: 'pairs', pairs: pairsOf(input, ['query']) },
         shown: ['query'],
       };
@@ -293,7 +283,6 @@ function describeBody(name, input, cwd) {
       return {
         label: 'Agent',
         summary: [str(input.description), str(input.subagent_type)].filter(Boolean).join(' · '),
-        icon: 'agent',
         detail: { kind: 'markdown', text: str(input.prompt) },
         shown: ['prompt'],
       };
@@ -302,7 +291,6 @@ function describeBody(name, input, cwd) {
       return {
         label: 'Question',
         summary: questions[0] ?? '',
-        icon: 'question',
         detail: { kind: 'question', questions },
         shown: ['questions'],
       };
@@ -311,7 +299,6 @@ function describeBody(name, input, cwd) {
       return {
         label: 'Plan',
         summary: 'Plan',
-        icon: 'plan',
         detail: { kind: 'markdown', text: str(input.plan) },
         shown: ['plan'],
       };
@@ -320,7 +307,6 @@ function describeBody(name, input, cwd) {
       return {
         label: mcp ? 'MCP' : name,
         summary: mcp ? `${mcp[1]} · ${mcp[2]}` : name,
-        icon: mcp ? 'plug' : 'tool',
         detail: { kind: 'json', text: pretty(input) },
         shown: Object.keys(input),
       };

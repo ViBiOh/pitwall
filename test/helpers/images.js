@@ -26,5 +26,3 @@ export const attachment = (mediaType = 'image/png', extraBytes) => ({
   mediaType,
   data: imageBytes(mediaType, extraBytes).toString('base64'),
 });
-
-export const PNG_BASE64 = imageBytes('image/png').toString('base64');

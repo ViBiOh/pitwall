@@ -82,7 +82,7 @@
  * What the UI may know about an MCP server of a live session. Built from the SDK status; the
  * server configuration (command, arguments, URL, headers, environment) never leaves the host.
  * @typedef {object} McpServerView
- * @property {string} name           untrusted text, clamped to MCP_TEXT_MAX_CHARS
+ * @property {string} name           untrusted text, clamped to MCP_NAME_MAX_CHARS
  * @property {McpStatus} status
  * @property {string} [source]       where the definition came from: user, project, local, plugin, claudeai, managed...; clamped
  * @property {number} toolCount
@@ -158,7 +158,7 @@
  * @property {string|null} blockedPath
  * @property {string|null} agentId         set when a subagent asks
  * @property {boolean} canAlwaysAllow
- * @property {string|null} alwaysAllowLabel   e.g. "Bash(npm test:*)", "mode: acceptEdits"
+ * @property {string|null} alwaysAllowLabel   e.g. "Bash(npm test:*)", "Set mode: acceptEdits"
  * @property {boolean} defaultToNo
  * @property {string|null} url             kind 'link' only, http(s) only
  * @property {string|null} message         kind 'link' only
@@ -191,7 +191,7 @@
 
 /** Stream payloads (SSE event name → data) */
 /** @typedef {{protocol: 1, version: string, bootId: string, heartbeatMs: number}} HelloData */
-/** @typedef {{sessions: SessionSummary[], historyRevision: number}} SessionsData  historyRevision starts at 0 when the server starts and grows by 1 after every archive, unarchive or delete that changed something; a new frame is sent each time, so a client reloads its past list whenever the number differs from the one it last saw. GET /api/sessions returns the same shape. */
+/** @typedef {{sessions: SessionSummary[], historyRevision: number}} SessionsData  historyRevision starts at 0 when the server starts and grows by 1 after every archive, unarchive, rename, delete or cleanup that changed something; a new frame is sent each time, so a client reloads its past list whenever the number differs from the one it last saw. GET /api/sessions returns the same shape. */
 /** @typedef {{sessionId: string, logId: string, trimmed: boolean}} ResetData */
 /** @typedef {{sessionId: string}} SessionGoneData */
 /** @typedef {{toolUseId: string, elapsedSeconds: number}} ProgressData */

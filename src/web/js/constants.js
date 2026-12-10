@@ -44,7 +44,6 @@ export const STALL_HEARTBEATS = 3;
 export const IME_KEY_CODE = 229;
 export const KEY_CODE_PREFIX = 'Key';
 export const BYTE_ORDER_MARK = 0xfeff;
-export const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const HTTP_UNAUTHORIZED = 401;
 export const HTTP_NOT_FOUND = 404;

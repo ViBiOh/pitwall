@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
  */
 const asMessage = (value) => /** @type {SDKMessage} */ (value);
 
-export const SESSION_ID = '0b7e1c2a-4d5e-4f60-8a71-92b3c4d5e6f7';
+const SESSION_ID = '0b7e1c2a-4d5e-4f60-8a71-92b3c4d5e6f7';
 
 /** @param {{sessionId?: string, model?: string, permissionMode?: string, mcpServers?: {name: string, status: string}[], effort?: string | null}} [options]  effort is left out of the message when undefined */
 export function init({

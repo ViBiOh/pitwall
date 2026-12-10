@@ -21,7 +21,7 @@ const SHORTCUTS = [
     `${ALT}${SHIFT}N`,
     'New session in the current or last used project (in the message box: when it is empty)',
   ],
-  [PASTE, 'Paste a screenshot or image into the message'],
+  [PASTE, 'Paste an image or a file into the message'],
   [KEYS.activity.label, 'Show or hide the activity panel (in the message box: when it is empty)'],
   [`${ALT}↑ / ${ALT}↓`, 'Previous or next session'],
   [IS_APPLE ? '⌘K / ⌥K' : `${ALT}K`, 'Go to any session by title or project'],

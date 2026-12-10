@@ -25,7 +25,7 @@ export const USAGE = `Usage: pitwall [options]
        pitwall status             print the socket, log file and pid of the server and exit
   --root <dir>             sessions may only run inside it (default: $HOME)
   --cwd <dir>              directory offered for new sessions (default: current directory if inside the root)
-  --project <dir>          favorite directory, repeatable (also read from ~/.config/pitwall/projects)
+  --project <dir>          favorite directory, repeatable (also read from \${XDG_CONFIG_HOME:-~/.config}/pitwall/projects)
   --name <label>           server name shown in the UI (default: hostname)
   --instance <name>        keep the socket, token and log of a second server apart (default: the main instance)
   --socket <path>          Unix socket (default: tunnel.sock in the state directory)

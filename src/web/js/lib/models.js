@@ -31,7 +31,7 @@ const shortName = (option) => option.name.replace(RECOMMENDED_RE, '') || option.
  * @returns {{options: ModelEntry[], starred: string | null, merged: string | null}}
  *   starred: value of the row marked as the default; merged: that row when the default row was dropped for it
  */
-export function arrangeModels(models) {
+function arrangeModels(models) {
   const fallback = models.find((option) => option.value === DEFAULT_VALUE);
   const twin = fallback
     ? models.find(
@@ -59,7 +59,7 @@ export function arrangeModels(models) {
  * @param {string} model
  * @returns {string}
  */
-export function shownModel({ options, merged }, model) {
+function shownModel({ options, merged }, model) {
   if (merged !== null && model === DEFAULT_VALUE) {
     return merged;
   }

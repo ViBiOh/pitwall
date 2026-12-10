@@ -227,7 +227,7 @@ function matches(element, selector) {
 
 const BOOLEAN_ATTRIBUTES = ['hidden', 'disabled', 'open', 'checked'];
 
-export class FakeElement extends FakeNode {
+class FakeElement extends FakeNode {
   /** @param {string} tag */
   constructor(tag) {
     super();
