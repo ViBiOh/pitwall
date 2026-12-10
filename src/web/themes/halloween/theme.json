@@ -2,6 +2,14 @@
   "label": "Halloween",
   "greeting": "Happy haunting! What shall we conjure up tonight?",
   "themeColor": "#120b17",
+  "wakeWord": "ghost",
+  "wakeReplies": [
+    "Boo! Did I scare your bugs away?",
+    "Trick or treat? I'll take a passing test suite.",
+    "I see dead code. Shall I bury it?",
+    "Whooo summoned me from the git history?",
+    "Boo! Your stack trace is haunted."
+  ],
   "style": {
     "color-scheme": "dark",
     "--bg": "#120b17",
@@ -89,6 +97,9 @@
     "@media (prefers-reduced-motion: no-preference)": {
       ".choice:hover .choice-icon": {
         "animation": "ghost-float 1.2s ease-in-out infinite alternate"
+      },
+      ".wake-emblem": {
+        "animation": "halloween-swoop var(--wake-ms) ease-in-out both"
       }
     },
     ".topbar": {
@@ -97,12 +108,33 @@
     },
     ".theme-greeting": {
       "text-shadow": "0 0 10px rgb(255 122 26 / 0.55)"
+    },
+    ".wake-emblem": {
+      "width": "176px",
+      "height": "176px",
+      "background": "url('/themes/halloween/phantom.svg') center / contain no-repeat",
+      "filter": "drop-shadow(0 0 20px rgb(185 140 255 / 0.5))"
+    },
+    ".wake-reply": {
+      "border": "1px solid #46314f",
+      "border-radius": "var(--radius-md)",
+      "background": "rgb(18 11 23 / 0.9)",
+      "color": "var(--accent-text)",
+      "font-size": "var(--text-md)",
+      "font-style": "italic",
+      "text-shadow": "0 0 10px rgb(255 122 26 / 0.6)",
+      "box-shadow": "0 0 24px rgb(185 140 255 / 0.25)"
     }
   },
   "keyframes": {
     "ghost-float": {
-      "from": { "translate": "0 1px" },
-      "to": { "translate": "0 -2px", "opacity": "0.75" }
+      "from": {
+        "translate": "0 1px"
+      },
+      "to": {
+        "translate": "0 -2px",
+        "opacity": "0.75"
+      }
     },
     "bat-fly": {
       "from": {
@@ -118,6 +150,40 @@
       },
       "to": {
         "translate": "0 14px"
+      }
+    },
+    "halloween-swoop": {
+      "0%": {
+        "translate": "-60vw 40px",
+        "rotate": "-20deg",
+        "opacity": "0"
+      },
+      "22%": {
+        "translate": "0 -10px",
+        "rotate": "6deg",
+        "opacity": "0.95"
+      },
+      "34%": {
+        "translate": "0 8px",
+        "rotate": "-4deg"
+      },
+      "46%": {
+        "translate": "0 -6px",
+        "rotate": "3deg"
+      },
+      "58%": {
+        "translate": "0 6px",
+        "rotate": "-2deg"
+      },
+      "70%": {
+        "translate": "0 0",
+        "rotate": "0deg",
+        "opacity": "0.95"
+      },
+      "100%": {
+        "translate": "60vw -60px",
+        "rotate": "18deg",
+        "opacity": "0"
       }
     }
   }
