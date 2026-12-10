@@ -82,6 +82,7 @@ function picksOf(state, live, draft) {
  * @param {() => void} deps.onRenameEnd
  * @param {(open: boolean) => void} deps.onActivity
  * @param {(id: string) => void} deps.onCompact sends the compaction request to the session
+ * @param {(id: string, taskId: string) => Promise<boolean>} deps.onStopTask false when it failed
  * @param {Pick<import('./app.js').Actions, 'reconnectMcp'|'setMcpEnabled'|'startMcpAuth'|'finishMcpAuth'>} deps.mcp
  */
 export function createHeader({
@@ -101,6 +102,7 @@ export function createHeader({
   onRenameEnd,
   onActivity,
   onCompact,
+  onStopTask,
   mcp,
 }) {
   const menu = make(
@@ -131,7 +133,7 @@ export function createHeader({
     make('span', { class: 'pulse-dot' }),
     backgroundLabelNode,
   );
-  const popover = createTaskPopover();
+  const popover = createTaskPopover({ onStop: (taskId) => onStopTask(sessionId, taskId) });
   const mcpDot = make('span', { class: 'mcp-dot mcp-none', 'aria-hidden': 'true' });
   const mcpLabel = make('span', { class: 'sr-only' });
   const mcpButton = make(

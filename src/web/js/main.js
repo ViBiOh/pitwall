@@ -423,6 +423,15 @@ const actions = {
       toast(explain(err));
     }
   },
+  async stopTask(sessionId, taskId) {
+    try {
+      await api.stopTask(sessionId, taskId);
+      return true;
+    } catch (err) {
+      toast(explain(err));
+      return false;
+    }
+  },
   ...modeActions,
   async setModel(sessionId, model) {
     try {

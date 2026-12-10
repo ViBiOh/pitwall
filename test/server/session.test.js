@@ -1015,6 +1015,31 @@ test('a failed session has no background tasks left', async () => {
   assert.equal(summaryOf(session).status, 'failed');
 });
 
+test('a background task is stopped only while it is listed and the session is live', async () => {
+  /** @type {Record<string, {taskId: string, fail: boolean, error: import('../../src/server/errors.js').DomainError['code']|null, calls: string[]}>} */
+  const cases = {
+    'a listed task': { taskId: 'bash-1', fail: false, error: null, calls: ['bash-1'] },
+    'a task not in the list': { taskId: 'bash-9', fail: false, error: 'not_found', calls: [] },
+    'a failed session': { taskId: 'bash-1', fail: true, error: 'not_live', calls: [] },
+  };
+  for (const [name, { taskId, fail, error, calls }] of Object.entries(cases)) {
+    const { manager, queries } = setup();
+    const session = await manager.create({});
+    queries[0].emit(backgroundTasks([{ id: 'bash-1' }]));
+    await settle();
+    if (fail) {
+      queries[0].fail(new Error('process died'));
+      await settle();
+    }
+    if (error === null) {
+      await session.stopTask(taskId);
+    } else {
+      await assert.rejects(session.stopTask(taskId), isDomainError(error), name);
+    }
+    assert.deepEqual(queries[0].calls.stopTask, calls, name);
+  }
+});
+
 test('only a running turn or a pending request can be interrupted', async () => {
   const cases = {
     idle: { prepare: async () => {}, calls: 0 },

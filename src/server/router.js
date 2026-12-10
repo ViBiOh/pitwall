@@ -6,7 +6,7 @@ import { HttpError } from './http.js';
  * @typedef {[method: string, pattern: string, handler: Handler, bodyLimit: number]} Route
  */
 
-const TEXT_PARAMS = new Set([':name']);
+const TEXT_PARAMS = new Set([':name', ':taskId']);
 const INDEX_PARAMS = new Set([':index']);
 const INDEX_RE = /^(?:0|[1-9][0-9]{0,2})$/;
 

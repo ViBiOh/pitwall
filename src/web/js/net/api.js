@@ -185,6 +185,12 @@ export function createApi({
     interrupt: (sessionId) => request('POST', `${session(sessionId)}/interrupt`, {}),
     /**
      * @param {string} sessionId
+     * @param {string} taskId
+     */
+    stopTask: (sessionId, taskId) =>
+      request('POST', `${session(sessionId)}/tasks/${encodeURIComponent(taskId)}/stop`, {}),
+    /**
+     * @param {string} sessionId
      * @param {PermissionMode} permissionMode
      * @returns {Promise<{permissionMode: PermissionMode}>}
      */

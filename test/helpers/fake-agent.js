@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
  * @property {() => void} abortAsk
  * @property {(request: object) => Promise<any>} elicit
  * @property {(event: string, input: object, toolUseId?: string) => Promise<any[]>} runHook
- * @property {{interrupt: number, setPermissionMode: string[], setModel: string[], applyFlagSettings: Record<string, unknown>[], supportedModels: number, supportedCommands: number, rename: {title: string, sessionId: string | undefined}[], contextUsage: number, close: number}} calls
+ * @property {{interrupt: number, setPermissionMode: string[], setModel: string[], applyFlagSettings: Record<string, unknown>[], supportedModels: number, supportedCommands: number, rename: {title: string, sessionId: string | undefined}[], contextUsage: number, stopTask: string[], close: number}} calls
  * @property {string | Error | undefined} modeResult
  * @property {any[] | Error} models what supportedModels answers
  * @property {Error | undefined} modelError
@@ -21,6 +21,7 @@ import { randomUUID } from 'node:crypto';
  * @property {any[] | Error} commands what supportedCommands answers
  * @property {Record<string, any> | Error} contextUsage what getContextUsage answers
  * @property {Error | undefined} interruptError
+ * @property {Error | undefined} stopTaskError
  * @property {{cancelQueued?: boolean}[]} interruptOptions what each interrupt was asked
  * @property {{still_queued: string[], cancelled?: string[]} | undefined} interruptReceipt what interrupt answers
  */
@@ -107,6 +108,7 @@ function createFakeQuery({ prompt, options }, mcp) {
       supportedCommands: 0,
       rename: /** @type {{title: string, sessionId: string | undefined}[]} */ ([]),
       contextUsage: 0,
+      stopTask: /** @type {string[]} */ ([]),
       close: 0,
     },
     modeResult: /** @type {string | Error | undefined} */ (undefined),
@@ -138,6 +140,7 @@ function createFakeQuery({ prompt, options }, mcp) {
       maxTokens: 200_000,
     }),
     interruptError: /** @type {Error | undefined} */ (undefined),
+    stopTaskError: /** @type {Error | undefined} */ (undefined),
     interruptOptions: /** @type {{cancelQueued?: boolean}[]} */ ([]),
     interruptReceipt: /** @type {{still_queued: string[], cancelled?: string[]} | undefined} */ (
       undefined
@@ -233,6 +236,12 @@ function createFakeQuery({ prompt, options }, mcp) {
         throw fake.contextUsage;
       }
       return structuredClone(fake.contextUsage);
+    },
+    async stopTask(/** @type {string} */ taskId) {
+      fake.calls.stopTask.push(taskId);
+      if (fake.stopTaskError) {
+        throw fake.stopTaskError;
+      }
     },
     close() {
       fake.calls.close += 1;

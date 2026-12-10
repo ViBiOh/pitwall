@@ -159,6 +159,17 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
     ],
     [
       'POST',
+      '/api/sessions/:id/tasks/:taskId/stop',
+      async ({ params, body }) => {
+        const session = requireSession(params.id);
+        parseEmpty(body);
+        await session.stopTask(params.taskId);
+        return { status: HTTP_STATUS.ACCEPTED, body: {} };
+      },
+      MAX_BODY_BYTES,
+    ],
+    [
+      'POST',
       '/api/sessions/:id/mode',
       async ({ params, body }) => {
         const session = requireSession(params.id);

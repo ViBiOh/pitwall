@@ -423,6 +423,18 @@ export class LiveSession {
   }
 
   /**
+   * Claude Code reports the task as stopped, which takes it off the list.
+   * @param {string} taskId
+   */
+  async stopTask(taskId) {
+    this.assertLive();
+    if (!this.#tasks.some((task) => task.taskId === taskId)) {
+      throw new DomainError('not_found', 'No such background task');
+    }
+    await this.#query.stopTask(taskId);
+  }
+
+  /**
    * @param {PermissionMode} mode
    * @returns {Promise<PermissionMode>}
    */

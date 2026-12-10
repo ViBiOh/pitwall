@@ -14,7 +14,7 @@ import { createRecordingLogger, makeCompressibleWebRoot, startTestApp } from '..
 import { createFakeAgent } from '../helpers/fake-agent.js';
 import { holdOpen, LOCAL_HOST, openSse, rawExchange, request } from '../helpers/http.js';
 import { imageBytes } from '../helpers/images.js';
-import { init } from '../helpers/sdk-fixtures.js';
+import { backgroundTasks, init } from '../helpers/sdk-fixtures.js';
 import { makeTmpDir, makeWebRoot } from '../helpers/tmp.js';
 import { settle, waitFor } from '../helpers/wait.js';
 
@@ -475,6 +475,17 @@ test('routes: info and session lifecycle', async (t) => {
   assert.equal(
     (await call({ method: 'POST', path: `/api/sessions/${sessionId}/interrupt`, json: { x: 1 } }))
       .status,
+    400,
+  );
+
+  queries[0].emit(backgroundTasks([{ id: 'bash-1' }]));
+  await settle();
+  const tasks = `/api/sessions/${sessionId}/tasks`;
+  assert.equal((await call({ method: 'POST', path: `${tasks}/bash-1/stop` })).status, 202);
+  assert.deepEqual(queries[0].calls.stopTask, ['bash-1']);
+  assert.equal((await call({ method: 'POST', path: `${tasks}/bash-9/stop` })).status, 404);
+  assert.equal(
+    (await call({ method: 'POST', path: `${tasks}/bash-1/stop`, json: { x: 1 } })).status,
     400,
   );
 

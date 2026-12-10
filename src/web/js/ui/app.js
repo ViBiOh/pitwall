@@ -65,6 +65,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(text: string, attachments: Attachment[], options: {shell: boolean}) => Promise<boolean>} send shell: text is a `!` command, without the `!`
  * @property {(message: string) => void} notify
  * @property {() => void} interrupt
+ * @property {(sessionId: string, taskId: string) => Promise<boolean>} stopTask  false when it failed, already told
  * @property {(sessionId: string, mode: PermissionMode) => Promise<{permissionMode: PermissionMode}|null>} setMode  the mode now in effect, null when the change failed
  * @property {(mode: PermissionMode) => void} setDraftMode
  * @property {(sessionId: string, model: string) => Promise<{model: string}|null>} setModel  the model now in effect, null when the change failed
@@ -147,6 +148,7 @@ export function createApp({ store, actions, root }) {
     onRenameEnd: actions.endRename,
     onActivity: actions.setActivity,
     onCompact: actions.compact,
+    onStopTask: actions.stopTask,
     mcp: actions,
   });
   const transcript = createTranscriptView({ actions: { ...actions, newSession: openPicker } });

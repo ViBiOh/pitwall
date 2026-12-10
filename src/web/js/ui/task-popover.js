@@ -1,14 +1,17 @@
+import { ICON_SMALL } from '../constants.js';
 import { revealInvisible } from '../lib/format.js';
 import { TASK_KIND_LABELS, TASK_STATUS_LABELS, taskElapsed } from '../lib/tasks.js';
 import { make, reconcile } from './dom.js';
+import { icon } from './icons.js';
 
 /** @typedef {import('../../../protocol.js').BackgroundTask} BackgroundTask */
 
 /**
  * @param {BackgroundTask} task
- * @param {number} now
+ * @param {boolean} stopping
+ * @param {() => void} onStop
  */
-function renderTask(task, now) {
+function renderTask(task, stopping, onStop) {
   return make(
     'li',
     { class: 'task' },
@@ -19,7 +22,19 @@ function renderTask(task, now) {
       task.status === 'running'
         ? null
         : make('span', { class: 'chip chip-warn' }, TASK_STATUS_LABELS[task.status] ?? task.status),
-      make('span', { class: 'task-elapsed' }, taskElapsed(task.startedAt, now)),
+      make('span', { class: 'task-elapsed' }),
+      make(
+        'button',
+        {
+          type: 'button',
+          class: 'icon-button small task-stop',
+          'aria-label': 'Stop task',
+          title: 'Stop',
+          disabled: stopping,
+          on: { click: onStop },
+        },
+        icon('stop', ICON_SMALL),
+      ),
     ),
     make('p', { class: 'task-description' }, revealInvisible(task.description)),
     task.lastProgress === null
@@ -28,7 +43,11 @@ function renderTask(task, now) {
   );
 }
 
-export function createTaskPopover() {
+/**
+ * @param {object} deps
+ * @param {(taskId: string) => Promise<boolean>} deps.onStop false when it failed
+ */
+export function createTaskPopover({ onStop }) {
   const list = make('ul', { class: 'task-list' });
   const root = make(
     'div',
@@ -43,6 +62,53 @@ export function createTaskPopover() {
     list,
   );
 
+  /** @type {Set<string>} tasks asked to stop, until they leave the list or the request fails */
+  const stopping = new Set();
+  /** @type {BackgroundTask[]} */
+  let shown = [];
+  let shownAt = 0;
+
+  function draw() {
+    const byId = new Map(shown.map((task) => [task.taskId, task]));
+    for (const taskId of stopping) {
+      if (!byId.has(taskId)) {
+        stopping.delete(taskId);
+      }
+    }
+    /** @param {string} taskId */
+    const taskOf = (taskId) => /** @type {BackgroundTask} */ (byId.get(taskId));
+    // The elapsed time is left out of the signature and written in place, so a focused Stop
+    // button is not replaced on every tick
+    reconcile(
+      list,
+      shown.map((task) => task.taskId),
+      (taskId) => {
+        const task = taskOf(taskId);
+        return [
+          task.kind,
+          task.status,
+          task.description,
+          task.lastProgress,
+          stopping.has(taskId),
+        ].join('|');
+      },
+      (taskId) => renderTask(taskOf(taskId), stopping.has(taskId), () => stop(taskId)),
+    );
+    list.querySelectorAll('.task-elapsed').forEach((node, index) => {
+      node.textContent = taskElapsed(shown[index].startedAt, shownAt);
+    });
+  }
+
+  /** @param {string} taskId */
+  async function stop(taskId) {
+    stopping.add(taskId);
+    draw();
+    if (!(await onStop(taskId))) {
+      stopping.delete(taskId);
+      draw();
+    }
+  }
+
   return {
     el: root,
     /**
@@ -56,24 +122,9 @@ export function createTaskPopover() {
       if (!open) {
         return;
       }
-      const byId = new Map(tasks.map((task) => [task.taskId, task]));
-      /** @param {string} taskId */
-      const taskOf = (taskId) => /** @type {BackgroundTask} */ (byId.get(taskId));
-      reconcile(
-        list,
-        tasks.map((task) => task.taskId),
-        (taskId) => {
-          const task = taskOf(taskId);
-          return [
-            task.kind,
-            task.status,
-            task.description,
-            task.lastProgress,
-            taskElapsed(task.startedAt, now),
-          ].join('|');
-        },
-        (taskId) => renderTask(taskOf(taskId), now),
-      );
+      shown = tasks;
+      shownAt = now;
+      draw();
       if (wasHidden) {
         root.focus();
       }
