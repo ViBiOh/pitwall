@@ -436,7 +436,7 @@ test('routes: info and session lifecycle', async (t) => {
       imageMediaTypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
       maxFiles: 4,
       maxFileBytes: 262_144,
-      fileExtensions: ['.json', '.yaml', '.yml'],
+      fileExtensions: ['.json', '.yaml', '.yml', '.toml', '.csv', '.md', '.txt'],
       traceMaxEntries: 500,
       cleanupMaxSessions: 1000,
       maxTitleChars: 80,

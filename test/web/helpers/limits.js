@@ -12,5 +12,5 @@ export const LIMITS = {
   maxTitleChars: 80,
   maxFiles: 4,
   maxFileBytes: 256 * 1024,
-  fileExtensions: ['.json', '.yaml', '.yml'],
+  fileExtensions: ['.json', '.yaml', '.yml', '.toml', '.csv', '.md', '.txt'],
 };

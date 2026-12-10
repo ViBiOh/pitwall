@@ -20,7 +20,7 @@ const {
   maxFiles: MAX_FILES,
   fileExtensions: EXTENSIONS,
 } = LIMITS;
-const ACCEPTED_FILES = '.json, .yaml or .yml';
+const ACCEPTED_FILES = '.json, .yaml, .yml, .toml, .csv, .md or .txt';
 
 /**
  * @param {string} type
@@ -79,7 +79,7 @@ describe('pastedFiles', () => {
     const png = file('image/png');
     const yaml = file('', 10, 'CI.YAML');
     const json = file('application/json', 10, 'a.json');
-    const files = [file('application/pdf'), png, file('text/plain', 10, 'a.txt'), yaml, json];
+    const files = [file('application/pdf'), png, file('application/rtf', 10, 'a.rtf'), yaml, json];
     assert.deepEqual(pastedFiles({ files }, EXTENSIONS), [png, yaml, json]);
     assert.deepEqual(pastedFiles({ files }, []), [png]);
     assert.deepEqual(
@@ -114,8 +114,13 @@ describe('validateAttachments', () => {
       problem: `notes.pdf is not a PNG, JPEG, GIF or WebP image, nor a ${ACCEPTED_FILES} file`,
     },
     'accepts text files by extension, whatever their case': {
-      incoming: [file('', 10, 'a.json'), file('', 10, 'b.YAML'), file('', 10, 'c.yml')],
-      accepted: ['a.json', 'b.YAML', 'c.yml'],
+      incoming: ['a.json', 'b.YAML', 'c.yml', 'd.toml'].map((name) => file('', 10, name)),
+      accepted: ['a.json', 'b.YAML', 'c.yml', 'd.toml'],
+      problem: null,
+    },
+    'accepts csv, markdown and plain text files': {
+      incoming: ['e.CSV', 'f.md', 'g.txt'].map((name) => file('', 10, name)),
+      accepted: ['e.CSV', 'f.md', 'g.txt'],
       problem: null,
     },
     'rejects an empty text file': {

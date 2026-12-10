@@ -314,7 +314,7 @@ describe('pasting and dropping images', () => {
   });
 
   it('ignores a paste of files that are neither images nor accepted text files', async () => {
-    const event = paste([file('notes.txt', 'text/plain', TEXT)]);
+    const event = paste([file('notes.pdf', 'application/pdf', TEXT)]);
     assert.equal(sliceSpy.mock.callCount(), 0);
     assert.equal(thumbs().length, 0);
     assert.equal(event.defaultPrevented, false);
@@ -342,11 +342,11 @@ describe('pasting and dropping images', () => {
   });
 
   it('says why a file is refused', async () => {
-    paste([file('notes.txt', 'image/png', TEXT)]);
+    paste([file('notes.pdf', 'image/png', TEXT)]);
     await waitFor(() => notices.length === 1, 'a notice');
     assert.equal(
       notices[0],
-      'notes.txt is not a PNG, JPEG, GIF or WebP image, nor a .json, .yaml or .yml file',
+      'notes.pdf is not a PNG, JPEG, GIF or WebP image, nor a .json, .yaml, .yml, .toml, .csv, .md or .txt file',
     );
     assert.equal(thumbs().length, 0);
     assert.equal(urls.created.length, 0);
@@ -390,7 +390,10 @@ describe('limits announced by the server', () => {
     show(withLimits({ imageMediaTypes: ['image/jpeg'] }));
     paste([png('a.png')]);
     await waitFor(() => notices.length === 1, 'a notice');
-    assert.equal(notices[0], 'a.png is not a JPEG image, nor a .json, .yaml or .yml file');
+    assert.equal(
+      notices[0],
+      'a.png is not a JPEG image, nor a .json, .yaml, .yml, .toml, .csv, .md or .txt file',
+    );
   });
 
   it('lets the file picker offer exactly the announced types', () => {

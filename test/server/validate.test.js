@@ -322,13 +322,17 @@ test('files: each one is checked for name, text and size', () => {
   check(parse, {
     'a json file': accepted(config),
     'a yaml file': accepted({ name: 'ci.yaml', text: 'on: push\n' }),
+    'a toml file': accepted({ name: 'Cargo.toml', text: '[package]\n' }),
+    'a csv file': accepted({ name: 'data.csv', text: 'a,b\n1,2\n' }),
+    'a markdown file': accepted({ name: 'README.md', text: '# Title\n' }),
+    'a text file': accepted({ name: 'notes.txt', text: 'hello' }),
     'an upper case extension': accepted({ name: 'CI.YML', text: '' }),
     'a file at the size limit': accepted({ name: 'a.json', text: 'a'.repeat(MAX_FILE_BYTES) }),
     'a name at the limit': accepted({
       name: `${'n'.repeat(FILE_NAME_MAX_CHARS - 5)}.json`,
       text: '{}',
     }),
-    'another extension': { input: { name: 'notes.txt', text: 'x' }, error: BAD },
+    'another extension': { input: { name: 'notes.pdf', text: 'x' }, error: BAD },
     'no extension': { input: { name: 'json', text: 'x' }, error: BAD },
     'a name past the limit': {
       input: { name: `${'n'.repeat(FILE_NAME_MAX_CHARS - 4)}.json`, text: '{}' },
