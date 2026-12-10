@@ -263,6 +263,21 @@ test('lastActivityAt moves on send, turn end and permission events only', async 
   assert.ok(summaryOf(session).lastActivityAt > afterAsk);
 });
 
+test('lastTurnEndAt starts at creation and moves on turn end only', async () => {
+  const { manager, queries } = setup();
+  const session = await manager.create({});
+  const created = summaryOf(session).lastTurnEndAt;
+  assert.equal(created, summaryOf(session).createdAt);
+  session.send('go');
+  void queries[0].ask('Bash', {});
+  queries[0].emit(assistantText({ messageId: 'm', uuid: 'u', text: 'x' }));
+  await settle();
+  assert.equal(summaryOf(session).lastTurnEndAt, created);
+  queries[0].emit(result());
+  await settle();
+  assert.ok(summaryOf(session).lastTurnEndAt > created);
+});
+
 test('init updates the model, sdk session id and effective mode', async () => {
   const { manager, queries } = setup();
   const session = await manager.create({});

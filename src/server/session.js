@@ -97,6 +97,7 @@ export class LiveSession {
   #prefillTrimmed;
   #turns = 0;
   #lastActivityAt;
+  #lastTurnEndAt;
   /** @type {PermissionMode} */
   #mode;
   /** @type {string | null} */
@@ -209,6 +210,7 @@ export class LiveSession {
     this.#prefillTrimmed = prefill?.trimmed ?? false;
     this.createdAt = now();
     this.#lastActivityAt = this.createdAt;
+    this.#lastTurnEndAt = this.createdAt;
     this.#log = new EventLog({ maxEvents: LOG_MAX_EVENTS, maxBytes: LOG_MAX_BYTES, now });
     this.broker = createPermissionBroker({
       emit: (event) => this.#log.append(event),
@@ -302,6 +304,7 @@ export class LiveSession {
       resumedFromBranch: this.#resumedFromBranch,
       createdAt: this.createdAt,
       lastActivityAt: this.#lastActivityAt,
+      lastTurnEndAt: this.#lastTurnEndAt,
       turns: this.#turns,
       pending: this.broker.pendingCount(),
       // The first message still waiting for an answer is the one the running turn works on
@@ -608,6 +611,7 @@ export class LiveSession {
         if (output.event.type === 'turn_end') {
           this.#interruptedTurn = false;
           this.#touch();
+          this.#lastTurnEndAt = this.#lastActivityAt;
         }
         break;
       }

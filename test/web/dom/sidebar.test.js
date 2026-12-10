@@ -80,6 +80,7 @@ beforeEach(() => {
     onCleanup: (cwd) => calls.push(`cleanup ${cwd}`),
     onSignOut: () => calls.push('sign out'),
     onTheme: (theme) => calls.push(`theme ${theme}`),
+    onFold: (cwd) => calls.push(`fold ${cwd}`),
   });
   show([PAST, ARCHIVED, OTHER]);
 });
@@ -584,6 +585,85 @@ describe('keyed rows', () => {
       0,
     );
     assert.deepEqual(headings(), ['app', 'new']);
+  });
+});
+
+describe('folding', () => {
+  const toggleOf = (/** @type {string} */ label) =>
+    all(sidebar.el, '.project-toggle').find((button) => button.textContent.startsWith(label));
+  const listOf = (/** @type {string} */ label) =>
+    one(sidebar.el, `#${toggleOf(label).getAttribute('aria-controls')}`);
+  const sessions = [
+    summary({ id: 's1', cwd: '/work/app', status: 'awaiting' }),
+    summary({ id: 's2', cwd: '/work/app', status: 'running' }),
+    summary({ id: 's3', cwd: '/work/app', status: 'running' }),
+    summary({ id: 's4', cwd: '/work/app', status: 'idle' }),
+    summary({ id: 's5', cwd: '/work/app', status: 'idle' }),
+    summary({ id: 's6', cwd: '/work/other' }),
+  ];
+  /**
+   * @param {string[]} folded
+   * @param {Action[]} [extra]
+   */
+  const showFolded = (folded, extra = []) =>
+    sidebar.update(
+      run(
+        [{ type: 'attention/add', ids: ['s4'] }, { type: 'folded/changed', folded }, ...extra],
+        stateWithSessions(sessions),
+      ),
+      0,
+    );
+
+  it('reports the project of a heading that is pressed, and shows its sessions until folded', () => {
+    showFolded([]);
+    toggleOf('app').click();
+    assert.deepEqual(calls, ['fold /work/app']);
+    assert.equal(toggleOf('app').getAttribute('aria-expanded'), 'true');
+    assert.equal(listOf('app').hidden, false);
+    assert.equal(one(toggleOf('app'), '.fold-status').textContent, '');
+  });
+
+  it('hides the sessions of a folded project and sums up their states, most urgent first', () => {
+    showFolded(['/work/app']);
+    assert.equal(toggleOf('app').getAttribute('aria-expanded'), 'false');
+    assert.equal(listOf('app').hidden, true);
+    assert.equal(listOf('other').hidden, false);
+    assert.deepEqual(
+      all(toggleOf('app'), '.status-dot').map((dot) => dot.className),
+      ['status-dot dot-awaiting', 'status-dot dot-running', 'status-dot dot-unread'],
+    );
+    assert.deepEqual(
+      all(toggleOf('app'), '.sr-only').map((node) => node.textContent),
+      [', 1 Waiting for your approval', ', 2 Working', ', 1 Finished, not read yet'],
+    );
+    assert.match(all(toggleOf('app'), '.fold-count')[1].textContent, /^2/);
+  });
+
+  it('marks a folded project that holds the session on screen', () => {
+    /** @type {Record<string, {folded: string[], selected: string, current: boolean}>} */
+    const cases = {
+      'folded with the session on screen': { folded: ['/work/app'], selected: 's2', current: true },
+      'unfolded with the session on screen': { folded: [], selected: 's2', current: false },
+      'folded with another session on screen': {
+        folded: ['/work/app'],
+        selected: 's6',
+        current: false,
+      },
+    };
+    for (const [name, { folded, selected, current }] of Object.entries(cases)) {
+      showFolded(folded, [{ type: 'route/changed', route: { view: 'session', id: selected } }]);
+      assert.equal(toggleOf('app').classList.contains('is-current'), current, name);
+    }
+  });
+
+  it('keeps the heading and its focus when the project folds and unfolds', () => {
+    showFolded([]);
+    const toggle = toggleOf('app');
+    toggle.focus();
+    showFolded(['/work/app']);
+    showFolded([]);
+    assert.equal(toggleOf('app'), toggle);
+    assert.equal(focused(), toggle);
   });
 });
 

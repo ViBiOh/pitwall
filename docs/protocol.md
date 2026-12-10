@@ -83,6 +83,8 @@ A message that would put more than `MAX_QUEUED_MESSAGES` messages, or more than 
 
 `SessionSummary.gitBranch` is the branch of the session directory, read from the `HEAD` of the repository that holds it (the search goes up past `root`, follows the `gitdir:` of a worktree, and reads only regular files of at most `GIT_FILE_MAX_BYTES`). It is read when the session starts and after every turn, is a `GIT_SHORT_SHA_CHARS` commit id when `HEAD` is detached, is clamped to `GIT_BRANCH_MAX_CHARS`, and is `null` outside a repository or before the first read. `resumedFromBranch` is the branch the transcript recorded when the session last ran, set only for a resumed session; the UI warns when it differs from `gitBranch`.
 
+`SessionSummary.lastTurnEndAt` is when the last turn ended, interrupted or not, and `createdAt` before the first one; the sidebar orders the live sessions of a project by it, so a row moves only when Claude is done.
+
 `SessionSummary.attention` is what the oldest pending request is about, never text written by the model: the tool name for a tool, question or plan request, `Sign in to <server>` for a link and `Auto mode: <tool>` for a call that auto mode could not review.
 
 `agentProgressSummaries` is on for every session, so Claude Code makes extra model calls to write the progress lines of subagents (`BackgroundTask.lastProgress`).

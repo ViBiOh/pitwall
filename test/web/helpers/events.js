@@ -66,6 +66,7 @@ export function summary(overrides = {}) {
     resumedFromBranch: null,
     createdAt: 1,
     lastActivityAt: 1,
+    lastTurnEndAt: 1,
     turns: 0,
     pending: 0,
     queued: 0,

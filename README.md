@@ -125,7 +125,7 @@ The server lives in a tmux server of its own, named `pw-<SESSION>`, so a plain `
 
 Using the page:
 
-- **Sessions:** start one with New session, or resume a past session of a project from the sidebar. Sessions keep running when the tab is closed, until the server stops. When it starts again, it resumes the sessions that were live, with their mode, model, effort and cost so far, from `live-sessions.json` in the state directory. A turn that was running, pending approvals, queued messages and background tasks do not survive the stop, and a session that cannot be resumed is skipped with a warning in the log. Closing a session removes it from that list, and `--no-restore` in `ARGS` starts with none. In the sidebar, a live session's card shows its model, mode, branch, context, cost and turns, and a past session's card its branch.
+- **Sessions:** start one with New session, or resume a past session of a project from the sidebar. Sessions keep running when the tab is closed, until the server stops. When it starts again, it resumes the sessions that were live, with their mode, model, effort and cost so far, from `live-sessions.json` in the state directory. A turn that was running, pending approvals, queued messages and background tasks do not survive the stop, and a session that cannot be resumed is skipped with a warning in the log. Closing a session removes it from that list, and `--no-restore` in `ARGS` starts with none. In the sidebar, a live session's card shows its model, mode, branch, context, cost and turns, and a past session's card its branch. Within a project, live sessions are ordered by the end of their last turn. Click a project's name to fold it: its heading then shows a dot per state of its live sessions (waiting for approval, failed, working, working in the background, unread), with a count, and the project unfolds by itself when one of them starts waiting for an approval. Folded projects are kept in this browser and follow other open tabs.
 - **Rename:** the pencil next to a session's title, or Rename in the menu of its card, renames it here and in `claude --resume`. Enter saves, Escape cancels.
 - **Cleanup:** a past session can be archived (hidden, kept on disk) or deleted for good, one by one or in bulk by age and project. Bulk cleanup shows a count first and skips sessions that are open here or modified in the last 2 minutes, since they may be open in a terminal. Deleting one of those asks you to confirm. A delete removes the transcript from the Claude Code projects directory.
 - **Modes:** the mode selector shows the mode in effect, as reported by Claude Code.
@@ -144,7 +144,7 @@ Using the page:
 | Enter             | Send (queued while Claude is working)                  |
 | Shift+Enter       | New line                                               |
 | Esc               | Interrupt Claude, or close the open panel              |
-| Alt+A             | Allow once, while a request waits                      |
+| Cmd+Enter         | Allow once, while a request waits (Ctrl+Enter too)     |
 | Alt+S             | Allow for the session, while a request waits           |
 | Alt+D             | Deny, while a request waits                            |
 | Alt+N             | New session: choose its project, the current one first |
@@ -157,7 +157,7 @@ Using the page:
 | /                 | Focus the message box                                  |
 | ?                 | Show the shortcuts                                     |
 
-On macOS the Alt key is Option. In the message box the Alt shortcuts that would cost typed text (new session, activity panel) only act while it is empty, and Alt+A and Alt+S do nothing when the request offers no such choice.
+On macOS the Alt key is Option. In the message box the Alt shortcuts that would cost typed text (new session, activity panel) only act while it is empty, and Cmd+Enter and Alt+S do nothing when the request offers no such choice.
 
 ## Configuration
 

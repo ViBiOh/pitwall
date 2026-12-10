@@ -8,6 +8,7 @@ import { createFeed } from './lib/feed.js';
 import { createModeActions } from './lib/mode-actions.js';
 import { createPastLoader } from './lib/past-loader.js';
 import { createPreferences } from './lib/preferences.js';
+import { FOLDED_KEY, parseFolded } from './lib/projects.js';
 import { parseRoute } from './lib/route.js';
 import { cleanupCap, newSessionCwd, openSummary } from './lib/selectors.js';
 import { createSessionActions } from './lib/session-actions.js';
@@ -29,6 +30,8 @@ const MODE_KEY = 'pitwall.mode';
 const LAST_CWD_KEY = 'pitwall.lastCwd';
 const NAME_KEY = 'pitwall.name';
 const RECENTLY_ACTIVE = 'This session was active in the last 2 minutes, maybe in a terminal.';
+// The reducer also unfolds a project on its own, so the folded list is saved on every change of the store
+let savedFolded = '[]';
 
 const store = createStore(reducer, initialState);
 const dispatch = store.dispatch;
@@ -468,6 +471,13 @@ const actions = {
     prefs.write(THEME_KEY, name);
     theme.show(name);
   },
+  toggleFold(cwd) {
+    const { folded } = store.getState();
+    dispatch({
+      type: 'folded/changed',
+      folded: folded.includes(cwd) ? folded.filter((other) => other !== cwd) : [...folded, cwd],
+    });
+  },
   async toggleNotify() {
     dispatch({
       type: 'notify/changed',
@@ -590,6 +600,12 @@ function followOtherTabs(event) {
     theme.show(event.newValue);
     return;
   }
+  if (event.key === FOLDED_KEY) {
+    const folded = parseFolded(event.newValue);
+    savedFolded = JSON.stringify(folded);
+    dispatch({ type: 'folded/changed', folded });
+    return;
+  }
   if (event.key !== null && event.key !== TOKEN_KEY) {
     return;
   }
@@ -601,6 +617,14 @@ function followOtherTabs(event) {
     streams.restart();
   } else if (change === 'changed') {
     connector.connect(null);
+  }
+}
+
+function saveFolded() {
+  const text = JSON.stringify(store.getState().folded);
+  if (text !== savedFolded) {
+    savedFolded = text;
+    prefs.write(FOLDED_KEY, text);
   }
 }
 
@@ -634,6 +658,9 @@ function boot() {
   }
   dispatch({ type: 'name/restored', name: prefs.read(NAME_KEY) });
   theme.show(prefs.read(THEME_KEY));
+  const folded = parseFolded(prefs.read(FOLDED_KEY));
+  savedFolded = JSON.stringify(folded);
+  dispatch({ type: 'folded/changed', folded });
   app.start();
   installKeyboard({ getContext: app.keyContext, onCommand: app.handle });
   window.addEventListener('hashchange', syncRoute);
@@ -649,6 +676,7 @@ function boot() {
   window.addEventListener('focus', retryRefusedStream);
   store.subscribe(() => {
     clearSeenAttention();
+    saveFolded();
     syncChrome();
     theme.syncColor();
   });

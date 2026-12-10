@@ -16,7 +16,7 @@ import { IME_KEY_CODE, KEY_CODE_PREFIX } from '../constants.js';
  * @property {{allow: boolean, allowSession: boolean}|null} pending the request the shortcuts act on
  */
 
-const APPROVAL_CODES = new Set(['KeyA', 'KeyS', 'KeyD']);
+const APPROVAL_CODES = new Set(['KeyS', 'KeyD']);
 const EMPTY_COMPOSER_CODES = new Set(['KeyN', 'KeyL']);
 // Taken before the key types anything, so the switcher costs no text
 const ALWAYS_YIELDED_CODES = new Set(['KeyK']);
@@ -88,9 +88,6 @@ export function resolveKey(input, ctx) {
     if (repeat && APPROVAL_CODES.has(code)) {
       return null;
     }
-    if (code === 'KeyA' && pending?.allow) {
-      return { command: 'allow', prevent: true };
-    }
     if (code === 'KeyS' && pending?.allowSession) {
       return { command: 'allowSession', prevent: true };
     }
@@ -108,6 +105,11 @@ export function resolveKey(input, ctx) {
   // Cmd+K, the switcher key of most Mac apps; only Ctrl+K belongs to the browser there
   if (metaKey && !ctrlKey && !shiftKey && code === 'KeyK') {
     return repeat ? null : { command: 'quickSwitch', prevent: true };
+  }
+
+  // Cmd or Ctrl with Enter types nothing on any layout, unlike an Option chord
+  if (key === 'Enter' && (ctrlKey || metaKey) && !shiftKey) {
+    return !repeat && ctx.pending?.allow ? { command: 'allow', prevent: true } : null;
   }
 
   if (ctrlKey || metaKey) {

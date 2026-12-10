@@ -773,7 +773,51 @@ textarea:disabled {
   flex: none;
 }
 
-.project-heading span {
+.project-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-toggle > .icon:first-child {
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.project-toggle[aria-expanded='true'] > .icon:first-child {
+  transform: rotate(90deg);
+}
+
+.project-toggle.is-current .project-label {
+  color: var(--accent-text);
+}
+
+.fold-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.fold-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+  font-weight: normal;
+  color: var(--text-muted);
+}
+
+.project-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

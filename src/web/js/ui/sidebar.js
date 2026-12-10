@@ -7,7 +7,7 @@ import {
   relativeTime,
   revealInvisible,
 } from '../lib/format.js';
-import { projectName, projectOptions } from '../lib/projects.js';
+import { dotKind, foldedStatus, projectName, projectOptions } from '../lib/projects.js';
 import { modelName, openCwd, serverProjects, sidebarGroups } from '../lib/selectors.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
 import { nameHue, hostTitle } from '../lib/host.js';
@@ -21,6 +21,7 @@ import { icon } from './icons.js';
 /** @typedef {import('../../../protocol.js').SessionSummary} SessionSummary */
 /** @typedef {import('../../../protocol.js').SessionStatus} SessionStatus */
 /** @typedef {import('../../../protocol.js').PastSession} PastSession */
+/** @typedef {{list: HTMLElement, toggle: HTMLElement, status: HTMLElement, statusKey: string}} GroupParts */
 
 const CONNECTION_LABELS = {
   connecting: 'Connecting',
@@ -44,10 +45,10 @@ const DOT_LABELS = {
  * @param {boolean} unread
  */
 function statusDot(session, unread) {
-  if (session.status === 'idle' && !unread) {
+  const kind = dotKind(session, unread);
+  if (kind === null) {
     return null;
   }
-  const kind = session.status === 'idle' ? 'unread' : session.status;
   return make(
     'span',
     { class: `status-dot dot-${kind}`, title: DOT_LABELS[kind] },
@@ -69,6 +70,7 @@ function statusDot(session, unread) {
  * @param {(cwd: string|null) => void} deps.onCleanup the project to clean up, null for every project
  * @param {() => void} deps.onSignOut
  * @param {(theme: string) => void} deps.onTheme
+ * @param {(cwd: string) => void} deps.onFold
  */
 export function createSidebar({
   onNew,
@@ -83,6 +85,7 @@ export function createSidebar({
   onCleanup,
   onSignOut,
   onTheme,
+  onFold,
 }) {
   const groups = make('div', { class: 'project-groups' });
   const empty = make('p', { class: 'muted sidebar-empty' });
@@ -155,8 +158,9 @@ export function createSidebar({
   let filterKey = '';
   /** @type {string[]} */
   let shownOrder = [];
-  /** @type {Map<string, HTMLElement>} */
-  const lists = new Map();
+  /** @type {Map<string, GroupParts>} */
+  const parts = new Map();
+  let groupCounter = 0;
   /** @type {string|null} */
   let filterCwd = null;
   /** @type {{id: string, archived: boolean|null}|null} archived is null for a live session */
@@ -564,20 +568,32 @@ export function createSidebar({
    * @returns {HTMLElement}
    */
   function renderGroup(group) {
-    const list = make('ul', { class: 'session-list' });
-    lists.set(group.cwd, list);
+    groupCounter += 1;
+    const listId = `project-list-${groupCounter}`;
+    const list = make('ul', { class: 'session-list', id: listId });
+    const status = make('span', { class: 'fold-status' });
+    const toggle = make(
+      'button',
+      {
+        type: 'button',
+        class: 'project-toggle',
+        'aria-expanded': 'true',
+        'aria-controls': listId,
+        on: { click: () => onFold(group.cwd) },
+      },
+      icon('chevron', ICON_SMALL),
+      icon('folder', ICON_SMALL),
+      make('span', { class: 'project-label' }, revealInvisible(group.label)),
+      status,
+    );
+    parts.set(group.cwd, { list, toggle, status, statusKey: '' });
     return make(
       'section',
       { class: 'project-group' },
       make(
         'div',
         { class: 'project-head' },
-        make(
-          'h2',
-          { class: 'project-heading', title: group.cwd },
-          icon('folder', ICON_SMALL),
-          make('span', null, revealInvisible(group.label)),
-        ),
+        make('h2', { class: 'project-heading', title: group.cwd }, toggle),
         make(
           'button',
           {
@@ -591,6 +607,40 @@ export function createSidebar({
         ),
       ),
       list,
+    );
+  }
+
+  /**
+   * @param {ProjectGroup} group
+   * @param {AppState} state
+   * @param {string|null} selected
+   */
+  function updateFold(group, state, selected) {
+    const part = /** @type {GroupParts} */ (parts.get(group.cwd));
+    const folded = state.folded.includes(group.cwd);
+    const holdsSelected =
+      group.live.some((session) => session.id === selected) ||
+      group.past.some((item) => item.id === selected);
+    part.list.hidden = folded;
+    part.toggle.setAttribute('aria-expanded', String(!folded));
+    part.toggle.className = `project-toggle${folded && holdsSelected ? ' is-current' : ''}`;
+    const counts = folded ? foldedStatus(group.live, state.attention) : [];
+    const key = counts.map(({ kind, count }) => `${kind}:${count}`).join(' ');
+    if (key === part.statusKey) {
+      return;
+    }
+    part.statusKey = key;
+    setChildren(
+      part.status,
+      counts.map(({ kind, count }) =>
+        make(
+          'span',
+          { class: 'fold-count', title: `${count} ${DOT_LABELS[kind]}` },
+          make('span', { class: `status-dot dot-${kind}`, 'aria-hidden': 'true' }),
+          count > 1 ? String(count) : null,
+          make('span', { class: 'sr-only' }, `, ${count} ${DOT_LABELS[kind]}`),
+        ),
+      ),
     );
   }
 
@@ -692,10 +742,11 @@ export function createSidebar({
         (key) => renderGroup(groupOf(key)),
       );
       for (const group of grouped) {
+        updateFold(group, state, selected);
         const live = new Map(group.live.map((session) => [`live:${session.id}`, session]));
         const past = new Map(group.past.map((item) => [`past:${item.id}`, item]));
         reconcile(
-          /** @type {HTMLElement} */ (lists.get(group.cwd)),
+          /** @type {GroupParts} */ (parts.get(group.cwd)).list,
           [...live.keys(), ...past.keys()],
           (key) => {
             const session = live.get(key);
@@ -711,9 +762,9 @@ export function createSidebar({
           },
         );
       }
-      for (const cwd of lists.keys()) {
+      for (const cwd of parts.keys()) {
         if (!byCwd.has(cwd)) {
-          lists.delete(cwd);
+          parts.delete(cwd);
         }
       }
       if (focused !== null) {

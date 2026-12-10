@@ -418,16 +418,18 @@ describe('store reducer', () => {
   });
 
   describe('sign out', () => {
-    it('forgets everything but the server name, the drafts and the theme', () => {
+    it('forgets everything but the server name, the drafts, the theme and the folded projects', () => {
       const before = run([
         { type: 'info/loaded', info, preferredMode: null },
         { type: 'name/restored', name: 'devbox' },
         { type: 'stream/sessions', sessions: [summary()] },
         { type: 'draft/changed', key: 's1', text: 'hello' },
         { type: 'theme/changed', theme: 'christmas' },
+        { type: 'folded/changed', folded: ['/w/a'] },
         { type: 'boot/ready' },
       ]);
       const next = run([{ type: 'app/reset', error: 'bye' }], before);
+      assert.deepEqual(next.folded, ['/w/a']);
       assert.deepEqual(
         [
           next.boot,
@@ -1014,6 +1016,18 @@ describe('store reducer', () => {
       [next.ui.helpOpen, next.ui.toast, next.notify, next.draftMode, next.theme],
       [true, 'hi', 'on', 'plan', 'jarvis'],
     );
+  });
+
+  it('unfolds a project when one of its sessions starts waiting for a decision', () => {
+    const next = run([
+      { type: 'folded/changed', folded: ['/w/a', '/w/b'] },
+      { type: 'stream/sessions', sessions: [summary({ id: 's1', cwd: '/w/a' })] },
+      {
+        type: 'stream/sessions',
+        sessions: [summary({ id: 's1', cwd: '/w/a', status: 'awaiting' })],
+      },
+    ]);
+    assert.deepEqual(next.folded, ['/w/b']);
   });
 
   it('returns the same state for unknown actions', () => {

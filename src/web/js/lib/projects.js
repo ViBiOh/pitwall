@@ -2,6 +2,12 @@
 /** @typedef {import('../../../protocol.js').PastSession} PastSession */
 /** @typedef {{cwd: string, label: string}} ProjectOption */
 /** @typedef {ProjectOption & {live: SessionSummary[], past: PastSession[], activity: number}} ProjectGroup */
+/** @typedef {Exclude<import('../../../protocol.js').SessionStatus, 'idle'> | 'unread'} DotKind */
+
+export const FOLDED_KEY = 'pitwall.folded';
+
+/** @type {DotKind[]} most urgent first */
+const DOT_ORDER = ['awaiting', 'failed', 'running', 'background', 'unread'];
 
 /**
  * @param {string} cwd
@@ -89,7 +95,7 @@ export function projectOptions({ sessions, past, known }) {
  * @param {PastSession[]} input.past
  * @param {string[]} input.known
  * @param {string|null} input.filter a project directory, or null for all of them
- * @returns {ProjectGroup[]} newest activity first, ties by label
+ * @returns {ProjectGroup[]} newest activity first, ties by label; live sessions by the end of their last turn, newest first
  */
 export function groupByProject({ sessions, past, known, filter }) {
   const labels = projectLabels(knownProjects({ sessions, past, known }));
@@ -114,9 +120,79 @@ export function groupByProject({ sessions, past, known, filter }) {
     group.past.push(item);
     group.activity = Math.max(group.activity, item.lastModified);
   }
+  for (const group of groups.values()) {
+    group.live.sort((a, b) => b.lastTurnEndAt - a.lastTurnEndAt);
+  }
   return [...groups.values()]
     .filter((group) => filter === null || group.cwd === filter)
     .sort((a, b) => b.activity - a.activity || a.label.localeCompare(b.label));
+}
+
+/**
+ * @param {SessionSummary} session
+ * @param {boolean} unread
+ * @returns {DotKind|null}
+ */
+export function dotKind(session, unread) {
+  if (session.status === 'idle') {
+    return unread ? 'unread' : null;
+  }
+  return session.status;
+}
+
+/**
+ * @param {SessionSummary[]} sessions
+ * @param {string[]} attention the unread sessions
+ * @returns {{kind: DotKind, count: number}[]} most urgent first
+ */
+export function foldedStatus(sessions, attention) {
+  /** @type {Map<DotKind, number>} */
+  const counts = new Map();
+  for (const session of sessions) {
+    const kind = dotKind(session, attention.includes(session.id));
+    if (kind !== null) {
+      counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    }
+  }
+  return DOT_ORDER.flatMap((kind) => {
+    const count = counts.get(kind);
+    return count === undefined ? [] : [{ kind, count }];
+  });
+}
+
+/**
+ * A value written by an older page or by hand reads as nothing folded.
+ * @param {string|null} raw
+ * @returns {string[]}
+ */
+export function parseFolded(raw) {
+  let parsed;
+  try {
+    parsed = JSON.parse(raw ?? '[]');
+  } catch {
+    return [];
+  }
+  return Array.isArray(parsed) ? parsed.filter((cwd) => typeof cwd === 'string') : [];
+}
+
+/**
+ * @param {string[]} folded
+ * @param {SessionSummary[]} before
+ * @param {SessionSummary[]} after
+ * @returns {string[]} folded without the projects where a session started waiting for a decision
+ */
+export function unfoldAwaiting(folded, before, after) {
+  const awaited = new Set(
+    before.filter((session) => session.status === 'awaiting').map((session) => session.id),
+  );
+  const unfolded = new Set(
+    after
+      .filter((session) => session.status === 'awaiting' && !awaited.has(session.id))
+      .map((session) => session.cwd),
+  );
+  return folded.some((cwd) => unfolded.has(cwd))
+    ? folded.filter((cwd) => !unfolded.has(cwd))
+    : folded;
 }
 
 /**

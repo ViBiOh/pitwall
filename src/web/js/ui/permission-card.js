@@ -10,7 +10,7 @@ import { openCwd } from '../lib/selectors.js';
 import { describeTool } from '../lib/tool-summary.js';
 import { make, reconcile } from './dom.js';
 import { renderMd } from './md.js';
-import { IS_APPLE } from './platform.js';
+import { ALLOW_KEYS, ALT } from './platform.js';
 import { detailView, flagViews } from './tool-card.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
@@ -42,15 +42,11 @@ function isEditing(node) {
 }
 
 /**
- * @param {string} letter
+ * @param {string} keys
  * @returns {HTMLElement}
  */
-function hint(letter) {
-  return make(
-    'span',
-    { class: 'kbd', 'aria-hidden': 'true' },
-    `${IS_APPLE ? '⌥' : 'Alt+'}${letter}`,
-  );
+function hint(keys) {
+  return make('span', { class: 'kbd', 'aria-hidden': 'true' }, keys);
 }
 
 /**
@@ -185,7 +181,7 @@ function buildCard(request, deps) {
     }
   }
 
-  const deny = actionButton(DENY_LABELS[request.kind], 'deny', 'secondary', 'D');
+  const deny = actionButton(DENY_LABELS[request.kind], 'deny', 'secondary', `${ALT}D`);
   deny.addEventListener('click', () => submit({ decision: 'deny' }));
 
   /** @param {() => DecisionBody|null} build */
@@ -212,7 +208,7 @@ function buildCard(request, deps) {
       request.kind === 'plan' ? 'Approve plan' : 'Allow once',
       'allow',
       'primary',
-      quick ? 'A' : null,
+      quick ? ALLOW_KEYS : null,
     );
     allow.addEventListener(
       'click',
@@ -225,7 +221,7 @@ function buildCard(request, deps) {
         request.kind === 'plan' ? 'Approve and always allow' : 'Always allow for this session',
         'allowSession',
         'secondary',
-        quick && rules.length === 1 ? 'S' : null,
+        quick && rules.length === 1 ? `${ALT}S` : null,
         rules,
       );
       always.addEventListener(
@@ -273,7 +269,7 @@ function buildCard(request, deps) {
       'Open sign-in page',
       'allow',
       'primary',
-      request.defaultToNo ? null : 'A',
+      request.defaultToNo ? null : ALLOW_KEYS,
     );
     open.addEventListener('click', () => {
       const href = request.url ? safeHref(request.url) : null;
@@ -292,7 +288,7 @@ function buildCard(request, deps) {
       'Submit answers',
       'allow',
       'primary',
-      request.defaultToNo || blocked ? null : 'A',
+      request.defaultToNo || blocked ? null : ALLOW_KEYS,
     );
     const refresh = () => {
       submitButton.disabled =

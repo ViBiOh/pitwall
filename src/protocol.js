@@ -46,6 +46,7 @@
  * @property {ContextUsage|null} context   measured after every turn and model change, null before the first measure
  * @property {number} createdAt
  * @property {number} lastActivityAt     updated on send, turn end and permission events only
+ * @property {number} lastTurnEndAt      when the last turn ended, createdAt before the first one
  * @property {number} turns              completed turns
  * @property {number} pending            pending permission requests
  * @property {number} queued             messages waiting behind the running turn or `!` command, `!` commands included; may count one Claude Code already took mid turn until that turn ends

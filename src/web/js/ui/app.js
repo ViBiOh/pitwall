@@ -74,6 +74,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(sessionId: string) => void} closeSession
  * @property {() => void} toggleNotify
  * @property {(theme: string) => void} setTheme
+ * @property {(cwd: string) => void} toggleFold
  * @property {(open: boolean) => void} setDrawer
  * @property {(open: boolean) => void} setHelp
  * @property {(open: boolean) => void} setPicker
@@ -124,6 +125,7 @@ export function createApp({ store, actions, root }) {
     onCleanup: actions.openCleanup,
     onSignOut: actions.signOut,
     onTheme: actions.setTheme,
+    onFold: actions.toggleFold,
   });
   const header = createHeader({
     onMenu: () => actions.setDrawer(true),
@@ -371,7 +373,7 @@ export function createApp({ store, actions, root }) {
           inComposer ||
           target === document.body ||
           (target instanceof Node && transcript.el.contains(target)),
-        pending: event.altKey ? pinned.target() : null,
+        pending: event.altKey || event.ctrlKey || event.metaKey ? pinned.target() : null,
       };
     },
     /** @param {Command} command */

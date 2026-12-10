@@ -70,17 +70,47 @@ describe('resolveKey', () => {
       { busy: true },
       null,
     ],
-    'Alt+A allows once': [
-      { code: 'KeyA', key: 'å', altKey: true },
+    'Cmd+Enter allows once': [
+      { key: 'Enter', code: 'Enter', metaKey: true },
       { pending: PENDING },
       { command: 'allow', prevent: true },
     ],
-    'Alt+A without a pending request': [{ code: 'KeyA', altKey: true }, {}, null],
-    'Alt+A is blocked when the card is not approvable': [
-      { code: 'KeyA', altKey: true },
+    'Ctrl+Enter allows once': [
+      { key: 'Enter', code: 'Enter', ctrlKey: true },
+      { pending: PENDING },
+      { command: 'allow', prevent: true },
+    ],
+    'Cmd+Enter in the composer allows once while a request waits': [
+      { key: 'Enter', code: 'Enter', metaKey: true },
+      { pending: PENDING, inEditable: true, inComposer: true },
+      { command: 'allow', prevent: true },
+    ],
+    'Cmd+Enter without a pending request does nothing, even in the composer': [
+      { key: 'Enter', code: 'Enter', metaKey: true },
+      { inEditable: true, inComposer: true },
+      null,
+    ],
+    'Cmd+Enter is blocked when the card is not approvable': [
+      { key: 'Enter', code: 'Enter', metaKey: true },
       { pending: BLOCKED },
       null,
     ],
+    'held Cmd+Enter does not repeat': [
+      { key: 'Enter', code: 'Enter', metaKey: true, repeat: true },
+      { pending: PENDING },
+      null,
+    ],
+    'Cmd+Shift+Enter does nothing': [
+      { key: 'Enter', code: 'Enter', metaKey: true, shiftKey: true },
+      { pending: PENDING },
+      null,
+    ],
+    'Cmd+Enter while composing does nothing': [
+      { key: 'Enter', code: 'Enter', metaKey: true, isComposing: true },
+      { pending: PENDING },
+      null,
+    ],
+    'Alt+A does nothing': [{ code: 'KeyA', key: 'a', altKey: true }, { pending: PENDING }, null],
     'Alt+S allows for the session': [
       { code: 'KeyS', altKey: true },
       { pending: PENDING },
@@ -178,18 +208,18 @@ describe('resolveKey', () => {
       { pending: PENDING },
       null,
     ],
-    'Ctrl+Alt+A does nothing': [
-      { code: 'KeyA', altKey: true, ctrlKey: true },
+    'Ctrl+Alt+S does nothing': [
+      { code: 'KeyS', altKey: true, ctrlKey: true },
       { pending: PENDING },
       null,
     ],
-    'Alt+A while composing does nothing': [
-      { code: 'KeyA', altKey: true, isComposing: true },
+    'Alt+S while composing does nothing': [
+      { code: 'KeyS', altKey: true, isComposing: true },
       { pending: PENDING },
       null,
     ],
-    'held Alt+A does not repeat': [
-      { code: 'KeyA', key: 'a', altKey: true, repeat: true },
+    'held Alt+S does not repeat': [
+      { code: 'KeyS', key: 's', altKey: true, repeat: true },
       { pending: PENDING },
       null,
     ],
@@ -198,13 +228,13 @@ describe('resolveKey', () => {
       { pending: PENDING },
       null,
     ],
-    'Alt+A with the IME key code does nothing': [
-      { code: 'KeyA', key: 'a', altKey: true, keyCode: 229 },
+    'Alt+S with the IME key code does nothing': [
+      { code: 'KeyS', key: 's', altKey: true, keyCode: 229 },
       { pending: PENDING },
       null,
     ],
-    'Alt+A in a text field that would type a character does nothing': [
-      { code: 'KeyA', key: 'å', altKey: true },
+    'Alt+S in a text field that would type a character does nothing': [
+      { code: 'KeyS', key: 'ß', altKey: true },
       { pending: PENDING, inEditable: true },
       null,
     ],
@@ -213,15 +243,15 @@ describe('resolveKey', () => {
       { pending: PENDING, inEditable: true },
       null,
     ],
-    'Alt+A in a text field that types nothing allows once': [
-      { code: 'KeyA', key: 'a', altKey: true },
+    'Alt+S in a text field that types nothing allows for the session': [
+      { code: 'KeyS', key: 's', altKey: true },
       { pending: PENDING, inEditable: true },
-      { command: 'allow', prevent: true },
+      { command: 'allowSession', prevent: true },
     ],
-    'Alt+A in the composer allows once while a request waits': [
+    'Alt+A in the composer types the letter while a request waits': [
       { code: 'KeyA', key: 'å', altKey: true },
       { pending: PENDING, inEditable: true, inComposer: true },
-      { command: 'allow', prevent: true },
+      null,
     ],
     'Alt+S in the composer allows for the session while a request waits': [
       { code: 'KeyS', key: 'ß', altKey: true },

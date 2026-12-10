@@ -1,8 +1,7 @@
 import { make } from './dom.js';
 import { createOverlay, dialogHead } from './overlay.js';
-import { IS_APPLE } from './platform.js';
+import { ALLOW_KEYS, ALT, IS_APPLE } from './platform.js';
 
-const ALT = IS_APPLE ? '⌥' : 'Alt+';
 const SHIFT = IS_APPLE ? '⇧' : 'Shift+';
 const PASTE = IS_APPLE ? '⌘V' : 'Ctrl+V';
 
@@ -11,7 +10,7 @@ const SHORTCUTS = [
   ['Enter', 'Send message (queued while Claude is working)'],
   ['Shift+Enter', 'New line'],
   ['Esc', 'Interrupt Claude, or close this panel'],
-  [`${ALT}A`, 'Allow once, while a request waits'],
+  [ALLOW_KEYS, 'Allow once, while a request waits'],
   [`${ALT}S`, 'Allow for this session, while a request waits'],
   [`${ALT}D`, 'Deny, while a request waits'],
   [

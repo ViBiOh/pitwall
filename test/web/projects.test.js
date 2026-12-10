@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  foldedStatus,
   groupByProject,
   knownProjects,
   projectLabels,
   projectName,
+  parseFolded,
   projectOptions,
   startDirectory,
+  unfoldAwaiting,
 } from '../../src/web/js/lib/projects.js';
 import { summary } from './helpers/events.js';
 
@@ -26,6 +29,79 @@ const past = (sessionId, cwd, lastModified) => ({
   gitBranch: null,
   recentlyActive: false,
   archived: false,
+});
+
+describe('foldedStatus', () => {
+  it('counts the states of the sessions, most urgent first, and leaves read idle ones out', () => {
+    const sessions = [
+      summary({ id: 'r1', status: 'running' }),
+      summary({ id: 'u1', status: 'idle' }),
+      summary({ id: 'i1', status: 'idle' }),
+      summary({ id: 'f1', status: 'failed' }),
+      summary({ id: 'r2', status: 'running' }),
+      summary({ id: 'b1', status: 'background' }),
+      summary({ id: 'a1', status: 'awaiting' }),
+    ];
+    assert.deepEqual(foldedStatus(sessions, ['u1', 'r1']), [
+      { kind: 'awaiting', count: 1 },
+      { kind: 'failed', count: 1 },
+      { kind: 'running', count: 2 },
+      { kind: 'background', count: 1 },
+      { kind: 'unread', count: 1 },
+    ]);
+  });
+
+  it('is empty when nothing needs a look', () => {
+    assert.deepEqual(foldedStatus([summary({ id: 'i1', status: 'idle' })], []), []);
+  });
+});
+
+describe('parseFolded', () => {
+  /** @type {Record<string, [string|null, string[]]>} */
+  const cases = {
+    'nothing stored': [null, []],
+    'a list of directories': ['["/w/a","/w/b"]', ['/w/a', '/w/b']],
+    'entries that are not directories': ['["/w/a",3,null]', ['/w/a']],
+    'not a list': ['{"a":1}', []],
+    'not JSON': ['/w/a', []],
+  };
+  for (const [name, [raw, want]] of Object.entries(cases)) {
+    it(name, () => assert.deepEqual(parseFolded(raw), want));
+  }
+});
+
+describe('unfoldAwaiting', () => {
+  const folded = ['/w/a', '/w/b'];
+  /** @type {Record<string, {before: import('../../src/protocol.js').SessionSummary[], after: import('../../src/protocol.js').SessionSummary[], want: string[]}>} */
+  const cases = {
+    'a session that starts waiting unfolds its project': {
+      before: [summary({ id: 's1', cwd: '/w/a', status: 'running' })],
+      after: [summary({ id: 's1', cwd: '/w/a', status: 'awaiting' })],
+      want: ['/w/b'],
+    },
+    'a session that was already waiting leaves its project folded': {
+      before: [summary({ id: 's1', cwd: '/w/a', status: 'awaiting' })],
+      after: [summary({ id: 's1', cwd: '/w/a', status: 'awaiting' })],
+      want: folded,
+    },
+    'a new session that waits unfolds its project': {
+      before: [],
+      after: [summary({ id: 's1', cwd: '/w/b', status: 'awaiting' })],
+      want: ['/w/a'],
+    },
+    'other states leave every project folded': {
+      before: [summary({ id: 's1', cwd: '/w/a', status: 'idle' })],
+      after: [summary({ id: 's1', cwd: '/w/a', status: 'failed' })],
+      want: folded,
+    },
+  };
+  for (const [name, { before, after, want }] of Object.entries(cases)) {
+    it(name, () => assert.deepEqual(unfoldAwaiting(folded, before, after), want));
+  }
+
+  it('gives back the same list when nothing unfolds', () => {
+    assert.equal(unfoldAwaiting(folded, [], []), folded);
+  });
 });
 
 describe('projectName', () => {
@@ -123,6 +199,15 @@ describe('groupByProject', () => {
       ['a', ['l1'], ['p3']],
       ['c', [], ['p2']],
     ]);
+  });
+
+  it('orders the live sessions of a project by the end of their last turn', () => {
+    const live = [
+      summary({ id: 'early', cwd: '/w/a', lastTurnEndAt: 3 }),
+      summary({ id: 'done', cwd: '/w/a', lastTurnEndAt: 8 }),
+      summary({ id: 'mid', cwd: '/w/a', lastTurnEndAt: 5 }),
+    ];
+    assert.deepEqual(summarize('/w/a', live), [['a', ['done', 'mid', 'early'], ['p3']]]);
   });
 
   it('shows one project', () => {
