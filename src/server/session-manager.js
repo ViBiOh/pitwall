@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { MAX_SESSIONS, SHORT_ID_CHARS, SUMMARY_COALESCE_MS } from './constants.js';
+import {
+  MAX_SESSIONS,
+  RESTORE_SETTLE_MS,
+  SHORT_ID_CHARS,
+  SUMMARY_COALESCE_MS,
+} from './constants.js';
 import { DomainError } from './errors.js';
 import { readGitBranch } from './git-branch.js';
 import { LiveSession } from './session.js';
@@ -27,6 +32,7 @@ import { createShellRunner } from './shell.js';
  * @param {(cwd: string) => Promise<string | null>} [deps.readBranch]
  * @param {import('./shell.js').CreateShellRunner} [deps.createShell] runs the `!` commands of a session
  * @param {(entries: import('./live-list.js').LiveEntry[]) => void} [deps.onLive] told of the sessions to resume after a restart
+ * @param {number} [deps.restoreSettleMs] the wait after the first restored session, before the others
  */
 export function createSessionManager({
   agent,
@@ -41,6 +47,7 @@ export function createSessionManager({
   readBranch = readGitBranch,
   createShell = createShellRunner,
   onLive = () => {},
+  restoreSettleMs = RESTORE_SETTLE_MS,
 }) {
   /** @type {Map<string, LiveSession>} */
   const sessions = new Map();
@@ -54,6 +61,21 @@ export function createSessionManager({
   let offered = [];
   /** @type {ReturnType<typeof setTimeout> | null} */
   let timer = null;
+  /** @type {(() => void) | null} ends the wait of a restore early */
+  let wakeRestore = null;
+
+  /** @param {number} delay */
+  function waitRestore(delay) {
+    return new Promise((resolve) => {
+      const restoreTimer = setTimeout(wake, delay);
+      function wake() {
+        clearTimeout(restoreTimer);
+        wakeRestore = null;
+        resolve(undefined);
+      }
+      wakeRestore = wake;
+    });
+  }
 
   function list() {
     return [...sessions.values()]
@@ -289,11 +311,13 @@ export function createSessionManager({
         clearTimeout(timer);
         timer = null;
       }
+      wakeRestore?.();
     },
 
     /**
      * Resumes the sessions that were live when the server last stopped. One that cannot be resumed
-     * is left out, and so drops from the list. A restore cut short by closeAll would save only the
+     * is left out, and so drops from the list. The others wait restoreSettleMs after the first
+     * one restored. A restore cut short by closeAll would save only the
      * sessions it got to, so the caller releases the saved list only when this returns true.
      * @param {import('./live-list.js').LiveEntry[]} entries
      * @param {PermissionMode[]} permissionModes the modes a session may start in
@@ -301,7 +325,12 @@ export function createSessionManager({
      */
     async restore(entries, permissionModes) {
       let restored = 0;
+      let waited = false;
       for (const { id, permissionMode, model, effort, costUsd } of entries) {
+        if (restored === 1 && !waited) {
+          waited = true;
+          await waitRestore(restoreSettleMs);
+        }
         if (closed) {
           return false;
         }

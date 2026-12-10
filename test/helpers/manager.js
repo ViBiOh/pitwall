@@ -23,6 +23,7 @@ await mkdir(WORK_DIR);
  * @param {(cwd: string) => Promise<string | null>} [options.readBranch]
  * @param {(entries: import('../../src/server/live-list.js').LiveEntry[]) => void} [options.onLive]
  * @param {import('../../src/server/shell.js').CreateShellRunner} [options.createShell] a fake by default, so no test spawns a shell by accident
+ * @param {number} [options.restoreSettleMs]
  */
 export function setupManager({
   config = {},
@@ -31,6 +32,7 @@ export function setupManager({
   readBranch = async () => null,
   onLive,
   createShell,
+  restoreSettleMs = 0,
 } = {}) {
   const fake = createFakeAgent(agentOptions);
   const shell = createFakeShell();
@@ -62,6 +64,7 @@ export function setupManager({
     readBranch,
     createShell: createShell ?? shell.createShell,
     onLive,
+    restoreSettleMs,
   });
   return { ...fake, manager, history, root, lines, now, shell };
 }

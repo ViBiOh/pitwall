@@ -52,6 +52,7 @@ function splitUrl(url) {
  * @param {() => number} [deps.now]
  * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens MCP sign in pages on the host
  * @param {import('./shell.js').CreateShellRunner} [deps.createShell] runs the `!` commands of a session
+ * @param {number} [deps.restoreSettleMs] the wait after the first restored session, before the others
  */
 export function createApp({
   config,
@@ -65,6 +66,7 @@ export function createApp({
   now = Date.now,
   openUrl = null,
   createShell,
+  restoreSettleMs,
 }) {
   const root = createProjectRoot(config.root);
   const history = createHistory({ agent, root, now });
@@ -81,6 +83,7 @@ export function createApp({
     openUrl,
     createShell,
     onLive: (entries) => live.save(entries),
+    restoreSettleMs,
   });
   const configDir = env.CLAUDE_CONFIG_DIR;
   const cleanup = createCleanup({

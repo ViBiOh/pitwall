@@ -235,6 +235,47 @@ test('the snapshot is sorted newest first and close reports unknown ids', async 
   assert.deepEqual(manager.ids(), new Set([older.id, newer.id]));
 });
 
+test('a restore resumes the first session alone, then waits until closeAll ends it', async () => {
+  const ids = [
+    '30000000-0000-4000-8000-000000000000',
+    '31000000-0000-4000-8000-000000000000',
+    '32000000-0000-4000-8000-000000000000',
+  ];
+  const cases = {
+    'the first entry': { entries: ids, resumed: ids[0] },
+    'an entry after one that cannot be restored': {
+      entries: [OLD_ID, ...ids.slice(1)],
+      resumed: ids[1],
+    },
+  };
+  for (const [name, { entries, resumed }] of Object.entries(cases)) {
+    const { manager, queries } = setupManager({
+      agentOptions: {
+        past: ids.map((sessionId) => ({ ...pastEntry, sessionId })),
+      },
+      restoreSettleMs: 60_000,
+    });
+    const restoring = manager.restore(
+      entries.map((sessionId) => ({
+        id: sessionId,
+        permissionMode: 'default',
+        model: null,
+        effort: null,
+        costUsd: null,
+      })),
+      ['default'],
+    );
+    await waitFor(() => queries.length === 1, name);
+    await settle();
+    assert.equal(queries.length, 1, name);
+    assert.equal(queries[0].options.resume, resumed, name);
+
+    manager.closeAll();
+    assert.equal(await restoring, false, name);
+    assert.equal(queries.length, 1, name);
+  }
+});
+
 test('closeAll closes every query', async () => {
   const { manager, queries } = setup();
   await manager.create({});

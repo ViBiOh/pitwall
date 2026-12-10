@@ -942,6 +942,7 @@ test('restart: the live sessions are resumed with their mode and effort, unless 
       token: 'unused',
       files: new Map(),
       log,
+      restoreSettleMs: 0,
     });
     await next.restore(restore);
     await next.close();
