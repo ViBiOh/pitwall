@@ -49,6 +49,7 @@ test('security headers lock down scripts, framing and caching', () => {
   assert.match(csp, /script-src 'self'/);
   assert.match(csp, /frame-ancestors 'none'/);
   assert.match(csp, /img-src 'self' blob:;/);
+  assert.match(csp, /manifest-src 'self';/);
   assert.doesNotMatch(csp, /data:/);
   assert.match(csp, /require-trusted-types-for 'script'; trusted-types 'none'/);
   assert.equal(SECURITY_HEADERS['Cache-Control'], 'no-store');

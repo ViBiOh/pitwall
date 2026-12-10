@@ -10,6 +10,7 @@ const CONTENT_TYPES = new Map([
   ['.css', CSS_CONTENT_TYPE],
   ['.js', 'text/javascript; charset=utf-8'],
   ['.svg', SVG_CONTENT_TYPE],
+  ['.webmanifest', 'application/manifest+json'],
 ]);
 
 /**

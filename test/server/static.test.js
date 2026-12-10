@@ -42,6 +42,14 @@ test('loadStatic maps listed files to their content types', async (t) => {
   assert.equal(files.get('/icon.svg')?.type, 'image/svg+xml');
 });
 
+test('the web app manifest is served as application/manifest+json', async (t) => {
+  const root = await makeWebRoot(t);
+  await writeFile(join(root, 'manifest.webmanifest'), '{}');
+  await writeFile(join(root, 'files.json'), JSON.stringify(['manifest.webmanifest']));
+  const files = await loadStatic(root);
+  assert.equal(files.get('/manifest.webmanifest')?.type, 'application/manifest+json');
+});
+
 test('files.json itself is not served', async (t) => {
   assert.equal((await loadStatic(await makeWebRoot(t))).has('/files.json'), false);
 });

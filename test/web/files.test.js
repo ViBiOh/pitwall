@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const WEB_ROOT = fileURLToPath(new URL('../../src/web/', import.meta.url));
-const ALLOWED_EXTENSIONS = new Set(['.html', '.css', '.js', '.svg']);
+const ALLOWED_EXTENSIONS = new Set(['.html', '.css', '.js', '.svg', '.webmanifest']);
 
 /**
  * @param {string} dir
