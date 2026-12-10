@@ -30,11 +30,39 @@ export function pickerChoices({ favorites, defaultCwd, known }) {
 }
 
 /**
+ * @param {Choice[]} choices
  * @param {string} typed
- * @param {{favorites: Choice[], recent: Choice[]}} listed
- * @returns {boolean} true for a directory the user has not picked from the lists before
+ * @returns {number} the choice the typed directory names, -1 for none
  */
-export function isUnlistedDirectory(typed, listed) {
+export function indexOfTyped(choices, typed) {
   const path = typed.trim().replace(/(?<=.)\/+$/, '');
-  return path !== '' && ![...listed.favorites, ...listed.recent].some((item) => item.path === path);
+  return choices.findIndex((choice) => choice.path === path);
+}
+
+/**
+ * A query that reads as a path is a directory being typed, not a search.
+ * @param {string} query
+ * @returns {boolean}
+ */
+export function isProjectSearch(query) {
+  const trimmed = query.trim();
+  return trimmed !== '' && !/^[/~]/.test(trimmed);
+}
+
+/**
+ * @param {{favorites: Choice[], recent: Choice[]}} listed
+ * @param {string} query each word must appear in the label or the path
+ * @returns {{favorites: Choice[], recent: Choice[]}}
+ */
+export function filterChoices(listed, query) {
+  if (!isProjectSearch(query)) {
+    return listed;
+  }
+  const words = query.trim().toLowerCase().split(/\s+/);
+  /** @param {Choice} choice */
+  const matches = (choice) => {
+    const haystack = `${choice.label} ${choice.path}`.toLowerCase();
+    return words.every((word) => haystack.includes(word));
+  };
+  return { favorites: listed.favorites.filter(matches), recent: listed.recent.filter(matches) };
 }

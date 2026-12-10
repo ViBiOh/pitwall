@@ -23,7 +23,7 @@ export function markActive(input, rows, active) {
  * @param {string} options.id
  * @param {string} options.className
  * @param {() => void} options.onPick
- * @param {...(string|HTMLElement|null)} children
+ * @param {...import('./dom.js').Child} children
  * @returns {HTMLElement}
  */
 export function optionRow({ id, className, onPick }, ...children) {

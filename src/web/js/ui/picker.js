@@ -1,16 +1,20 @@
 import { ICON_SMALL } from '../constants.js';
 import { MODE_HINTS, revealInvisible } from '../lib/format.js';
-import { isUnlistedDirectory, pickerChoices } from '../lib/picker.js';
+import { wrapIndex } from '../lib/listbox.js';
+import { filterChoices, indexOfTyped, isProjectSearch, pickerChoices } from '../lib/picker.js';
 import { knownDirectories, newSessionCwd } from '../lib/selectors.js';
 import { withIcon } from './choice-select.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
+import { markActive, optionRow } from './listbox.js';
 import { createModeSelect } from './mode-select.js';
 import { createOverlay, dialogHead } from './overlay.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../lib/picker.js').Choice} Choice */
 /** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
+
+const LIST_ID = 'picker-list';
 
 /**
  * @param {object} deps
@@ -25,9 +29,13 @@ export function createPicker({ onCancel, onStart, onMode }) {
       id: 'picker-path',
       class: 'path-input',
       name: 'directory',
-      placeholder: '/path/to/directory',
+      role: 'combobox',
+      placeholder: 'Project name or /path/to/directory',
       autocomplete: 'off',
       spellcheck: false,
+      'aria-autocomplete': 'list',
+      'aria-expanded': 'true',
+      'aria-controls': LIST_ID,
       'aria-describedby': 'picker-note',
     })
   );
@@ -37,7 +45,12 @@ export function createPicker({ onCancel, onStart, onMode }) {
     { class: 'picker-note muted', id: 'picker-note', hidden: true },
     'Project settings and hooks in this folder will load',
   );
-  const choices = make('div', { class: 'picker-choices' });
+  const choices = make('div', {
+    class: 'picker-choices',
+    id: LIST_ID,
+    role: 'listbox',
+    'aria-label': 'Projects',
+  });
   const hint = make('p', { class: 'picker-hint muted' });
   const modeSelect = createModeSelect({
     onChange: async (mode) => {
@@ -54,11 +67,15 @@ export function createPicker({ onCancel, onStart, onMode }) {
     'form',
     { class: 'dialog picker', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'New session' },
     head.el,
-    choices,
-    make('label', { class: 'field-label', for: 'picker-path' }, 'Other directory'),
+    make(
+      'label',
+      { class: 'field-label', for: 'picker-path' },
+      'Search projects or enter a directory',
+    ),
     input,
     note,
     error,
+    choices,
     make('label', { class: 'field-label' }, 'Permission mode', withIcon('mode', modeSelect.el)),
     hint,
     make('div', { class: 'picker-actions' }, cancel, submit),
@@ -67,12 +84,12 @@ export function createPicker({ onCancel, onStart, onMode }) {
 
   /** @type {{favorites: Choice[], recent: Choice[]}} */
   let listed = { favorites: [], recent: [] };
-  let choicesKey = '';
-  let current = '';
+  /** @type {Choice[]} */
+  let shown = [];
+  let active = -1;
+  let listKey = '';
   let starting = false;
   let handedOff = false;
-
-  const rows = () => Array.from(choices.querySelectorAll('button'));
 
   /** @param {string} message */
   function fail(message) {
@@ -82,7 +99,7 @@ export function createPicker({ onCancel, onStart, onMode }) {
   }
 
   async function start() {
-    const path = current.trim();
+    const path = shown[active]?.path ?? input.value.trim();
     if (path === '') {
       fail('Enter a directory');
       return;
@@ -105,161 +122,138 @@ export function createPicker({ onCancel, onStart, onMode }) {
     }
   }
 
-  function markCurrent() {
-    note.hidden = !isUnlistedDirectory(current, listed);
-    for (const row of rows()) {
-      if (row.dataset.path === current.trim()) {
-        row.setAttribute('aria-current', 'true');
-      } else {
-        row.removeAttribute('aria-current');
-      }
-    }
+  function syncActive() {
+    markActive(input, Array.from(choices.querySelectorAll('li')), active);
+    note.hidden = active !== -1 || input.value.trim() === '';
   }
 
-  /** @param {KeyboardEvent} event */
-  function onKeydown(event) {
-    if (event.key === 'Tab') {
-      return;
+  /**
+   * @param {Choice} item
+   * @param {number} index
+   */
+  function row(item, index) {
+    const option = optionRow(
+      {
+        id: `${LIST_ID}-${index}`,
+        className: 'row-button picker-row',
+        onPick: () => {
+          active = index;
+          start();
+        },
+      },
+      icon('folder', ICON_SMALL),
+      make('span', { class: 'picker-name' }, revealInvisible(item.label)),
+      item.isDefault ? make('span', { class: 'chip' }, 'default') : null,
+      make('span', { class: 'picker-dir' }, make('span', null, revealInvisible(item.path))),
+    );
+    option.setAttribute('title', item.path);
+    option.dataset.path = item.path;
+    return option;
+  }
+
+  /**
+   * @param {string} title
+   * @param {Choice[]} items
+   * @param {number} offset index of the first item among every row shown
+   */
+  function group(title, items, offset) {
+    return items.length === 0
+      ? null
+      : make(
+          'section',
+          { class: 'picker-group', role: 'presentation' },
+          make('h3', { class: 'picker-heading', 'aria-hidden': 'true' }, title),
+          make(
+            'ul',
+            { role: 'group', 'aria-label': title },
+            items.map((item, index) => row(item, offset + index)),
+          ),
+        );
+  }
+
+  /**
+   * @param {string|undefined} keep the directory to keep active, undefined to pick from the field
+   */
+  function render(keep) {
+    const filtered = filterChoices(listed, input.value);
+    const key = JSON.stringify([input.value, filtered]);
+    if (key !== listKey) {
+      listKey = key;
+      shown = [...filtered.favorites, ...filtered.recent];
+      setChildren(
+        choices,
+        group('Favorites', filtered.favorites, 0),
+        group('Recent projects', filtered.recent, filtered.favorites.length),
+      );
     }
-    const stops = [...rows(), input];
-    const position = stops.findIndex((stop) => stop === event.target);
-    if (position === -1) {
-      return;
+    const kept = shown.findIndex((choice) => choice.path === keep);
+    const typed = indexOfTyped(shown, input.value);
+    if (kept !== -1) {
+      active = kept;
+    } else if (typed !== -1) {
+      active = typed;
+    } else {
+      active = isProjectSearch(input.value) && shown.length > 0 ? 0 : -1;
     }
-    const typing =
-      event.key.length === 1 &&
-      event.key !== ' ' &&
-      !event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      const next = position + (event.key === 'ArrowDown' ? 1 : -1);
-      stops[Math.min(stops.length - 1, Math.max(0, next))].focus();
-    } else if (typing && event.target !== input) {
-      input.focus();
-    }
+    syncActive();
   }
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     start();
   });
-  form.addEventListener('keydown', onKeydown);
-  choices.addEventListener('focusin', (event) => {
-    if (event.target instanceof HTMLElement && event.target.dataset.path !== undefined) {
-      current = event.target.dataset.path;
-      input.value = '';
-      error.hidden = true;
-      markCurrent();
-    }
-  });
-  input.addEventListener('input', () => {
-    current = input.value;
-    error.hidden = true;
-    markCurrent();
-  });
-  cancel.addEventListener('click', () => onCancel());
-
-  /**
-   * @param {string} title
-   * @param {Choice[]} items
-   */
-  function group(title, items) {
-    return items.length === 0
-      ? null
-      : make(
-          'section',
-          { class: 'picker-group' },
-          make('h3', { class: 'picker-heading' }, title),
-          make(
-            'ul',
-            { 'aria-label': title },
-            items.map((item) =>
-              make(
-                'li',
-                null,
-                make(
-                  'button',
-                  {
-                    type: 'button',
-                    class: 'row-button picker-row',
-                    'data-path': item.path,
-                    title: item.path,
-                    on: {
-                      click: () => {
-                        current = item.path;
-                        start();
-                      },
-                    },
-                  },
-                  icon('folder', ICON_SMALL),
-                  make('span', { class: 'picker-name' }, revealInvisible(item.label)),
-                  item.isDefault ? make('span', { class: 'chip' }, 'default') : null,
-                  make(
-                    'span',
-                    { class: 'picker-dir' },
-                    make('span', null, revealInvisible(item.path)),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-  }
-
-  /** @param {AppState} state */
-  function renderChoices(state) {
-    const { info } = state;
-    listed = pickerChoices({
-      favorites: info?.favorites ?? [],
-      defaultCwd: info?.defaultCwd ?? '',
-      known: knownDirectories(state),
-    });
-    const key = JSON.stringify(listed);
-    if (key === choicesKey) {
+  input.addEventListener('keydown', (event) => {
+    if ((event.key !== 'ArrowDown' && event.key !== 'ArrowUp') || event.isComposing) {
       return;
     }
-    choicesKey = key;
-    setChildren(
-      choices,
-      group('Favorites', listed.favorites),
-      group('Recent projects', listed.recent),
-    );
-    markCurrent();
-  }
+    event.preventDefault();
+    if (shown.length === 0) {
+      return;
+    }
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    active =
+      active === -1 && step === -1 ? shown.length - 1 : wrapIndex(active, step, shown.length);
+    syncActive();
+  });
+  input.addEventListener('input', () => {
+    error.hidden = true;
+    render(undefined);
+  });
+  cancel.addEventListener('click', () => onCancel());
 
   /** @param {AppState} state */
   function open(state) {
     handedOff = false;
-    current = newSessionCwd(state);
     error.hidden = true;
-    const row = rows().find((candidate) => candidate.dataset.path === current);
-    input.value = row ? '' : current;
-    markCurrent();
-    if (row) {
-      row.focus();
-    } else {
-      input.focus();
-      input.select();
-    }
+    const cwd = newSessionCwd(state);
+    input.value = indexOfTyped([...listed.favorites, ...listed.recent], cwd) === -1 ? cwd : '';
+    render(cwd);
+    input.focus();
+    input.select();
   }
 
   return {
     el: overlay.el,
     /**
      * @param {AppState} state
-     * @param {boolean} shown
+     * @param {boolean} visible
      */
-    update(state, shown) {
-      const change = overlay.toggle(shown);
-      if (shown) {
-        renderChoices(state);
+    update(state, visible) {
+      const change = overlay.toggle(visible);
+      if (visible) {
+        const { info } = state;
+        listed = pickerChoices({
+          favorites: info?.favorites ?? [],
+          defaultCwd: info?.defaultCwd ?? '',
+          known: knownDirectories(state),
+        });
         modeSelect.update(state.info?.permissionModes ?? [], state.draftMode);
         hint.textContent = state.draftMode === null ? '' : (MODE_HINTS[state.draftMode] ?? '');
       }
       if (change === 'opened') {
         open(state);
+      } else if (visible) {
+        render(shown[active]?.path);
       }
     },
   };

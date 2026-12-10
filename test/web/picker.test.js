@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { isUnlistedDirectory, pickerChoices } from '../../src/web/js/lib/picker.js';
+import {
+  filterChoices,
+  indexOfTyped,
+  isProjectSearch,
+  pickerChoices,
+} from '../../src/web/js/lib/picker.js';
 
 /** @param {ReturnType<typeof pickerChoices>} choices */
 const paths = (choices) => ({
@@ -73,27 +78,72 @@ describe('pickerChoices', () => {
   });
 });
 
-describe('isUnlistedDirectory', () => {
+describe('indexOfTyped', () => {
   const listed = pickerChoices({
     favorites: [{ label: 'Tunnel', path: '/w/tunnel' }],
     defaultCwd: '/w/home',
     known: ['/w/a'],
   });
+  const choices = [...listed.favorites, ...listed.recent];
 
-  /** @type {Record<string, [string, boolean]>} */
+  /** @type {Record<string, [string, number]>} */
   const cases = {
-    'a favorite': ['/w/tunnel', false],
-    'a recent project': ['/w/a', false],
-    'the server default': ['/w/home', false],
-    'a typed directory nobody opened': ['/w/new', true],
-    'a listed directory with a trailing slash': ['/w/a/', false],
-    'a listed directory with surrounding spaces': ['  /w/a ', false],
-    'a prefix of a listed directory': ['/w', true],
-    'an empty field': ['', false],
-    'only spaces': ['   ', false],
-    'the root': ['/', true],
+    'a favorite': ['/w/tunnel', 0],
+    'the server default': ['/w/home', 1],
+    'a recent project': ['/w/a', 2],
+    'a typed directory nobody opened': ['/w/new', -1],
+    'a listed directory with a trailing slash': ['/w/a/', 2],
+    'a listed directory with surrounding spaces': ['  /w/a ', 2],
+    'a prefix of a listed directory': ['/w', -1],
+    'an empty field': ['', -1],
+    'the root': ['/', -1],
   };
   for (const [name, [typed, want]] of Object.entries(cases)) {
-    it(name, () => assert.equal(isUnlistedDirectory(typed, listed), want));
+    it(name, () => {
+      assert.equal(indexOfTyped(choices, typed), want);
+    });
+  }
+});
+
+describe('isProjectSearch', () => {
+  /** @type {Record<string, [string, boolean]>} */
+  const cases = {
+    'a word': ['pit', true],
+    'words around spaces': ['  my app ', true],
+    'an absolute path': ['/work/app', false],
+    'a path from home': ['~/code', false],
+    'an empty field': ['', false],
+    'only spaces': ['   ', false],
+  };
+  for (const [name, [query, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(isProjectSearch(query), want));
+  }
+});
+
+describe('filterChoices', () => {
+  const listed = pickerChoices({
+    favorites: [{ label: 'Tunnel', path: '/w/infra/tunnel' }],
+    defaultCwd: '/w/home',
+    known: ['/w/code/pitwall', '/w/code/api'],
+  });
+
+  /** @type {Record<string, [string, ReturnType<typeof paths>]>} */
+  const cases = {
+    'a word of the label': ['pit', { favorites: [], recent: ['/w/code/pitwall'] }],
+    'any case': ['TUN', { favorites: ['/w/infra/tunnel'], recent: [] }],
+    'a word of the path': ['code', { favorites: [], recent: ['/w/code/pitwall', '/w/code/api'] }],
+    'every word must match': ['code api', { favorites: [], recent: ['/w/code/api'] }],
+    'nothing matches': ['zzz', { favorites: [], recent: [] }],
+    'a typed path lists everything': [
+      '/w/code',
+      { favorites: ['/w/infra/tunnel'], recent: ['/w/home', '/w/code/pitwall', '/w/code/api'] },
+    ],
+    'an empty field lists everything': [
+      '',
+      { favorites: ['/w/infra/tunnel'], recent: ['/w/home', '/w/code/pitwall', '/w/code/api'] },
+    ],
+  };
+  for (const [name, [query, want]] of Object.entries(cases)) {
+    it(name, () => assert.deepEqual(paths(filterChoices(listed, query)), want));
   }
 });

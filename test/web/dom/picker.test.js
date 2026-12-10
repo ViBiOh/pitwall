@@ -27,6 +27,18 @@ const state = () =>
 const input = () => one(picker.el, '#picker-path');
 const note = () => one(picker.el, '.picker-note');
 const rows = () => all(picker.el, '.picker-row');
+const selected = () =>
+  rows()
+    .filter((row) => row.getAttribute('aria-selected') === 'true')
+    .map((row) => row.dataset.path);
+const submit = () => one(picker.el, 'form').dispatchEvent(fakeEvent('submit'));
+
+/** @param {string} key */
+function press(key) {
+  const keydown = fakeEvent('keydown', { key });
+  input().dispatchEvent(keydown);
+  return keydown.defaultPrevented;
+}
 
 /** @param {string} text */
 function typePath(text) {
@@ -59,8 +71,9 @@ describe('project picker', () => {
   });
 
   it('opens on the first favorite so Enter starts right away', async () => {
-    assert.equal(rows()[0].getAttribute('aria-current'), 'true');
-    one(picker.el, 'form').dispatchEvent(fakeEvent('submit'));
+    assert.deepEqual(selected(), ['/work/tunnel']);
+    assert.equal(focused(), input());
+    submit();
     await pause();
     assert.deepEqual(started, ['/work/tunnel']);
   });
@@ -90,7 +103,7 @@ describe('project picker', () => {
     typePath('');
     assert.equal(note().hidden, true);
     typePath('/work/brand-new');
-    rows()[1].focus();
+    press('ArrowDown');
     assert.equal(note().hidden, true);
   });
 
@@ -135,11 +148,56 @@ describe('project picker', () => {
     assert.equal(last, select);
   });
 
-  it('moves between rows with the arrow keys', () => {
-    const form = one(picker.el, 'form');
-    form.dispatchEvent(fakeEvent('keydown', { key: 'ArrowDown', target: rows()[0] }));
-    assert.equal(rows()[1].dataset.path, focused().dataset.path);
-    form.dispatchEvent(fakeEvent('keydown', { key: 'ArrowUp', target: rows()[1] }));
-    assert.equal(rows()[0].dataset.path, focused().dataset.path);
+  it('moves between rows with the arrow keys, wrapping at both ends', () => {
+    /** @type {[string, string][]} */
+    const steps = [
+      ['ArrowDown', '/work/app'],
+      ['ArrowDown', '/work/other'],
+      ['ArrowDown', '/work/tunnel'],
+      ['ArrowUp', '/work/other'],
+    ];
+    for (const [key, want] of steps) {
+      assert.equal(press(key), true);
+      assert.deepEqual(selected(), [want], key);
+    }
+    assert.equal(focused(), input());
+  });
+
+  it('filters the projects by name as the user types and starts the first match', async () => {
+    typePath('oth');
+    assert.deepEqual(
+      rows().map((row) => row.dataset.path),
+      ['/work/other'],
+    );
+    assert.deepEqual(selected(), ['/work/other']);
+    assert.equal(note().hidden, true);
+    submit();
+    await pause();
+    assert.deepEqual(started, ['/work/other']);
+  });
+
+  it('starts another match picked with the arrow keys', async () => {
+    typePath('work');
+    assert.equal(rows().length, 3);
+    press('ArrowDown');
+    submit();
+    await pause();
+    assert.deepEqual(started, ['/work/app']);
+  });
+
+  it('starts what was typed when no project matches', async () => {
+    typePath('nothing');
+    assert.deepEqual(rows(), []);
+    assert.equal(press('ArrowDown'), true);
+    assert.equal(note().hidden, false);
+    submit();
+    await pause();
+    assert.deepEqual(started, ['nothing']);
+  });
+
+  it('lists every project while a path is typed', () => {
+    typePath('/work/ot');
+    assert.equal(rows().length, 3);
+    assert.deepEqual(selected(), []);
   });
 });
