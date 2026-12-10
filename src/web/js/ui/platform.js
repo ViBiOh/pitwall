@@ -7,3 +7,23 @@ export const IS_APPLE = /mac|iphone|ipad/i.test(
 
 export const ALT = IS_APPLE ? '⌥' : 'Alt+';
 export const ALLOW_KEYS = IS_APPLE ? '⌘↩' : 'Ctrl+Enter';
+
+/** @typedef {{label: string, aria: string}} Shortcut */
+
+/** @type {Record<'pickProject'|'activity'|'send'|'escape', Shortcut>} */
+export const KEYS = {
+  pickProject: { label: `${ALT}N`, aria: 'Alt+N' },
+  activity: { label: `${ALT}L`, aria: 'Alt+L' },
+  send: { label: 'Enter', aria: 'Enter' },
+  escape: { label: 'Esc', aria: 'Escape' },
+};
+
+/**
+ * Shown on hover so the key is learnt from the button it replaces.
+ * @param {string} label
+ * @param {Shortcut} key
+ * @returns {{title: string, 'aria-keyshortcuts': string}}
+ */
+export function withShortcut(label, key) {
+  return { title: `${label} (${key.label})`, 'aria-keyshortcuts': key.aria };
+}

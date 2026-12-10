@@ -15,6 +15,7 @@ import { currentTheme, productName, themeChoices } from '../lib/theme.js';
 import { wrapIndex } from '../lib/listbox.js';
 import { make, reconcile, setChildren, setCss } from './dom.js';
 import { icon } from './icons.js';
+import { KEYS, withShortcut } from './platform.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../lib/projects.js').ProjectGroup} ProjectGroup */
@@ -171,7 +172,12 @@ export function createSidebar({
 
   const newButton = make(
     'button',
-    { type: 'button', class: 'primary small', on: { click: () => onNew() } },
+    {
+      type: 'button',
+      class: 'primary small',
+      ...withShortcut('New session', KEYS.pickProject),
+      on: { click: () => onNew() },
+    },
     icon('plus', ICON_SMALL),
     'New',
   );

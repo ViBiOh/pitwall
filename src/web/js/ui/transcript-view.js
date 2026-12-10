@@ -16,6 +16,7 @@ import { highlighted } from './code.js';
 import { copyButton } from './copy-button.js';
 import { make, reconcile, resetReconcile, setChildren } from './dom.js';
 import { icon } from './icons.js';
+import { KEYS, withShortcut } from './platform.js';
 import { renderMd } from './md.js';
 import { renderToolCard } from './tool-card.js';
 
@@ -404,7 +405,12 @@ export function createTranscriptView({ actions }) {
       make('p', { class: 'cwd muted' }, state.info?.defaultCwd ?? ''),
       make(
         'button',
-        { type: 'button', class: 'primary', on: { click: () => actions.newSession() } },
+        {
+          type: 'button',
+          class: 'primary',
+          ...withShortcut('New session', KEYS.pickProject),
+          on: { click: () => actions.newSession() },
+        },
         icon('plus'),
         'New session',
       ),

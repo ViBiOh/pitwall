@@ -13,6 +13,7 @@ import { createAttachmentTray } from './attachment-tray.js';
 import { createCommandMenu } from './command-menu.js';
 import { make, setCss } from './dom.js';
 import { icon } from './icons.js';
+import { KEYS, withShortcut } from './platform.js';
 import { identifyImages, readAttachment } from './attachment-files.js';
 import { installAttachmentInput } from './attachment-input.js';
 
@@ -79,14 +80,25 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
   );
   const stop = make(
     'button',
-    { type: 'button', class: 'secondary', hidden: true, 'aria-label': 'Stop' },
+    {
+      type: 'button',
+      class: 'secondary',
+      hidden: true,
+      'aria-label': 'Stop',
+      ...withShortcut('Stop Claude', KEYS.escape),
+    },
     icon('stop', ICON_SMALL),
     'Stop',
   );
   const send = /** @type {HTMLButtonElement} */ (
     make(
       'button',
-      { type: 'submit', class: 'primary', 'aria-label': 'Send' },
+      {
+        type: 'submit',
+        class: 'primary',
+        'aria-label': 'Send',
+        ...withShortcut('Send', KEYS.send),
+      },
       icon('send', ICON_MEDIUM),
     )
   );

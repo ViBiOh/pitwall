@@ -4,6 +4,7 @@ import { TRACE_KINDS, clockTime, countKinds, filterTrace, traceLine } from '../l
 import { copyButton } from './copy-button.js';
 import { make, reconcile, setChildren } from './dom.js';
 import { icon } from './icons.js';
+import { KEYS, withShortcut } from './platform.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').TraceEntry} TraceEntry */
@@ -41,7 +42,12 @@ function renderRow(entry) {
 export function createActivityPanel({ onClose }) {
   const closeButton = make(
     'button',
-    { type: 'button', class: 'icon-button', 'aria-label': 'Close activity' },
+    {
+      type: 'button',
+      class: 'icon-button',
+      'aria-label': 'Close activity',
+      ...withShortcut('Close activity', KEYS.activity),
+    },
     icon('x', ICON_LARGE),
   );
   const count = make('span', { class: 'activity-count muted' });

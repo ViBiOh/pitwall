@@ -24,6 +24,7 @@ import { currentTheme, productName } from '../lib/theme.js';
 import { isBusy, knownDirectories, newSessionCwd, openCwd, openSummary } from '../lib/selectors.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
+import { KEYS, withShortcut } from './platform.js';
 import { createChoiceSelect, withIcon } from './choice-select.js';
 import { createMcpPanel } from './mcp-panel.js';
 import { createModeSelect } from './mode-select.js';
@@ -193,7 +194,7 @@ export function createHeader({
       class: 'icon-button activity-toggle',
       'aria-label': 'Activity',
       'aria-pressed': 'false',
-      title: 'Activity',
+      ...withShortcut('Activity', KEYS.activity),
       hidden: true,
     },
     icon('activity', ICON_LARGE),

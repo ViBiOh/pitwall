@@ -1,20 +1,20 @@
 import { make } from './dom.js';
 import { createOverlay, dialogHead } from './overlay.js';
-import { ALLOW_KEYS, ALT, IS_APPLE } from './platform.js';
+import { ALLOW_KEYS, ALT, IS_APPLE, KEYS } from './platform.js';
 
 const SHIFT = IS_APPLE ? '⇧' : 'Shift+';
 const PASTE = IS_APPLE ? '⌘V' : 'Ctrl+V';
 
 /** @type {[string, string][]} */
 const SHORTCUTS = [
-  ['Enter', 'Send message (queued while Claude is working)'],
+  [KEYS.send.label, 'Send message (queued while Claude is working)'],
   ['Shift+Enter', 'New line'],
-  ['Esc', 'Interrupt Claude, or close this panel'],
+  [KEYS.escape.label, 'Interrupt Claude, or close this panel'],
   [ALLOW_KEYS, 'Allow once, while a request waits'],
   [`${ALT}S`, 'Allow for this session, while a request waits'],
   [`${ALT}D`, 'Deny, while a request waits'],
   [
-    `${ALT}N`,
+    KEYS.pickProject.label,
     'New session: choose its project, the current one first (in the message box: when it is empty)',
   ],
   [
@@ -22,7 +22,7 @@ const SHORTCUTS = [
     'New session in the current or last used project (in the message box: when it is empty)',
   ],
   [PASTE, 'Paste a screenshot or image into the message'],
-  [`${ALT}L`, 'Show or hide the activity panel (in the message box: when it is empty)'],
+  [KEYS.activity.label, 'Show or hide the activity panel (in the message box: when it is empty)'],
   [`${ALT}↑ / ${ALT}↓`, 'Previous or next session'],
   [IS_APPLE ? '⌘K / ⌥K' : `${ALT}K`, 'Go to any session by title or project'],
   ['↑ / ↓', 'In an empty message box: your earlier messages in this session'],

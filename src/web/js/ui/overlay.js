@@ -1,6 +1,7 @@
 import { ICON_LARGE } from '../constants.js';
 import { make } from './dom.js';
 import { icon } from './icons.js';
+import { KEYS, withShortcut } from './platform.js';
 import { closeOnBackdrop, trapTab } from './trap.js';
 
 /**
@@ -14,7 +15,13 @@ export function dialogHead({ title, id, onClose, size = ICON_LARGE }) {
   const heading = make('h2', id === undefined ? null : { id }, title);
   const closeButton = make(
     'button',
-    { type: 'button', class: 'icon-button', 'aria-label': 'Close', on: { click: () => onClose() } },
+    {
+      type: 'button',
+      class: 'icon-button',
+      'aria-label': 'Close',
+      ...withShortcut('Close', KEYS.escape),
+      on: { click: () => onClose() },
+    },
     icon('x', size),
   );
   return { el: make('div', { class: 'dialog-head' }, heading, closeButton), heading, closeButton };
