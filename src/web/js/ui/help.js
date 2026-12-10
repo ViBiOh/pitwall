@@ -1,6 +1,6 @@
 import { make } from './dom.js';
 import { createOverlay, dialogHead } from './overlay.js';
-import { ALLOW_KEYS, ALT, IS_APPLE, KEYS } from './platform.js';
+import { ALLOW_KEYS, ALT, CLOSE_KEYS, IS_APPLE, KEYS } from './platform.js';
 
 const SHIFT = IS_APPLE ? '⇧' : 'Shift+';
 const PASTE = IS_APPLE ? '⌘V' : 'Ctrl+V';
@@ -25,6 +25,7 @@ const SHORTCUTS = [
   [KEYS.activity.label, 'Show or hide the activity panel (in the message box: when it is empty)'],
   [`${ALT}↑ / ${ALT}↓`, 'Previous or next session'],
   [IS_APPLE ? '⌘K / ⌥K' : `${ALT}K`, 'Go to any session by title or project'],
+  [CLOSE_KEYS, 'Close the session on screen, in the installed app (asks first while Claude works)'],
   ['↑ / ↓', 'In an empty message box: your earlier messages in this session'],
   ['/', 'Focus the message box'],
   ['?', 'Show this panel'],

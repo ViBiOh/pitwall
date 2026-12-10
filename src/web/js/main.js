@@ -457,6 +457,9 @@ const actions = {
       streams.restart();
     }
   },
+  async confirm(message) {
+    return window.confirm(message);
+  },
   async closeSession(sessionId) {
     try {
       await api.close(sessionId);

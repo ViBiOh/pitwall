@@ -7,6 +7,12 @@ export const IS_APPLE = /mac|iphone|ipad/i.test(
 
 export const ALT = IS_APPLE ? '⌥' : 'Alt+';
 export const ALLOW_KEYS = IS_APPLE ? '⌘↩' : 'Ctrl+Enter';
+export const CLOSE_KEYS = IS_APPLE ? '⌘W' : 'Ctrl+W';
+
+/** @returns {boolean} */
+export function isStandalone() {
+  return globalThis.matchMedia?.('(display-mode: standalone)').matches === true;
+}
 
 /** @typedef {{label: string, aria: string}} Shortcut */
 

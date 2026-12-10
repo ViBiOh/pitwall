@@ -269,6 +269,44 @@ describe('sessions in the app', () => {
     assert.deepEqual(calls, ['openSession ["p1"]', 'openSession ["p1"]']);
   });
 
+  it('closes the session on screen, asking first only while Claude works', async () => {
+    /** @type {Record<string, {status: import('../../../src/protocol.js').SessionStatus, confirmed: boolean, want: string[]}>} */
+    const cases = {
+      'an idle session closes at once': {
+        status: 'idle',
+        confirmed: false,
+        want: ['closeSession ["s1"]'],
+      },
+      'a running session closes once confirmed': {
+        status: 'running',
+        confirmed: true,
+        want: ['confirm ["Claude is working in this session. Close it?"]', 'closeSession ["s1"]'],
+      },
+      'a session awaiting a decision stays when refused': {
+        status: 'awaiting',
+        confirmed: false,
+        want: ['confirm ["Claude is working in this session. Close it?"]'],
+      },
+    };
+    for (const [name, { status, confirmed, want }] of Object.entries(cases)) {
+      await send(
+        { type: 'stream/sessions', sessions: [{ ...LIVE, status }] },
+        { type: 'route/changed', route: { view: 'session', id: 's1' } },
+      );
+      answers.confirm = confirmed;
+      calls.length = 0;
+      app.handle('closeSession');
+      await pause();
+      assert.deepEqual(calls, want, name);
+    }
+  });
+
+  it('closes nothing without a live session on screen', async () => {
+    app.handle('closeSession');
+    await pause();
+    assert.deepEqual(calls, []);
+  });
+
   it('puts the focus in the message box when a card opens its session', async () => {
     const cards = () => all(root, '.session-card');
     await send({ type: 'stream/sessions', sessions: [LIVE] });

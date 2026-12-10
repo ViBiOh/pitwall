@@ -19,6 +19,8 @@ const CTX = {
   overlayOpen: false,
   justComposed: false,
   busy: false,
+  liveSession: false,
+  standalone: false,
   interruptible: true,
   pending: null,
 };
@@ -198,6 +200,36 @@ describe('resolveKey', () => {
       null,
     ],
     'Ctrl+K is left to the browser': [{ key: 'k', code: 'KeyK', ctrlKey: true }, {}, null],
+    'Cmd+W in the installed app closes the live session on screen': [
+      { key: 'w', code: 'KeyW', metaKey: true },
+      { standalone: true, liveSession: true, inComposer: true },
+      { command: 'closeSession', prevent: true },
+    ],
+    'Ctrl+W in the installed app closes the live session on screen': [
+      { key: 'w', code: 'KeyW', ctrlKey: true },
+      { standalone: true, liveSession: true },
+      { command: 'closeSession', prevent: true },
+    ],
+    'Cmd+W in a browser tab is left to the browser': [
+      { key: 'w', code: 'KeyW', metaKey: true },
+      { liveSession: true },
+      null,
+    ],
+    'Cmd+W without a live session on screen closes the window': [
+      { key: 'w', code: 'KeyW', metaKey: true },
+      { standalone: true },
+      null,
+    ],
+    'Cmd+W held down closes one session only': [
+      { key: 'w', code: 'KeyW', metaKey: true, repeat: true },
+      { standalone: true, liveSession: true },
+      null,
+    ],
+    'Cmd+Shift+W is left to the browser': [
+      { key: 'w', code: 'KeyW', metaKey: true, shiftKey: true },
+      { standalone: true, liveSession: true },
+      null,
+    ],
     'Cmd with another key is left to the browser': [
       { key: 'l', code: 'KeyL', metaKey: true },
       {},

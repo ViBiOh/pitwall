@@ -1,7 +1,7 @@
 import { IME_KEY_CODE, KEY_CODE_PREFIX } from '../constants.js';
 
 /**
- * @typedef {'send'|'newline'|'close'|'interrupt'|'allow'|'allowSession'|'deny'|'newSession'|'pickProject'|'activity'|'previousSession'|'nextSession'|'quickSwitch'|'focusComposer'|'help'} Command
+ * @typedef {'send'|'newline'|'close'|'interrupt'|'allow'|'allowSession'|'deny'|'newSession'|'pickProject'|'activity'|'previousSession'|'nextSession'|'quickSwitch'|'closeSession'|'focusComposer'|'help'} Command
  */
 /** @typedef {{key: string, code: string, keyCode?: number, altKey: boolean, ctrlKey: boolean, metaKey: boolean, shiftKey: boolean, isComposing: boolean, repeat?: boolean}} KeyInput */
 /**
@@ -12,6 +12,8 @@ import { IME_KEY_CODE, KEY_CODE_PREFIX } from '../constants.js';
  * @property {boolean} overlayOpen
  * @property {boolean} justComposed an IME composition ended in this tick
  * @property {boolean} busy session running or awaiting
+ * @property {boolean} liveSession a live session is on screen
+ * @property {boolean} standalone the page runs as an installed app, which has no tabs to close
  * @property {boolean} interruptible focus is in the composer or the transcript, not in a control Esc belongs to
  * @property {{allow: boolean, allowSession: boolean}|null} pending the request the shortcuts act on
  */
@@ -105,6 +107,13 @@ export function resolveKey(input, ctx) {
   // Cmd+K, the switcher key of most Mac apps; only Ctrl+K belongs to the browser there
   if (metaKey && !ctrlKey && !shiftKey && code === 'KeyK') {
     return repeat ? null : { command: 'quickSwitch', prevent: true };
+  }
+
+  // In a browser tab the key closes the tab before the page can claim it
+  if (code === 'KeyW' && metaKey !== ctrlKey && !altKey && !shiftKey) {
+    return !repeat && ctx.standalone && ctx.liveSession
+      ? { command: 'closeSession', prevent: true }
+      : null;
   }
 
   // Cmd or Ctrl with Enter types nothing on any layout, unlike an Option chord

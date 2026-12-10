@@ -8,6 +8,7 @@ import {
   sidebarOrder,
 } from '../lib/selectors.js';
 import { wrapIndex } from '../lib/listbox.js';
+import { isStandalone } from './platform.js';
 import { make, setChildren } from './dom.js';
 import { createComposer } from './composer.js';
 import { createHeader } from './header.js';
@@ -72,6 +73,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(sessionId: string, requestId: string, body: DecisionBody) => Promise<boolean>} decide
  * @property {(sessionId: string) => void} resume
  * @property {(sessionId: string) => void} closeSession
+ * @property {(message: string) => Promise<boolean>} confirm
  * @property {() => void} toggleNotify
  * @property {(theme: string) => void} setTheme
  * @property {(cwd: string) => void} toggleFold
@@ -339,6 +341,21 @@ export function createApp({ store, actions, root }) {
     actions.openSession(ids[next]);
   }
 
+  /** @param {AppState} state */
+  async function closeOpenSession(state) {
+    const summary = openSummary(state);
+    if (summary === undefined) {
+      return;
+    }
+    if (
+      isBusy(summary) &&
+      !(await actions.confirm('Claude is working in this session. Close it?'))
+    ) {
+      return;
+    }
+    actions.closeSession(summary.id);
+  }
+
   return {
     start() {
       render(store.getState());
@@ -369,6 +386,8 @@ export function createApp({ store, actions, root }) {
         overlayOpen: openOverlays(state, activity.hasFocus()).length > 0,
         justComposed: composer.justComposed(),
         busy: isBusy(openSummary(state)),
+        liveSession: openSummary(state) !== undefined,
+        standalone: isStandalone(),
         interruptible:
           inComposer ||
           target === document.body ||
@@ -416,6 +435,9 @@ export function createApp({ store, actions, root }) {
             closeOverlays(state);
           }
           actions.setSwitcher(!state.ui.switcherOpen);
+          break;
+        case 'closeSession':
+          closeOpenSession(state);
           break;
         case 'focusComposer':
           composer.focus();

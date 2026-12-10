@@ -153,12 +153,13 @@ Using the page:
 | Alt+L             | Show or hide the activity panel                        |
 | Alt+Up / Alt+Down | Previous or next session                               |
 | Alt+K, or Cmd+K   | Go to any session by title or project                  |
+| Cmd+W, or Ctrl+W  | Close the session on screen, in the installed app      |
 | Up / Down         | In an empty message box: earlier messages              |
 | Ctrl+V or Cmd+V   | Paste an image or a file into the message              |
 | /                 | Focus the message box                                  |
 | ?                 | Show the shortcuts                                     |
 
-On macOS the Alt key is Option. In the message box the Alt shortcuts that would cost typed text (new session, activity panel) only act while it is empty, and Cmd+Enter and Alt+S do nothing when the request offers no such choice.
+On macOS the Alt key is Option. In the message box the Alt shortcuts that would cost typed text (new session, activity panel) only act while it is empty, and Cmd+Enter and Alt+S do nothing when the request offers no such choice. Cmd+W (Ctrl+W elsewhere) only belongs to pitwall in the installed app, where it asks first while Claude is working; with no live session on screen it closes the window, and in a browser tab it always closes the tab.
 
 ## Configuration
 
