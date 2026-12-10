@@ -1063,12 +1063,13 @@ textarea:disabled {
 }
 
 /* The icon sits inside the box of its select, which leaves it room */
+/* A select is as wide as its longest option: it shrinks with its box, down to the icon, the arrow and a few letters, instead of spilling over its neighbours */
 .choice {
   --choice-icon-size: 16px;
   position: relative;
   display: inline-flex;
   align-items: center;
-  min-width: 0;
+  min-width: calc(var(--choice-icon-size) + 72px);
 }
 
 .choice:has(> select[hidden]) {
@@ -1076,7 +1077,10 @@ textarea:disabled {
 }
 
 .choice > select {
+  flex: 1 1 auto;
+  min-width: 0;
   padding-left: calc(var(--space-2) + var(--choice-icon-size) + var(--space-1));
+  text-overflow: ellipsis;
 }
 
 .choice-icon {
