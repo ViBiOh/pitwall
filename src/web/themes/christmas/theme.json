@@ -34,8 +34,6 @@
     "--mascot-url": "url('/themes/christmas/tree.svg')",
     "--mascot-home-width": "44px",
     "--mascot-home-height": "52px",
-    "--mascot-foot-width": "18px",
-    "--mascot-foot-height": "21px",
     "body::before, body::after": {
       "content": "''",
       "position": "fixed",
@@ -83,6 +81,16 @@
     ".choice-icon-mode": {
       "background": "url('/themes/christmas/gift.svg') center / contain no-repeat"
     },
+    ".working .pulse-dot": {
+      "width": "21px",
+      "height": "16px",
+      "border-radius": "0",
+      "background": "url('/themes/christmas/reindeer.svg') 0 0 / 42px 16px no-repeat",
+      "animation": [
+        "reindeer-gallop 0.36s steps(2) infinite",
+        "reindeer-bob 0.18s ease-in-out infinite alternate"
+      ]
+    },
     "@media (prefers-reduced-motion: no-preference)": {
       ".choice:hover .choice-icon": {
         "animation": "bauble-swing 0.9s ease-in-out"
@@ -94,6 +102,12 @@
       "25%": { "rotate": "14deg" },
       "60%": { "rotate": "-9deg" },
       "85%": { "rotate": "4deg" }
+    },
+    "reindeer-gallop": {
+      "to": { "background-position": "-42px 0" }
+    },
+    "reindeer-bob": {
+      "to": { "translate": "0 -1.5px" }
     },
     "snow-fall-near": {
       "to": {

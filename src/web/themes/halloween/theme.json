@@ -33,8 +33,6 @@
     "--mascot-url": "url('/themes/halloween/pumpkin.svg')",
     "--mascot-home-width": "48px",
     "--mascot-home-height": "44px",
-    "--mascot-foot-width": "22px",
-    "--mascot-foot-height": "20px",
     "body": {
       "background": [
         "radial-gradient(circle at 78% 26%, #f5e9c8 0 26px, rgb(245 233 200 / 0.14) 28px, transparent 110px)",

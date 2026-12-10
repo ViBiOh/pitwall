@@ -82,6 +82,12 @@
     ".choice-icon-mode": {
       "background": "url('/themes/jarvis/shield.svg') center / contain no-repeat"
     },
+    ".working .pulse-dot": {
+      "width": "16px",
+      "height": "16px",
+      "background": "url('/themes/jarvis/reactor.svg') center / contain no-repeat",
+      "animation": "jarvis-reactor-pulse 1.4s ease-in-out infinite"
+    },
     "@media (prefers-reduced-motion: no-preference)": {
       ".choice:hover .choice-icon-model": {
         "animation": "jarvis-visor-boot 0.9s ease-out both"
@@ -190,6 +196,16 @@
       "0%": { "rotate": "0deg", "filter": "drop-shadow(0 0 2px rgb(63 208 255 / 0.5))" },
       "50%": { "filter": "brightness(1.4) drop-shadow(0 0 7px rgb(126 227 255 / 1))" },
       "100%": { "rotate": "360deg", "filter": "drop-shadow(0 0 2px rgb(63 208 255 / 0.5))" }
+    },
+    "jarvis-reactor-pulse": {
+      "0%, 100%": {
+        "scale": "0.9",
+        "filter": "brightness(0.8) drop-shadow(0 0 1px rgb(63 208 255 / 0.4))"
+      },
+      "50%": {
+        "scale": "1.05",
+        "filter": "brightness(1.4) drop-shadow(0 0 6px rgb(126 227 255 / 1))"
+      }
     },
     "jarvis-shield-throw": {
       "0%": { "translate": "0 0", "rotate": "0deg", "scale": "1" },

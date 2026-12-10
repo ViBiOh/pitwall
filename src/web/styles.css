@@ -3082,8 +3082,7 @@ button.attachment-chip:hover {
 
   .wordmark::before,
   .wordmark-small::before,
-  .home::after,
-  .sidebar-foot::before {
+  .home::after {
     content: var(--mascot-content, none);
   }
 
@@ -3107,13 +3106,6 @@ button.attachment-chip:hover {
     height: var(--mascot-home-height);
     background: var(--mascot-url) center / var(--mascot-home-width) var(--mascot-home-height) space
       no-repeat;
-  }
-
-  .sidebar-foot::before {
-    height: var(--mascot-foot-height);
-    margin-bottom: var(--space-1);
-    background: var(--mascot-url) left center / var(--mascot-foot-width) var(--mascot-foot-height)
-      space no-repeat;
   }
 }
 
