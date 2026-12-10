@@ -369,6 +369,15 @@ export function parseRename(body) {
   return { title };
 }
 
+/**
+ * @param {unknown} body
+ * @returns {{upToMessageId: string}}
+ */
+export function parseFork(body) {
+  const raw = readObject(body, ['upToMessageId']);
+  return { upToMessageId: readUuid(raw.upToMessageId, 'upToMessageId') };
+}
+
 /** @param {unknown} body */
 export function parseEmpty(body) {
   readObject(body ?? {}, []);

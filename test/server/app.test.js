@@ -846,6 +846,52 @@ test('routes: rename a past or a live session, with the title checked', async (t
   assert.equal(summary.title, 'live name');
 });
 
+test('routes: fork a past or a live session up to a message', async (t) => {
+  const sessionId = '00000000-0000-4000-8000-000000000000';
+  const message = '11111111-1111-4111-8111-111111111111';
+  const { call, mutations } = await start(t, {
+    agentOptions: (root) => ({
+      past: [{ sessionId, summary: 'source', lastModified: 1, cwd: root }],
+    }),
+  });
+  /** @param {unknown} json @param {string} [target] */
+  const fork = (json, target = sessionId) =>
+    call({ method: 'POST', path: `/api/history/${target}/fork`, json });
+
+  /** @type {Record<string, {json: unknown, status: number, target?: string}>} */
+  const refused = {
+    'no message': { json: {}, status: 400 },
+    'a message that is not a UUID': { json: { upToMessageId: 'abc' }, status: 400 },
+    'an unknown key': { json: { upToMessageId: message, title: 'x' }, status: 400 },
+    'an unknown session': { json: { upToMessageId: message }, status: 404, target: UUID },
+  };
+  for (const [name, { json, status, target }] of Object.entries(refused)) {
+    assert.equal((await fork(json, target)).status, status, name);
+  }
+  assert.equal(mutations.length, 0);
+
+  const past = await fork({ upToMessageId: message });
+  assert.equal(past.status, 200);
+  assert.match(past.json.sessionId, /^[0-9a-f-]{36}$/);
+  assert.notEqual(past.json.sessionId, sessionId);
+  assert.equal((await call({ path: `/api/history/${past.json.sessionId}` })).status, 200);
+
+  const live = await call({ method: 'POST', path: '/api/sessions', json: { resume: sessionId } });
+  assert.equal(live.status, 201);
+  assert.equal((await fork({ upToMessageId: message })).status, 200);
+  assert.deepEqual(
+    mutations.map(({ action, sessionId: source, options }) => [
+      action,
+      source,
+      options.upToMessageId,
+    ]),
+    [
+      ['fork', sessionId, message],
+      ['fork', sessionId, message],
+    ],
+  );
+});
+
 test('routes: the skills of a live session', async (t) => {
   const { call, queries } = await start(t);
   const created = await call({ method: 'POST', path: '/api/sessions', json: {} });

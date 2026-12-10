@@ -240,6 +240,18 @@ export function createHistory({ agent, root, now = Date.now }) {
     },
 
     /**
+     * The source is only read, so a live or a recently active session can be forked.
+     * @param {string} sessionId the transcript to copy
+     * @param {string} dir its real directory
+     * @param {string} upToMessageId the last message the copy keeps
+     * @returns {Promise<string>} the id of the new session
+     */
+    async fork(sessionId, dir, upToMessageId) {
+      const forked = await agent.forkSession(sessionId, { dir, upToMessageId });
+      return forked.sessionId;
+    },
+
+    /**
      * Concurrent callers for one session share a single read, and at most
      * MAX_CONCURRENT_HISTORY_LOADS reads run at once. The result is shared: callers copy, never edit.
      * @param {string} sessionId

@@ -74,6 +74,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(effort: EffortLevel|null) => void} setDraftEffort
  * @property {(sessionId: string, requestId: string, body: DecisionBody) => Promise<boolean>} decide
  * @property {(sessionId: string) => void} resume
+ * @property {(sessionId: string, upToMessageId: string) => Promise<void>} fork  copies the session up to that message, then resumes and opens the copy
  * @property {(sessionId: string) => void} closeSession
  * @property {(message: string) => Promise<boolean>} confirm
  * @property {() => void} toggleNotify

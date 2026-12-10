@@ -9,6 +9,7 @@ import {
   parseEmpty,
   parseEnabled,
   parseForceQuery,
+  parseFork,
   parseHistoryQuery,
   parseRename,
   parseSendMessage,
@@ -362,6 +363,23 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
           await cleanup.rename(params.id, title);
         }
         return { status: HTTP_STATUS.OK, body: { title } };
+      },
+      MAX_BODY_BYTES,
+    ],
+    [
+      'POST',
+      '/api/history/:id/fork',
+      async ({ params, body }) => {
+        const { upToMessageId } = parseFork(body);
+        const live = manager.get(params.id);
+        const source = live
+          ? { id: live.transcriptId, cwd: live.cwd }
+          : await history.getPast(params.id);
+        if (!source) {
+          throw new DomainError('not_found', 'No such session');
+        }
+        const sessionId = await history.fork(source.id, source.cwd, upToMessageId);
+        return { status: HTTP_STATUS.OK, body: { sessionId } };
       },
       MAX_BODY_BYTES,
     ],

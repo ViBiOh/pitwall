@@ -281,6 +281,14 @@ export function createApi({
      */
     renameSession: (sessionId, title) => request('POST', `${past(sessionId)}/title`, { title }),
     /**
+     * Works for a live session too.
+     * @param {string} sessionId
+     * @param {string} upToMessageId
+     * @returns {Promise<{sessionId: string}>} the new past session
+     */
+    fork: (sessionId, upToMessageId) =>
+      request('POST', `${past(sessionId)}/fork`, { upToMessageId }),
+    /**
      * @param {CleanupBody} body
      * @returns {Promise<CleanupResult>}
      */

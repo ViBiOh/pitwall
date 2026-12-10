@@ -285,6 +285,11 @@ export class LiveSession {
     }
   }
 
+  /** @returns {string} the id of the transcript file Claude Code writes */
+  get transcriptId() {
+    return this.#sdkSessionId ?? this.id;
+  }
+
   get trimmed() {
     return this.#log.evictedThrough > 0 || this.#prefillTrimmed;
   }
@@ -458,11 +463,10 @@ export class LiveSession {
    * @param {string} title
    */
   async rename(title) {
-    const transcriptId = this.#sdkSessionId ?? this.id;
     if (!this.#failed && typeof this.#query.renameSession === 'function') {
-      await this.#query.renameSession(title, transcriptId);
+      await this.#query.renameSession(title, this.transcriptId);
     } else {
-      await this.#agent.renameSession(transcriptId, title, { dir: this.cwd });
+      await this.#agent.renameSession(this.transcriptId, title, { dir: this.cwd });
     }
     this.#title = title;
     this.#titled = true;

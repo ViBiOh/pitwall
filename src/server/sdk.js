@@ -2,6 +2,7 @@ import {
   archiveSession,
   deleteSession,
   filterEscalatingDefaultMode,
+  forkSession,
   getSessionInfo,
   getSessionMessages,
   listSessions,
@@ -44,6 +45,7 @@ import {
  * @property {typeof unarchiveSession} unarchiveSession
  * @property {typeof renameSession} renameSession
  * @property {typeof deleteSession} deleteSession
+ * @property {typeof forkSession} forkSession
  * @property {typeof resolveSettings} resolveSettings
  * @property {typeof filterEscalatingDefaultMode} filterEscalatingDefaultMode
  */
@@ -59,6 +61,7 @@ export function createSdkAgent() {
     unarchiveSession,
     renameSession,
     deleteSession,
+    forkSession,
     resolveSettings,
     filterEscalatingDefaultMode,
   };

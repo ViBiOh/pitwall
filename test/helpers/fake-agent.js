@@ -393,6 +393,15 @@ export function createFakeAgent({
           throw new Error('ENOTEMPTY: directory not empty');
         }
       },
+      async forkSession(
+        /** @type {string} */ sessionId,
+        /** @type {{dir?: string, upToMessageId?: string}} */ options = {},
+      ) {
+        const info = findForMutation('fork', sessionId, options);
+        const forked = { ...info, sessionId: randomUUID() };
+        past.push(forked);
+        return { sessionId: forked.sessionId };
+      },
       async getSessionMessages(
         /** @type {string} */ sessionId,
         /** @type {{dir?: string}} */ options = {},

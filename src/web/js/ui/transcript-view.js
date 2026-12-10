@@ -23,6 +23,7 @@ import { renderToolCard } from './tool-card.js';
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../lib/transcript.js').Item} Item */
 /** @typedef {import('../lib/transcript.js').ShellItem} ShellItem */
+/** @typedef {import('../lib/transcript.js').TextItem} TextItem */
 /** @typedef {import('../lib/transcript.js').ShellResult} ShellResult */
 /** @typedef {import('../lib/transcript.js').Transcript} Transcript */
 
@@ -159,8 +160,41 @@ function renderShell(item, live) {
 }
 
 /**
+ * Copy for every settled answer; fork only for one of the main conversation that the transcript
+ * already holds, which is the point the copy is cut at.
+ * @param {TextItem} item
+ * @param {(uuid: string) => Promise<void>} fork
+ * @returns {HTMLElement}
+ */
+function answerActions(item, fork) {
+  const copy = copyButton(item.text, 'Copy as Markdown');
+  const { uuid } = item;
+  if (uuid === null || item.parentToolUseId !== null) {
+    return make('div', { class: 'msg-actions' }, copy);
+  }
+  const forkButton = /** @type {HTMLButtonElement} */ (
+    make(
+      'button',
+      {
+        type: 'button',
+        class: 'icon-button small',
+        'aria-label': 'Fork from here',
+        title: 'Fork from here',
+      },
+      icon('branch', ICON_SMALL),
+    )
+  );
+  forkButton.addEventListener('click', async () => {
+    forkButton.disabled = true;
+    await fork(uuid);
+    forkButton.disabled = false;
+  });
+  return make('div', { class: 'msg-actions' }, forkButton, copy);
+}
+
+/**
  * @param {Item} item
- * @param {{cwd: string, live: boolean, items: Record<string, Item>, openImage: (uuid: string, index: number, label: string) => void}} ctx
+ * @param {{cwd: string, live: boolean, items: Record<string, Item>, openImage: (uuid: string, index: number, label: string) => void, fork: (uuid: string) => Promise<void>}} ctx
  * @param {number} background
  * @param {Node|null} previous
  * @returns {Node}
@@ -206,8 +240,7 @@ function renderItem(item, ctx, background, previous) {
       );
     case 'text': {
       const className = `msg msg-assistant${item.streaming ? ' streaming' : ''}`;
-      const copy = item.streaming ? null : copyButton(item.text, 'Copy as Markdown');
-      copy?.classList.add('msg-copy');
+      const copy = item.streaming ? null : answerActions(item, ctx.fork);
       // The same element across redraws keeps the height the browser measured, where a fresh one
       // would get a frame at the content-visibility estimate
       if (previous instanceof HTMLElement && previous.classList.contains('msg-assistant')) {
@@ -265,7 +298,7 @@ function turnEnded({ order, items }, userKey) {
 
 /**
  * @param {object} deps
- * @param {{newSession: () => void, openSession: (sessionId: string) => void, retryHistory: (sessionId: string) => void, openImage: (sessionId: string, uuid: string, index: number, label: string) => void}} deps.actions
+ * @param {{newSession: () => void, openSession: (sessionId: string) => void, retryHistory: (sessionId: string) => void, openImage: (sessionId: string, uuid: string, index: number, label: string) => void, fork: (sessionId: string, upToMessageId: string) => Promise<void>}} deps.actions
  */
 export function createTranscriptView({ actions }) {
   const items = make('div', { class: 'items' });
@@ -589,6 +622,8 @@ export function createTranscriptView({ actions }) {
       items: transcript.items,
       /** @type {(uuid: string, index: number, label: string) => void} */
       openImage: (uuid, index, label) => actions.openImage(sessionId, uuid, index, label),
+      /** @type {(uuid: string) => Promise<void>} */
+      fork: (uuid) => actions.fork(sessionId, uuid),
     };
     divider.hidden = !transcript.trimmed;
     const visible = visibleKeys(transcript.order);

@@ -70,6 +70,9 @@ beforeEach(() => {
       retryHistory: (sessionId) => calls.push(`retry ${sessionId}`),
       openImage: (sessionId, uuid, index, label) =>
         calls.push(`image ${sessionId} ${uuid} ${index} ${label}`),
+      fork: async (sessionId, upToMessageId) => {
+        calls.push(`fork ${sessionId} ${upToMessageId}`);
+      },
     },
   });
 });
@@ -703,7 +706,7 @@ describe('transcript view streaming', () => {
     });
     const first = withEvents([delta('**a')]);
     view.update(first);
-    assert.deepEqual(all(items(), '.msg-copy'), []);
+    assert.deepEqual(all(items(), '.msg-actions'), []);
     const markdown = '**ab**\n\n```js\nx\n```';
     view.update(
       withEvents(
@@ -711,11 +714,33 @@ describe('transcript view streaming', () => {
         first,
       ),
     );
-    const button = one(one(items(), '.msg-assistant'), '.msg-copy');
-    assert.equal(button.getAttribute('aria-label'), 'Copy as Markdown');
+    const button = all(one(items(), '.msg-actions'), 'button').find(
+      (candidate) => candidate.getAttribute('aria-label') === 'Copy as Markdown',
+    );
+    assert.ok(button);
     button.dispatchEvent(/** @type {any} */ ({ type: 'click' }));
     await Promise.resolve();
     assert.deepEqual(copied, [markdown]);
+  });
+
+  it('forks from a settled answer of the main conversation only', async () => {
+    const first = withEvents([delta('a')]);
+    view.update(first);
+    assert.deepEqual(all(items(), '[aria-label="Fork from here"]'), []);
+    view.update(
+      withEvents(
+        [
+          event('text', { blockId: 'b1', parentToolUseId: null, uuid: 'a1', text: 'answer' }),
+          event('text', { blockId: 'b2', parentToolUseId: 'tool-1', uuid: 'a2', text: 'inner' }),
+        ],
+        first,
+      ),
+    );
+    const forks = all(items(), '[aria-label="Fork from here"]');
+    assert.equal(forks.length, 1);
+    forks[0].dispatchEvent(/** @type {any} */ ({ type: 'click' }));
+    await Promise.resolve();
+    assert.ok(calls.some((entry) => /^fork \S+ a1$/.test(entry)));
   });
 
   it('schedules no catch up when nothing is behind', () => {

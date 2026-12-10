@@ -478,6 +478,16 @@ const actions = {
   async confirm(message) {
     return window.confirm(message);
   },
+  async fork(sessionId, upToMessageId) {
+    let forked;
+    try {
+      forked = await api.fork(sessionId, upToMessageId);
+    } catch (err) {
+      toast(explain(err));
+      return;
+    }
+    await actions.resume(forked.sessionId);
+  },
   async closeSession(sessionId) {
     try {
       await api.close(sessionId);
