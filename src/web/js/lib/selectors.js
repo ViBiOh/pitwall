@@ -76,6 +76,21 @@ export function openSummary(state) {
 }
 
 /**
+ * @param {AppState} state
+ * @returns {{id: string, title: string, cwd: string, live: boolean}|null} the session on screen, when the client knows its title
+ */
+export function openSubject(state) {
+  const live = openSummary(state);
+  if (live !== undefined) {
+    return { id: live.id, title: live.title, cwd: live.cwd, live: true };
+  }
+  const { route } = state;
+  const past =
+    route.view === 'session' ? state.past.items.find((item) => item.id === route.id) : undefined;
+  return past === undefined ? null : { id: past.id, title: past.title, cwd: past.cwd, live: false };
+}
+
+/**
  * @param {{status: string}|undefined} summary
  * @returns {boolean} a turn is in flight
  */

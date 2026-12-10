@@ -1,7 +1,7 @@
 import { IME_KEY_CODE, KEY_CODE_PREFIX } from '../constants.js';
 
 /**
- * @typedef {'send'|'newline'|'close'|'interrupt'|'allow'|'allowSession'|'deny'|'newSession'|'pickProject'|'activity'|'previousSession'|'nextSession'|'quickSwitch'|'closeSession'|'focusComposer'|'help'} Command
+ * @typedef {'send'|'newline'|'close'|'interrupt'|'allow'|'allowSession'|'deny'|'newSession'|'pickProject'|'activity'|'previousSession'|'nextSession'|'quickSwitch'|'closeSession'|'deleteSession'|'focusComposer'|'help'} Command
  */
 /** @typedef {{key: string, code: string, keyCode?: number, altKey: boolean, ctrlKey: boolean, metaKey: boolean, shiftKey: boolean, isComposing: boolean, repeat?: boolean}} KeyInput */
 /**
@@ -13,6 +13,7 @@ import { IME_KEY_CODE, KEY_CODE_PREFIX } from '../constants.js';
  * @property {boolean} justComposed an IME composition ended in this tick
  * @property {boolean} busy session running or awaiting
  * @property {boolean} liveSession a live session is on screen
+ * @property {boolean} sessionOnScreen a live or past session is on screen
  * @property {boolean} standalone the page runs as an installed app, which has no tabs to close
  * @property {boolean} interruptible focus is in the composer or the transcript, not in a control Esc belongs to
  * @property {{allow: boolean, allowSession: boolean}|null} pending the request the shortcuts act on
@@ -113,6 +114,12 @@ export function resolveKey(input, ctx) {
   if (code === 'KeyW' && metaKey !== ctrlKey && !altKey && !shiftKey) {
     return !repeat && ctx.standalone && ctx.liveSession
       ? { command: 'closeSession', prevent: true }
+      : null;
+  }
+
+  if (code === 'KeyD' && metaKey !== ctrlKey && !altKey && !shiftKey) {
+    return !repeat && ctx.standalone && ctx.sessionOnScreen && !ctx.overlayOpen
+      ? { command: 'deleteSession', prevent: true }
       : null;
   }
 

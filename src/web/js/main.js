@@ -334,8 +334,17 @@ const actions = {
       dialog: { kind: 'delete', id: item.id, title: item.title, cwd: item.cwd },
     }),
   async deleteSession(sessionId, force) {
+    const live = store.getState().sessions.some((session) => session.id === sessionId);
+    if (live) {
+      try {
+        await api.close(sessionId);
+      } catch (err) {
+        return { recent: false, message: explain(err) };
+      }
+    }
     try {
-      await api.deleteSession(sessionId, force);
+      // A session closed a moment ago always reads as recently active
+      await api.deleteSession(sessionId, force || live);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'recently_active') {
         return { recent: true, message: RECENTLY_ACTIVE };

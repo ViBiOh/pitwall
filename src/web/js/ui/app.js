@@ -4,6 +4,7 @@ import {
   hasModal,
   isBusy,
   openOverlays,
+  openSubject,
   openSummary,
   sidebarOrder,
 } from '../lib/selectors.js';
@@ -49,7 +50,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(item: PastSession, archived: boolean, force?: boolean) => void} archiveSession  archiving offers an undo
  * @property {(sessionId: string) => void} forceArchive  archives a session that was active in the last two minutes
  * @property {(sessionId: string) => void} undoArchive
- * @property {(item: PastSession) => void} askDelete  opens the confirmation, nothing is deleted yet
+ * @property {(item: {id: string, title: string, cwd: string}) => void} askDelete  opens the confirmation, nothing is deleted yet
  * @property {(sessionId: string, force: boolean) => Promise<DeleteFailure|null>} deleteSession  the server's complaint, else null once deleted
  * @property {(cwd: string|null) => void} openCleanup  the project it starts with, null for every project
  * @property {() => void} closeDialog
@@ -379,6 +380,7 @@ export function createApp({ store, actions, root }) {
         target instanceof HTMLElement &&
         (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
       const inComposer = composer.isFocused();
+      const subject = openSubject(state);
       return {
         inComposer,
         composerEmpty: inComposer && composer.isEmpty(),
@@ -386,7 +388,8 @@ export function createApp({ store, actions, root }) {
         overlayOpen: openOverlays(state, activity.hasFocus()).length > 0,
         justComposed: composer.justComposed(),
         busy: isBusy(openSummary(state)),
-        liveSession: openSummary(state) !== undefined,
+        liveSession: subject?.live === true,
+        sessionOnScreen: subject !== null,
         standalone: isStandalone(),
         interruptible:
           inComposer ||
@@ -439,6 +442,13 @@ export function createApp({ store, actions, root }) {
         case 'closeSession':
           closeOpenSession(state);
           break;
+        case 'deleteSession': {
+          const subject = openSubject(state);
+          if (subject !== null) {
+            actions.askDelete(subject);
+          }
+          break;
+        }
         case 'focusComposer':
           composer.focus();
           break;

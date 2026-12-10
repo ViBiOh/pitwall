@@ -20,6 +20,7 @@ const CTX = {
   justComposed: false,
   busy: false,
   liveSession: false,
+  sessionOnScreen: false,
   standalone: false,
   interruptible: true,
   pending: null,
@@ -223,6 +224,41 @@ describe('resolveKey', () => {
     'Cmd+W held down closes one session only': [
       { key: 'w', code: 'KeyW', metaKey: true, repeat: true },
       { standalone: true, liveSession: true },
+      null,
+    ],
+    'Cmd+D in the installed app deletes the session on screen': [
+      { key: 'd', code: 'KeyD', metaKey: true },
+      { standalone: true, sessionOnScreen: true, inComposer: true },
+      { command: 'deleteSession', prevent: true },
+    ],
+    'Ctrl+D in the installed app deletes the session on screen': [
+      { key: 'd', code: 'KeyD', ctrlKey: true },
+      { standalone: true, sessionOnScreen: true },
+      { command: 'deleteSession', prevent: true },
+    ],
+    'Cmd+D in a browser tab is left to the browser': [
+      { key: 'd', code: 'KeyD', metaKey: true },
+      { sessionOnScreen: true },
+      null,
+    ],
+    'Cmd+D without a session on screen does nothing': [
+      { key: 'd', code: 'KeyD', metaKey: true },
+      { standalone: true },
+      null,
+    ],
+    'Cmd+D over an open overlay does nothing': [
+      { key: 'd', code: 'KeyD', metaKey: true },
+      { standalone: true, sessionOnScreen: true, overlayOpen: true },
+      null,
+    ],
+    'Cmd+D held down asks once': [
+      { key: 'd', code: 'KeyD', metaKey: true, repeat: true },
+      { standalone: true, sessionOnScreen: true },
+      null,
+    ],
+    'Cmd+Alt+D is not the delete shortcut': [
+      { key: 'd', code: 'KeyD', metaKey: true, altKey: true },
+      { standalone: true, sessionOnScreen: true },
       null,
     ],
     'Cmd+Shift+W is left to the browser': [

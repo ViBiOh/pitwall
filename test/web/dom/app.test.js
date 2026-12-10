@@ -301,6 +301,31 @@ describe('sessions in the app', () => {
     }
   });
 
+  it('asks to delete the live or past session on screen', async () => {
+    /** @type {Record<string, {route: Action, want: string[]}>} */
+    const cases = {
+      'a live session': {
+        route: { type: 'route/changed', route: { view: 'session', id: 's1' } },
+        want: [
+          `askDelete [${JSON.stringify({ id: 's1', title: LIVE.title, cwd: LIVE.cwd, live: true })}]`,
+        ],
+      },
+      'a past session': {
+        route: { type: 'route/changed', route: { view: 'session', id: 'p1' } },
+        want: [
+          `askDelete [${JSON.stringify({ id: 'p1', title: PAST.title, cwd: PAST.cwd, live: false })}]`,
+        ],
+      },
+      'no session': { route: { type: 'route/changed', route: { view: 'home' } }, want: [] },
+    };
+    for (const [name, { route, want }] of Object.entries(cases)) {
+      await send({ type: 'stream/sessions', sessions: [LIVE] }, route);
+      calls.length = 0;
+      app.handle('deleteSession');
+      assert.deepEqual(calls, want, name);
+    }
+  });
+
   it('closes nothing without a live session on screen', async () => {
     app.handle('closeSession');
     await pause();
