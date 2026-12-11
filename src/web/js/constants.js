@@ -85,8 +85,6 @@ export const TASK_TICK_MS = 1000;
 export const CLOCK_PAD_DIGITS = 2;
 export const TRACE_RENDER_MAX = 300;
 export const COPY_LABEL_CHARS = 60;
-export const HUE_DEGREES = 360;
-export const HASH_MULTIPLIER = 31;
 
 export const FILE_NAME_MAX_CHARS = 40;
 export const SNIFF_BYTES = 12;

@@ -36,6 +36,7 @@ export const USAGE = `Usage: pitwall [options]
   --rotate-token           generate a new access token
   --env-deny <names>       comma separated variables that Claude Code never gets (repeatable)
   --no-host-browser        never open MCP sign in pages with the host's browser opener ($BROWSER, xdg-open, open)
+  --location <where>       local or remote, the icon next to the server name (default: remote when started over SSH)
   --no-restore             start without resuming the sessions that were live when the server last stopped
   --claude-path <path>     Claude Code executable (default: SDK bundled binary)
   --debug                  log Claude Code stderr
@@ -62,6 +63,7 @@ export const USAGE = `Usage: pitwall [options]
  * @property {boolean} allowBypass
  * @property {boolean} rotateToken
  * @property {boolean} hostBrowser       MCP sign in pages open with the host's browser opener
+ * @property {boolean | null} remote      --location, else true when started over SSH, else unknown
  * @property {boolean} restore           the sessions live at the last stop are resumed on start
  * @property {string[]} envDeny           variables left out of the environment of Claude Code, besides the ones that are always stripped
  * @property {string | null} claudePath
@@ -73,6 +75,8 @@ export const USAGE = `Usage: pitwall [options]
 /** @typedef {{command: 'run' | 'url' | 'logfile' | 'status', config: Config} | {command: 'help'} | {command: 'version'} | {command: 'error', message: string, usage: boolean}} Parsed */
 
 const CLI_COMMANDS = ['url', 'logfile', 'status'];
+const LOCATIONS = ['local', 'remote'];
+const SSH_VARIABLES = ['SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY'];
 
 const OPTIONS = /** @type {const} */ ({
   root: { type: 'string' },
@@ -87,6 +91,7 @@ const OPTIONS = /** @type {const} */ ({
   'allow-bypass': { type: 'boolean' },
   'rotate-token': { type: 'boolean' },
   'no-host-browser': { type: 'boolean' },
+  location: { type: 'string' },
   'no-restore': { type: 'boolean' },
   'env-deny': { type: 'string', multiple: true },
   'claude-path': { type: 'string' },
@@ -187,6 +192,22 @@ function parseEnvDeny(raw) {
   return names;
 }
 
+/**
+ * @param {string | undefined} raw
+ * @param {Record<string, string | undefined>} env
+ * @returns {boolean | null}
+ */
+function parseRemote(raw, env) {
+  if (raw === undefined) {
+    // a server started outside SSH may still be remote, so only the browser can guess the rest
+    return SSH_VARIABLES.some((name) => env[name]) ? true : null;
+  }
+  if (!LOCATIONS.includes(raw)) {
+    throw new Error(`--location must be one of ${LOCATIONS.join(', ')}`);
+  }
+  return raw === 'remote';
+}
+
 /** @param {string | undefined} raw */
 function parseName(raw) {
   if (raw === undefined) {
@@ -284,6 +305,7 @@ function buildConfig(values, env) {
     allowBypass,
     rotateToken: !!values['rotate-token'],
     hostBrowser: !values['no-host-browser'],
+    remote: parseRemote(values.location, env),
     restore: !values['no-restore'],
     envDeny: parseEnvDeny(values['env-deny']),
     claudePath: values['claude-path'] ?? null,

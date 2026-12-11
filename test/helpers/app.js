@@ -84,6 +84,7 @@ export async function startTestApp(
     allowBypass: false,
     rotateToken: false,
     hostBrowser: false,
+    remote: null,
     restore: false,
     claudePath: null,
     debug: false,

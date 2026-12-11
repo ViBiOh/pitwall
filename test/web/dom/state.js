@@ -11,6 +11,8 @@ export const INFO = {
   version: '1',
   host: 'devbox',
   name: 'devbox',
+  remote: true,
+  platform: 'linux',
   root: '/work',
   defaultCwd: '/work/app',
   favorites: [{ label: 'Tunnel', path: '/work/tunnel' }],

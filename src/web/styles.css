@@ -865,12 +865,10 @@ textarea:disabled {
   white-space: nowrap;
 }
 
-.host-dot {
+.host-icon {
+  display: inline-flex;
   flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  background: hsl(var(--host-hue, 20) 55% 52%);
+  color: var(--text-muted);
 }
 
 .sidebar-cwd-wrap {

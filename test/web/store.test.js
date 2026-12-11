@@ -25,6 +25,8 @@ const info = {
   version: '0.1.0',
   host: 'devbox',
   name: 'devbox',
+  remote: null,
+  platform: 'linux',
   root: '/work',
   defaultCwd: '/work',
   favorites: [],

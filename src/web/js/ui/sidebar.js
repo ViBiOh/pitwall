@@ -10,12 +10,12 @@ import {
 import { dotKind, foldedStatus, projectName, projectOptions } from '../lib/projects.js';
 import { modelName, openCwd, serverProjects, sidebarGroups } from '../lib/selectors.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
-import { nameHue, hostTitle } from '../lib/host.js';
+import { hostLocation, hostTitle } from '../lib/host.js';
 import { currentTheme, productName, themeChoices } from '../lib/theme.js';
 import { wrapIndex } from '../lib/listbox.js';
 import { make, reconcile, setChildren, setCss } from './dom.js';
 import { icon } from './icons.js';
-import { KEYS, withShortcut } from './platform.js';
+import { KEYS, PLATFORM, withShortcut } from './platform.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../lib/projects.js').ProjectGroup} ProjectGroup */
@@ -146,9 +146,11 @@ export function createSidebar({
   );
   let themesKey = '';
   const cwd = make('span', { class: 'sidebar-cwd' });
-  const hostDot = make('span', { class: 'host-dot' });
+  const hostIcon = make('span', { class: 'host-icon', hidden: true });
   const hostName = make('span', { class: 'host-name' });
-  const hostLabel = make('span', { class: 'sidebar-host' }, hostDot, hostName);
+  const hostLabel = make('span', { class: 'sidebar-host' }, hostIcon, hostName);
+  /** @type {import('../lib/host.js').HostLocation|null} */
+  let shownLocation = null;
   const dot = make('span', { class: 'conn-dot' });
   const connection = make(
     'span',
@@ -789,8 +791,13 @@ export function createSidebar({
       const name = state.info?.name ?? state.lastName ?? '';
       hostName.textContent = revealInvisible(name);
       hostLabel.hidden = name === '';
-      hostLabel.title = hostTitle(state.info, name);
-      setCss(hostDot, '--host-hue', String(nameHue(name)));
+      const location = hostLocation(state.info, PLATFORM);
+      hostLabel.title = hostTitle(state.info, name, location);
+      if (location !== shownLocation) {
+        shownLocation = location;
+        hostIcon.hidden = location === null;
+        setChildren(hostIcon, icon(location === 'remote' ? 'server' : 'laptop', ICON_SMALL));
+      }
       dot.className = `conn-dot conn-${state.connection}`;
       setChildren(
         /** @type {Element} */ (connection.lastChild),

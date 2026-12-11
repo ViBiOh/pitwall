@@ -27,6 +27,8 @@ const info = {
   version: '1',
   host: 'devbox',
   name: 'devbox',
+  remote: null,
+  platform: 'linux',
   root: '/w',
   defaultCwd: '/w/default',
   favorites: [{ label: 'Tunnel', path: '/w/tunnel' }],

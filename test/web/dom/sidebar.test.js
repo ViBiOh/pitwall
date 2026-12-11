@@ -519,6 +519,27 @@ describe('sidebar structure', () => {
     );
     assert.match(one(sidebar.el, '.sidebar-conn').textContent, /Reconnecting/);
   });
+
+  it('shows where the server runs with an icon next to its name', () => {
+    const hostIcon = () => one(sidebar.el, '.host-icon');
+    sidebar.update(run([]), 0);
+    assert.equal(hostIcon().hidden, true);
+
+    /** @type {Record<string, [boolean, string, string]>} */
+    const cases = {
+      remote: [true, '.icon-server', 'devbox, remote'],
+      local: [false, '.icon-laptop', 'devbox, local'],
+    };
+    for (const [name, [remote, selector, title]] of Object.entries(cases)) {
+      sidebar.update(
+        run([{ type: 'info/loaded', info: { ...INFO, remote }, preferredMode: null }]),
+        0,
+      );
+      assert.equal(hostIcon().hidden, false, name);
+      assert.equal(all(hostIcon(), selector).length, 1, name);
+      assert.equal(one(sidebar.el, '.sidebar-host').title, title, name);
+    }
+  });
 });
 
 describe('keyed rows', () => {

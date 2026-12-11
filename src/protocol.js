@@ -108,6 +108,8 @@
  * @property {string} version
  * @property {string} host                os.hostname()
  * @property {string} name                --name label, default host
+ * @property {boolean|null} remote        --location, else true when the server was started over SSH, else null
+ * @property {string} platform            process.platform of the server, which the browser compares with its own when remote is null
  * @property {string} root                every session directory is inside it
  * @property {string} defaultCwd          directory offered for new sessions
  * @property {{label: string, path: string}[]} favorites   curated directories (--project flags, then the projects file); label is the basename

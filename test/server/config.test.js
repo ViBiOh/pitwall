@@ -57,6 +57,7 @@ test('defaults', async (t) => {
     allowBypass: false,
     rotateToken: false,
     hostBrowser: true,
+    remote: null,
     restore: true,
     envDeny: [],
     claudePath: null,
@@ -206,6 +207,31 @@ test('names must be short and printable', async (t) => {
   assert.equal(commandOf(['--name', 'laptop é 🚀']), 'run');
 });
 
+test('--location sets where the server runs, else an SSH session says it is remote', async (t) => {
+  const { env, configOf } = await setup(t);
+  /** @type {Record<string, {args: string[], env: Record<string, string>, expected: boolean | null}>} */
+  const cases = {
+    'no hint': { args: [], env: {}, expected: null },
+    'SSH_CONNECTION set': {
+      args: [],
+      env: { SSH_CONNECTION: '10.0.0.1 5 10.0.0.2 22' },
+      expected: true,
+    },
+    'SSH_CLIENT set': { args: [], env: { SSH_CLIENT: '10.0.0.1 5 22' }, expected: true },
+    'SSH_TTY set': { args: [], env: { SSH_TTY: '/dev/pts/0' }, expected: true },
+    'an empty SSH variable': { args: [], env: { SSH_CONNECTION: '' }, expected: null },
+    '--location remote': { args: ['--location', 'remote'], env: {}, expected: true },
+    '--location local wins over SSH': {
+      args: ['--location', 'local'],
+      env: { SSH_CONNECTION: '10.0.0.1 5 10.0.0.2 22' },
+      expected: false,
+    },
+  };
+  for (const [name, { args, env: extra, expected }] of Object.entries(cases)) {
+    assert.equal(configOf(args, { ...env, ...extra }).remote, expected, name);
+  }
+});
+
 test('port mode', async (t) => {
   const { configOf } = await setup(t);
   const config = configOf(['--port', '9000']);
@@ -228,6 +254,7 @@ test('usage errors', async (t) => {
     'unknown mode': ['--permission-mode', 'yolo'],
     'bypass default without flag': ['--permission-mode', 'bypassPermissions'],
     'flag without value': ['--root'],
+    'unknown location': ['--location', 'moon'],
   };
   for (const [name, args] of Object.entries(cases)) {
     assert.equal(commandOf(args), 'error', name);

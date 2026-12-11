@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { chromeOf } from '../../src/web/js/lib/chrome.js';
-import { nameHue, hostTitle } from '../../src/web/js/lib/host.js';
+import { hostLocation, hostTitle } from '../../src/web/js/lib/host.js';
 
 describe('chromeOf', () => {
   /** @type {Record<string, [Parameters<typeof chromeOf>[0], ReturnType<typeof chromeOf>]>} */
@@ -41,42 +41,68 @@ describe('chromeOf', () => {
   }
 });
 
-describe('nameHue', () => {
-  it('is stable and within a full turn', () => {
-    for (const name of ['devbox', 'host-1', '', 'é日本']) {
-      const hue = nameHue(name);
-      assert.equal(nameHue(name), hue);
-      assert.ok(Number.isInteger(hue) && hue >= 0 && hue < 360, `${name}: ${hue}`);
-    }
-  });
-
-  it('tells apart typical server names', () => {
-    const hues = new Set(['devbox', 'devbox-2', 'laptop', 'build', 'gpu'].map(nameHue));
-    assert.equal(hues.size, 5);
-  });
+describe('hostLocation', () => {
+  /** @type {Record<string, [{remote: boolean|null, platform: string}|null, string, string|null]>} */
+  const cases = {
+    'unknown before the server answers': [null, 'macOS', null],
+    'the server says remote': [{ remote: true, platform: 'darwin' }, 'macOS', 'remote'],
+    'the server says local': [{ remote: false, platform: 'linux' }, 'macOS', 'local'],
+    'same system on both sides': [{ remote: null, platform: 'darwin' }, 'macOS', 'local'],
+    'Linux server, Mac browser': [{ remote: null, platform: 'linux' }, 'macOS', 'remote'],
+    'Linux server, Windows browser': [{ remote: null, platform: 'linux' }, 'Windows', 'remote'],
+    'Linux server, Linux user agent': [
+      { remote: null, platform: 'linux' },
+      'Mozilla/5.0 (X11; Linux x86_64)',
+      'local',
+    ],
+    'Linux server, Android phone': [
+      { remote: null, platform: 'linux' },
+      'Mozilla/5.0 (Linux; Android 14)',
+      'remote',
+    ],
+    'Mac server, iPad': [
+      { remote: null, platform: 'darwin' },
+      'Mozilla/5.0 (iPad; CPU OS 17_0)',
+      'remote',
+    ],
+    'Windows server, Windows browser': [{ remote: null, platform: 'win32' }, 'Windows', 'local'],
+    'an unknown browser system': [{ remote: null, platform: 'linux' }, 'Chrome OS', 'local'],
+  };
+  for (const [name, [info, platform, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(hostLocation(info, platform), want));
+  }
 });
 
 describe('hostTitle', () => {
-  /** @type {Record<string, [{name: string, host: string}|null, string, string]>} */
+  /** @type {Record<string, [{name: string, host: string}|null, string, 'local'|'remote'|null, string]>} */
   const cases = {
     'a name that differs from the host says where it runs': [
       { name: 'devbox', host: 'ip-10-0-0-7' },
       'devbox',
+      null,
       'devbox on ip-10-0-0-7',
     ],
     'a name equal to the host is not repeated': [
       { name: 'devbox', host: 'devbox' },
       'devbox',
+      null,
       'devbox',
     ],
-    'without server info the remembered name stands alone': [null, 'devbox', 'devbox'],
+    'without server info the remembered name stands alone': [null, 'devbox', null, 'devbox'],
+    'the location follows the name': [
+      { name: 'devbox', host: 'ip-10-0-0-7' },
+      'devbox',
+      'remote',
+      'devbox on ip-10-0-0-7, remote',
+    ],
     'invisible characters are shown': [
       { name: 'dev\u200Bbox', host: 'host' },
       'dev\u200Bbox',
+      null,
       'dev⟨U+200B⟩box on host',
     ],
   };
-  for (const [name, [info, label, want]] of Object.entries(cases)) {
-    it(name, () => assert.equal(hostTitle(info, label), want));
+  for (const [name, [info, label, location, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(hostTitle(info, label, location), want));
   }
 });

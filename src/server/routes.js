@@ -47,7 +47,7 @@ import { IMAGE_MEDIA_TYPES } from './images.js';
 
 /**
  * @param {object} deps
- * @param {{root: string, cwd: string, host: string, name: string, favorites: import('../protocol.js').ServerInfo['favorites'], permissionModes: import('../protocol.js').PermissionMode[], permissionMode: import('../protocol.js').PermissionMode}} deps.config
+ * @param {{root: string, cwd: string, host: string, name: string, remote: boolean | null, favorites: import('../protocol.js').ServerInfo['favorites'], permissionModes: import('../protocol.js').PermissionMode[], permissionMode: import('../protocol.js').PermissionMode}} deps.config
  * @param {string} deps.version
  * @param {ReturnType<typeof import('./session-manager.js').createSessionManager>} deps.manager
  * @param {ReturnType<typeof import('./history.js').createHistory>} deps.history
@@ -63,6 +63,8 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
     version,
     host: config.host,
     name: config.name,
+    remote: config.remote,
+    platform: process.platform,
     root: config.root,
     defaultCwd: config.cwd,
     favorites,

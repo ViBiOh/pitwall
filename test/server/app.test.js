@@ -422,6 +422,8 @@ test('routes: info and session lifecycle', async (t) => {
     version: '0.0.0-test',
     host: 'test-host',
     name: 'test-name',
+    remote: null,
+    platform: process.platform,
     root: config.root,
     defaultCwd: config.cwd,
     favorites: [],

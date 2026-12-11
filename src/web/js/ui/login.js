@@ -1,5 +1,4 @@
-import { nameHue } from '../lib/host.js';
-import { make, setChildren, setCss } from './dom.js';
+import { make, setChildren } from './dom.js';
 
 /**
  * @param {{onSubmit: (value: string) => void}} deps an empty value tries the token this browser already holds
@@ -52,8 +51,7 @@ export function createLogin({ onSubmit }) {
       error.hidden = message === null;
       setChildren(error, message ?? '');
       hostLabel.hidden = name === null;
-      setCss(hostLabel, '--host-hue', String(nameHue(name ?? '')));
-      setChildren(hostLabel, make('span', { class: 'host-dot' }), name ?? '');
+      setChildren(hostLabel, name ?? '');
     },
     focus: () => input.focus(),
   };
