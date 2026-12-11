@@ -151,6 +151,7 @@ Using the page:
 | Alt+D             | Deny, while a request waits                            |
 | Alt+N             | New session: choose its project, the current one first |
 | Alt+Shift+N       | New session in the current or last used project        |
+| Cmd+T, or Ctrl+T  | New session: choose its project, in the installed app  |
 | Alt+L             | Show or hide the activity panel                        |
 | Alt+Up / Alt+Down | Previous or next session                               |
 | Alt+K, or Cmd+K   | Go to any session by title or project                  |
@@ -161,7 +162,7 @@ Using the page:
 | /                 | Focus the message box                                  |
 | ?                 | Show the shortcuts                                     |
 
-On macOS the Alt key is Option. In the message box the Alt shortcuts that would cost typed text (new session, activity panel) only act while it is empty, and Cmd+Enter and Alt+S do nothing when the request offers no such choice. Cmd+W (Ctrl+W elsewhere) only belongs to pitwall in the installed app, where it asks first while Claude is working; with no live session on screen it closes the window, and in a browser tab it always closes the tab. Cmd+D (Ctrl+D elsewhere), also in the installed app only, asks to delete the session on screen and closes it first when it is live.
+On macOS the Alt key is Option. In the message box the Alt shortcuts that would cost typed text (new session, activity panel) only act while it is empty, and Cmd+Enter and Alt+S do nothing when the request offers no such choice. Cmd+T (Ctrl+T elsewhere) opens the project picker in the installed app only, and opens a new tab in a browser tab. Cmd+W (Ctrl+W elsewhere) only belongs to pitwall in the installed app, where it asks first while Claude is working; with no live session on screen it closes the window, and in a browser tab it always closes the tab. Cmd+D (Ctrl+D elsewhere), also in the installed app only, asks to delete the session on screen and closes it first when it is live.
 
 ## Configuration
 

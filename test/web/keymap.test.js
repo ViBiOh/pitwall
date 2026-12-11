@@ -226,6 +226,31 @@ describe('resolveKey', () => {
       { standalone: true, liveSession: true },
       null,
     ],
+    'Cmd+T in the installed app opens a new session': [
+      { key: 't', code: 'KeyT', metaKey: true },
+      { standalone: true, inComposer: true },
+      { command: 'pickProject', prevent: true },
+    ],
+    'Ctrl+T in the installed app opens a new session': [
+      { key: 't', code: 'KeyT', ctrlKey: true },
+      { standalone: true },
+      { command: 'pickProject', prevent: true },
+    ],
+    'Cmd+T in a browser tab is left to the browser': [
+      { key: 't', code: 'KeyT', metaKey: true },
+      {},
+      null,
+    ],
+    'Cmd+T held down opens one picker': [
+      { key: 't', code: 'KeyT', metaKey: true, repeat: true },
+      { standalone: true },
+      null,
+    ],
+    'Cmd+Shift+T is left to the browser': [
+      { key: 't', code: 'KeyT', metaKey: true, shiftKey: true },
+      { standalone: true },
+      null,
+    ],
     'Cmd+D in the installed app deletes the session on screen': [
       { key: 'd', code: 'KeyD', metaKey: true },
       { standalone: true, sessionOnScreen: true, inComposer: true },

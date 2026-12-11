@@ -117,6 +117,11 @@ export function resolveKey(input, ctx) {
       : null;
   }
 
+  // A new tab in a browser, so the installed app gives the same key a new session
+  if (code === 'KeyT' && metaKey !== ctrlKey && !altKey && !shiftKey) {
+    return !repeat && ctx.standalone ? { command: 'pickProject', prevent: true } : null;
+  }
+
   if (code === 'KeyD' && metaKey !== ctrlKey && !altKey && !shiftKey) {
     return !repeat && ctx.standalone && ctx.sessionOnScreen && !ctx.overlayOpen
       ? { command: 'deleteSession', prevent: true }

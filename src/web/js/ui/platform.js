@@ -7,6 +7,7 @@ export const IS_APPLE = /mac|iphone|ipad/i.test(PLATFORM);
 
 export const ALT = IS_APPLE ? '⌥' : 'Alt+';
 export const ALLOW_KEYS = IS_APPLE ? '⌘↩' : 'Ctrl+Enter';
+export const NEW_KEYS = IS_APPLE ? '⌘T' : 'Ctrl+T';
 export const CLOSE_KEYS = IS_APPLE ? '⌘W' : 'Ctrl+W';
 export const DELETE_KEYS = IS_APPLE ? '⌘D' : 'Ctrl+D';
 

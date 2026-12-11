@@ -1,6 +1,6 @@
 import { make } from './dom.js';
 import { createOverlay, dialogHead } from './overlay.js';
-import { ALLOW_KEYS, ALT, CLOSE_KEYS, DELETE_KEYS, IS_APPLE, KEYS } from './platform.js';
+import { ALLOW_KEYS, ALT, CLOSE_KEYS, DELETE_KEYS, IS_APPLE, KEYS, NEW_KEYS } from './platform.js';
 
 const SHIFT = IS_APPLE ? '⇧' : 'Shift+';
 const PASTE = IS_APPLE ? '⌘V' : 'Ctrl+V';
@@ -21,6 +21,7 @@ const SHORTCUTS = [
     `${ALT}${SHIFT}N`,
     'New session in the current or last used project (in the message box: when it is empty)',
   ],
+  [NEW_KEYS, 'New session: choose its project, in the installed app'],
   [PASTE, 'Paste an image or a file into the message'],
   [KEYS.activity.label, 'Show or hide the activity panel (in the message box: when it is empty)'],
   [`${ALT}↑ / ${ALT}↓`, 'Previous or next session'],
