@@ -19,6 +19,7 @@ export const INFO = {
   projects: ['/work/other'],
   permissionModes: ['default', 'acceptEdits', 'plan', 'auto'],
   defaultPermissionMode: 'auto',
+  defaultEffort: 'xhigh',
   limits: LIMITS,
   themes: [
     {

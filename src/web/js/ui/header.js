@@ -17,7 +17,7 @@ import {
   revealInvisible,
 } from '../lib/format.js';
 import { mcpSummary } from '../lib/mcp.js';
-import { DEFAULT_EFFORT, effortChoices, modelChoices } from '../lib/models.js';
+import { effortChoices, modelChoices } from '../lib/models.js';
 import { projectLabels, projectName } from '../lib/projects.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
 import { currentTheme, productName } from '../lib/theme.js';
@@ -38,24 +38,28 @@ import { createTitleEditor } from './title-editor.js';
 /** @typedef {import('../../../protocol.js').EffortLevel} EffortLevel */
 
 /**
- * A new session starts on the default model unless one is picked, from the list the latest
- * session reported.
+ * A new session starts on the default model and the server's default effort unless they are
+ * picked, from the list the latest session reported.
  * @param {AppState} state
  * @param {boolean} live
  * @param {boolean} draft
  * @returns {{models: import('../../../protocol.js').ModelOption[], model: string|null, effort: EffortLevel|null}}
  */
 function picksOf(state, live, draft) {
+  const none = { models: [], model: null, effort: null };
   if (draft) {
+    if (state.info === null) {
+      return none;
+    }
     return {
       models: state.draftModels,
       model: state.draftModel ?? 'default',
-      effort: state.draftEffort,
+      effort: state.draftEffort ?? state.info.defaultEffort,
     };
   }
   const summary = openSummary(state);
   if (!live || summary === undefined) {
-    return { models: [], model: null, effort: null };
+    return none;
   }
   return {
     models: state.models[summary.id] ?? [],
@@ -70,9 +74,9 @@ function picksOf(state, live, draft) {
  * @param {(id: string, mode: PermissionMode) => Promise<{permissionMode: PermissionMode}|null>} deps.onMode resolves the mode in effect, null on failure
  * @param {(mode: PermissionMode) => void} deps.onDraftMode
  * @param {(id: string, model: string) => Promise<{model: string}|null>} deps.onModel resolves the model in effect, null on failure
- * @param {(id: string, effort: EffortLevel|null) => Promise<{effort: EffortLevel|null}|null>} deps.onEffort resolves the level in effect, null on failure
+ * @param {(id: string, effort: EffortLevel) => Promise<{effort: EffortLevel}|null>} deps.onEffort resolves the level in effect, null on failure
  * @param {(model: string) => void} deps.onDraftModel
- * @param {(effort: EffortLevel|null) => void} deps.onDraftEffort
+ * @param {(effort: EffortLevel) => void} deps.onDraftEffort
  * @param {(id: string) => void} deps.onResume
  * @param {(id: string) => void} deps.onClose
  * @param {() => void} deps.onBell
@@ -255,14 +259,13 @@ export function createHeader({
     name: 'Effort',
     className: 'effort-select',
     onChange: async (value) => {
-      // The select only offers DEFAULT_EFFORT and the levels the server listed
-      const level = value === DEFAULT_EFFORT ? null : /** @type {EffortLevel} */ (value);
+      // The select only offers the levels the server listed
+      const level = /** @type {EffortLevel} */ (value);
       if (draft) {
         onDraftEffort(level);
         return value;
       }
-      const outcome = await onEffort(sessionId, level);
-      return outcome === null ? null : (outcome.effort ?? DEFAULT_EFFORT);
+      return (await onEffort(sessionId, level))?.effort ?? null;
     },
   });
   menu.addEventListener('click', () => onMenu());
@@ -473,7 +476,8 @@ export function createHeader({
       modeSelect.update(state.info?.permissionModes ?? [], liveMode ?? state.draftMode);
       const { models, model, effort } = picksOf(state, live, draft);
       modelSelect.el.hidden = models.length === 0 || model === null;
-      const efforts = model === null ? null : effortChoices(models, model, effort);
+      const efforts =
+        model === null || effort === null ? null : effortChoices(models, model, effort);
       effortSelect.el.hidden = efforts === null || efforts.choices.length === 0;
       if (model !== null && models.length > 0) {
         const { choices, value } = modelChoices(models, model);

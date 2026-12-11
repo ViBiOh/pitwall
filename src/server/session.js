@@ -7,6 +7,7 @@ import {
   MODEL_TEXT_MAX_CHARS,
   PERMISSION_HOOK_TIMEOUT_SECONDS,
   PERMISSION_MODES,
+  SETTING_SOURCES,
   SHORT_ID_CHARS,
   TITLE_MAX_CHARS,
 } from './constants.js';
@@ -44,8 +45,6 @@ import { createTrace } from './trace.js';
  * @returns {PermissionMode | undefined}
  */
 const knownMode = (value) => PERMISSION_MODES.find((mode) => mode === value);
-
-const SETTING_SOURCES = /** @type {const} */ (['user', 'project', 'local']);
 
 /**
  * @param {string | null | undefined} value
@@ -108,7 +107,7 @@ export class LiveSession {
   #wantedModel;
   // Read from where Claude Code would read it, not reported by Claude Code itself
   #modelGuessed = false;
-  /** @type {EffortLevel | null} */
+  /** @type {EffortLevel} */
   #effort;
   /** @type {number | null} */
   #costUsd = null;
@@ -141,7 +140,7 @@ export class LiveSession {
    * @param {boolean} [deps.shell] the prompt is a `!` command
    * @param {string | null} [deps.startModel] an offered model value the session starts on
    * @param {string | null} [deps.model] picked once Claude Code offers it, as after a restart
-   * @param {EffortLevel | null} [deps.effort] null leaves the model's default
+   * @param {EffortLevel} deps.effort
    * @param {number | null} [deps.costUsd] spent before a restart, shown until the first result: a resumed Claude Code carries on from the total its transcript saved
    */
   constructor({
@@ -167,7 +166,7 @@ export class LiveSession {
     shell = false,
     startModel = null,
     model = null,
-    effort = null,
+    effort,
     costUsd = null,
   }) {
     this.id = sessionId;
@@ -230,7 +229,7 @@ export class LiveSession {
         agentProgressSummaries: true,
         permissionMode,
         ...(startModel !== null && { model: startModel }),
-        ...(effort !== null && { effort }),
+        effort,
         disallowedTools: buildDenyRules(config),
         sandbox: { filesystem: { denyRead: buildSandboxDenyRead(config) } },
         allowDangerouslySkipPermissions: config.allowBypass,
@@ -514,15 +513,15 @@ export class LiveSession {
   /**
    * A model Claude Code reports by id is matched to the option whose alias stands for it; one
    * matching no option is left to Claude Code, which lowers a level the model does not take.
-   * @param {EffortLevel | null} effort null for the model's default
-   * @returns {Promise<EffortLevel | null>}
+   * @param {EffortLevel} effort
+   * @returns {Promise<EffortLevel>}
    */
   async setEffort(effort) {
     this.assertLive();
     const current = this.#models.find(
       (option) => option.value === this.#model || option.resolved === this.#model,
     );
-    if (effort !== null && current !== undefined && !current.efforts.includes(effort)) {
+    if (current !== undefined && !current.efforts.includes(effort)) {
       throw new DomainError('bad_request', 'The model of the session does not take that effort');
     }
     try {

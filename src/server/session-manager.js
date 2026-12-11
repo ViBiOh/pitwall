@@ -21,7 +21,7 @@ import { createShellRunner } from './shell.js';
 /**
  * @param {object} deps
  * @param {Agent} deps.agent
- * @param {{cwd: string, home: string, stateRoot: string, configDir: string, socketPath: string | null, allowBypass: boolean, claudePath: string | null, permissionMode: PermissionMode}} deps.config
+ * @param {{cwd: string, home: string, stateRoot: string, configDir: string, socketPath: string | null, allowBypass: boolean, claudePath: string | null, permissionMode: PermissionMode, effort: EffortLevel}} deps.config
  * @param {Record<string, string | undefined>} deps.env
  * @param {ReturnType<typeof import('./history.js').createHistory>} deps.history
  * @param {ReturnType<typeof import('./project-root.js').createProjectRoot>} deps.root
@@ -273,7 +273,7 @@ export function createSessionManager({
           shell,
           startModel,
           model,
-          effort,
+          effort: effort ?? config.effort,
           costUsd,
         });
         session.onModels((models) => {

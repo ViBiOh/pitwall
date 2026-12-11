@@ -206,7 +206,7 @@ export function createApi({
     models: () => request('GET', '/api/models'),
     /**
      * @param {string} sessionId
-     * @param {EffortLevel|null} effort null for the model's default
+     * @param {EffortLevel} effort
      * @returns {Promise<SetEffortBody>}
      */
     setEffort: (sessionId, effort) => request('POST', `${session(sessionId)}/effort`, { effort }),

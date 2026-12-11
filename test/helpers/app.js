@@ -81,6 +81,7 @@ export async function startTestApp(
     urlPort: 33044,
     permissionMode: /** @type {import('../../src/protocol.js').PermissionMode} */ ('default'),
     permissionModes: PERMISSION_MODES.filter((mode) => mode !== 'bypassPermissions'),
+    effort: /** @type {import('../../src/protocol.js').EffortLevel} */ ('medium'),
     allowBypass: false,
     rotateToken: false,
     hostBrowser: false,

@@ -51,7 +51,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  * @property {PermissionMode|null} draftMode mode for the next session, null before the server info arrives
  * @property {ModelOption[]} draftModels models a new session can start on, as the latest session reported them
  * @property {string|null} draftModel model picked for the new session, null for the default
- * @property {EffortLevel|null} draftEffort level picked for the new session, null for the default
+ * @property {EffortLevel|null} draftEffort level picked for the new session, null for the server's default
  * @property {string|null} draftCwd      directory chosen for the next new session
  * @property {string|null} lastCwd       directory of the session created last
  * @property {string|null} projectFilter sidebar filter, null for every project
@@ -95,7 +95,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  *   | {type: 'draftMode/changed', mode: PermissionMode}
  *   | {type: 'draftModels/loaded', models: ModelOption[]}
  *   | {type: 'draftModel/changed', model: string}
- *   | {type: 'draftEffort/changed', effort: EffortLevel|null}
+ *   | {type: 'draftEffort/changed', effort: EffortLevel}
  *   | {type: 'draftCwd/changed', cwd: string|null}
  *   | {type: 'lastCwd/changed', cwd: string|null}
  *   | {type: 'filter/changed', cwd: string|null}

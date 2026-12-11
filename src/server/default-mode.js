@@ -1,10 +1,14 @@
-import { DEFAULT_PERMISSION_MODE, KEY_PREVIEW_CHARS, PERMISSION_MODES } from './constants.js';
+import {
+  DEFAULT_PERMISSION_MODE,
+  KEY_PREVIEW_CHARS,
+  PERMISSION_MODES,
+  SETTING_SOURCES,
+} from './constants.js';
 
 /** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
 
 /** @typedef {import('./sdk.js').Agent} Agent */
 
-const SETTING_SOURCES = /** @type {const} */ (['user', 'project', 'local']);
 const SETTING_SOURCES_WITHOUT_PROJECT = /** @type {const} */ (['user', 'local']);
 
 /**

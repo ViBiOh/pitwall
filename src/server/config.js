@@ -70,7 +70,7 @@ export const USAGE = `Usage: pitwall [options]
  * @property {boolean} debug
  */
 /**
- * @typedef {Omit<Config, 'permissionMode' | 'projects'> & {permissionMode: import('../protocol.js').PermissionMode, favorites: import('./favorites.js').Favorite[]}} AppConfig
+ * @typedef {Omit<Config, 'permissionMode' | 'projects'> & {permissionMode: import('../protocol.js').PermissionMode, effort: import('../protocol.js').EffortLevel, favorites: import('./favorites.js').Favorite[]}} AppConfig
  */
 /** @typedef {{command: 'run' | 'url' | 'logfile' | 'status', config: Config} | {command: 'help'} | {command: 'version'} | {command: 'error', message: string, usage: boolean}} Parsed */
 

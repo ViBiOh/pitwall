@@ -7,6 +7,7 @@ import {
 } from './constants.js';
 import { parseCli, USAGE } from './config.js';
 import { createApp } from './app.js';
+import { resolveDefaultEffort } from './default-effort.js';
 import { resolveDefaultMode } from './default-mode.js';
 import { buildChildEnv } from './env.js';
 import { createHostOpener, hostBrowserCommand } from './host-browser.js';
@@ -207,6 +208,7 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
       agent: sdk,
       log,
     }),
+    effort: await resolveDefaultEffort({ cwd: flags.cwd, agent: sdk, log }),
     favorites: await loadFavorites({
       flags: projects,
       env,

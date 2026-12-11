@@ -235,11 +235,12 @@ describe('selectors of a new session', () => {
       draftState(),
     );
 
-  it('picks the model and effort the new session starts on, from the default', () => {
+  it('picks the model and effort the new session starts on, from the defaults', () => {
     header.update(draft(MODELS));
     assert.deepEqual(
       [modelSelect().hidden, modelSelect().value, effortSelect().hidden, effortSelect().value],
-      [false, 'default', false, ''],
+      [false, 'default', false, 'high'],
+      'xhigh lowered to the highest level the model takes',
     );
     effortSelect().value = 'max';
     effortSelect().dispatchEvent(fakeEvent('change'));
@@ -255,14 +256,21 @@ describe('selectors of a new session', () => {
 });
 
 describe('effort selector', () => {
-  it('sets the effort of the open live session, its default included', () => {
+  it('sets the effort of the open live session among the levels of its model', () => {
     header.update(withSession({ model: 'claude-opus-5-5', effort: 'high' }));
-    assert.deepEqual([effortSelect().hidden, effortSelect().value], [false, 'high']);
+    assert.deepEqual(
+      [
+        effortSelect().hidden,
+        effortSelect().value,
+        effortSelect()
+          .querySelectorAll('option')
+          .map((/** @type {any} */ option) => option.value),
+      ],
+      [false, 'high', ['low', 'high', 'max']],
+    );
     effortSelect().value = 'max';
     effortSelect().dispatchEvent(fakeEvent('change'));
-    effortSelect().value = '';
-    effortSelect().dispatchEvent(fakeEvent('change'));
-    assert.deepEqual(calls, ['effort s1 max', 'effort s1 null']);
+    assert.deepEqual(calls, ['effort s1 max']);
   });
 
   /** @type {Record<string, AppState>} */

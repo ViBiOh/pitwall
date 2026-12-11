@@ -349,7 +349,7 @@ export function parseSetModel(body) {
  */
 export function parseSetEffort(body) {
   const raw = readObject(body, ['effort']);
-  return { effort: raw.effort === null ? null : readEffort(raw.effort) };
+  return { effort: readEffort(raw.effort) };
 }
 
 /**

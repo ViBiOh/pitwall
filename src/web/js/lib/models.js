@@ -9,9 +9,6 @@ const RECOMMENDED_RE = /\s*\(recommended\)\s*$/i;
 const DEFAULT_VALUE = 'default';
 const DEFAULT_MARK = '★';
 
-// The value of the choice that leaves the effort to the model, which a select cannot hold as null
-export const DEFAULT_EFFORT = '';
-
 /** @type {Record<EffortLevel, string>} */
 const EFFORT_LABELS = {
   low: 'Low',
@@ -99,27 +96,35 @@ export function modelChoices(models, model) {
 }
 
 /**
+ * Claude Code lowers a level the model does not take, so the select shows the level it runs at.
+ * @param {EffortLevel[]} levels the levels the model takes, from lowest to highest
+ * @param {EffortLevel} effort
+ * @returns {EffortLevel}
+ */
+function effortInEffect(levels, effort) {
+  const order = Object.keys(EFFORT_LABELS);
+  const wanted = order.indexOf(effort);
+  return levels.findLast((level) => order.indexOf(level) <= wanted) ?? levels[0];
+}
+
+/**
  * @param {ModelOption[]} models
  * @param {string} model what the server reports
- * @param {EffortLevel|null} effort what the server reports, null for the model's default
+ * @param {EffortLevel} effort what the server reports
  * @returns {{choices: Choice[], value: string}} no choices when the model takes no effort
  */
 export function effortChoices(models, model, effort) {
-  const value = effort ?? DEFAULT_EFFORT;
   const shown = shownModel(arrangeModels(models), model);
   const levels = models.find((option) => option.value === shown)?.efforts ?? [];
   if (levels.length === 0) {
-    return { choices: [], value };
+    return { choices: [], value: effort };
   }
   return {
-    choices: [
-      { value: DEFAULT_EFFORT, label: 'Default', title: "Effort: the model's default" },
-      ...levels.map((level) => ({
-        value: level,
-        label: EFFORT_LABELS[level],
-        title: `Effort: ${EFFORT_LABELS[level].toLowerCase()}`,
-      })),
-    ],
-    value,
+    choices: levels.map((level) => ({
+      value: level,
+      label: EFFORT_LABELS[level],
+      title: `Effort: ${EFFORT_LABELS[level].toLowerCase()}`,
+    })),
+    value: effortInEffect(levels, effort),
   };
 }

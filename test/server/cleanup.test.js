@@ -80,6 +80,7 @@ async function setup({
       allowBypass: false,
       claudePath: null,
       permissionMode: 'default',
+      effort: 'medium',
     },
     env: {},
     history,

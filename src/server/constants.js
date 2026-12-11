@@ -154,6 +154,10 @@ export const PERMISSION_MODES = [
 ];
 /** @type {import('../protocol.js').EffortLevel[]} */
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+// Claude Code does not tell an SDK host the level it falls back to, so the server picks one
+/** @type {import('../protocol.js').EffortLevel} */
+export const DEFAULT_EFFORT = 'medium';
+export const SETTING_SOURCES = /** @type {const} */ (['user', 'project', 'local']);
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Environment variable names that hold a credential, whose values are never shown
 export const SECRET_NAME_RE = /TOKEN|SECRET|KEY|PASSWORD|PASSWD|CREDENTIAL|AUTH/i;

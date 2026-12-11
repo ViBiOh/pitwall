@@ -419,9 +419,9 @@ test('set mode', () => {
 test('set effort', () => {
   check(parseSetEffort, {
     'a known level': { input: { effort: 'xhigh' }, expected: { effort: 'xhigh' } },
-    "the model's default": { input: { effort: null }, expected: { effort: null } },
+    'no level': { input: { effort: null }, error: BAD },
     'no body': { input: undefined, error: BAD },
-    'no level': { input: {}, error: BAD },
+    'no field': { input: {}, error: BAD },
     'an unknown level': { input: { effort: 'turbo' }, error: BAD },
     'a level of another case': { input: { effort: 'High' }, error: BAD },
     'an unknown field': { input: { effort: 'low', other: 1 }, error: BAD },

@@ -17,7 +17,7 @@ await mkdir(WORK_DIR);
 
 /**
  * @param {object} [options]
- * @param {Partial<{cwd: string, home: string, stateRoot: string, configDir: string, socketPath: string | null, allowBypass: boolean, claudePath: string | null, permissionMode: import('../../src/protocol.js').PermissionMode}>} [options.config]
+ * @param {Partial<{cwd: string, home: string, stateRoot: string, configDir: string, socketPath: string | null, allowBypass: boolean, claudePath: string | null, permissionMode: import('../../src/protocol.js').PermissionMode, effort: import('../../src/protocol.js').EffortLevel}>} [options.config]
  * @param {Record<string, string | undefined>} [options.env]
  * @param {Parameters<typeof createFakeAgent>[0]} [options.agentOptions]
  * @param {(cwd: string) => Promise<string | null>} [options.readBranch]
@@ -48,6 +48,7 @@ export function setupManager({
     allowBypass: false,
     claudePath: null,
     permissionMode: /** @type {import('../../src/protocol.js').PermissionMode} */ ('default'),
+    effort: /** @type {import('../../src/protocol.js').EffortLevel} */ ('medium'),
     ...config,
   };
   const root = createProjectRoot(ROOT_DIR);

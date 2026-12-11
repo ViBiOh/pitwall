@@ -40,7 +40,7 @@
  * @property {SessionStatus} status
  * @property {PermissionMode} permissionMode   mode actually in effect as Claude Code reports it
  * @property {string|null} model        the model the session started with, as ANTHROPIC_MODEL, the settings or the create request name it, else 'default'; then what system/init reported, then the ModelOption value last picked
- * @property {EffortLevel|null} effort  what system/init reported when it does, then the level last picked; null is the model's default
+ * @property {EffortLevel} effort  the level the session started with: the create request's, else defaultEffort; then what system/init reported when it does, then the level last picked
  * @property {string|null} gitBranch    branch of the session directory, a short commit id when detached, null outside a repository or before the first read
  * @property {string|null} resumedFromBranch   branch the transcript recorded last, null for a new session or when none was recorded
  * @property {ContextUsage|null} context   measured after every turn and model change, null before the first measure
@@ -116,6 +116,7 @@
  * @property {string[]} projects          recent distinct session directories inside the root, most recent first, favorites excluded
  * @property {PermissionMode[]} permissionModes   bypassPermissions only with --allow-bypass
  * @property {PermissionMode} defaultPermissionMode   from --permission-mode, else the permissions.defaultMode that Claude Code resolves from its user, project and local settings, else auto
+ * @property {EffortLevel} defaultEffort   the effortLevel that Claude Code resolves from its user, project and local settings, else medium; a session started without effort gets it
  * @property {ServerLimits} limits
  * @property {ThemeInfo[]} themes        the folders of src/web/themes, by label; Default is not one of them
  */
@@ -202,11 +203,11 @@
 /** @typedef {{sessionId: string, entry: TraceEntry}} TraceData  only with ?trace=1; the whole retained ring is replayed oldest first after the tasks frame on every connect, then live entries */
 
 /** Request and response bodies */
-/** @typedef {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, model?: string, effort?: EffortLevel}} CreateSessionBody  cwd is absolute and not allowed with resume; model is a value of GET /api/models and effort a level of that model, or of the default one without model; prompt may be blank only with images or files; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images or files */
+/** @typedef {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, model?: string, effort?: EffortLevel}} CreateSessionBody  cwd is absolute and not allowed with resume; model is a value of GET /api/models and effort a level of that model, or of the default one without model, defaultEffort when left out; prompt may be blank only with images or files; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images or files */
 /** @typedef {{text: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean}} SendMessageBody  1 to MAX_IMAGES images and 1 to MAX_FILES files, or omit; text may be blank only with images or files; shell: true runs text (without the `!`) as a `!` command and needs non-blank text and no images or files */
 /** @typedef {{permissionMode: PermissionMode}} SetModeBody */
 /** @typedef {{model: string}} SetModelBody  a ModelOption value of the session; answers 200 the same shape with the model now in effect */
-/** @typedef {{effort: EffortLevel|null}} SetEffortBody  a level the current model takes, null for its default; answers 200 the same shape with the level now in effect */
+/** @typedef {{effort: EffortLevel}} SetEffortBody  a level the current model takes; answers 200 the same shape with the level now in effect */
 /** @typedef {{decision: 'allow'|'deny', scope?: 'once'|'session', message?: string, answers?: Record<string, string>}} DecisionBody */
 /** @typedef {{error: {code: string, message: string}}} ErrorBody */
 /** @typedef {{sessions: PastSession[], hasMore: boolean, nextOffset: number}} HistoryPage */

@@ -35,6 +35,7 @@ const info = {
   projects: ['/w/recent'],
   permissionModes: ['default'],
   defaultPermissionMode: 'default',
+  defaultEffort: 'medium',
   limits: LIMITS,
   themes: [],
 };

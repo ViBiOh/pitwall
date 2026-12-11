@@ -430,6 +430,7 @@ test('routes: info and session lifecycle', async (t) => {
     projects: [],
     permissionModes: config.permissionModes,
     defaultPermissionMode: 'default',
+    defaultEffort: 'medium',
     limits: {
       maxPromptChars: 200_000,
       maxSessions: 8,
@@ -541,7 +542,7 @@ test('routes: info and session lifecycle', async (t) => {
   /** @type {Record<string, {json: unknown, status: number, code?: string}>} */
   const effortCases = {
     'a known level': { json: { effort: 'high' }, status: 200 },
-    "the model's default": { json: { effort: null }, status: 200 },
+    'no level': { json: { effort: null }, status: 400, code: 'bad_request' },
     'an unknown level': { json: { effort: 'turbo' }, status: 400, code: 'bad_request' },
   };
   for (const [name, { json, status, code }] of Object.entries(effortCases)) {
@@ -980,7 +981,7 @@ test('restart: the live sessions are resumed with their mode and effort, unless 
   await app.close();
   const file = join(config.stateDir, LIVE_LIST_FILE);
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [
-    { id: sessionId, permissionMode: 'plan', model: null, effort: null, costUsd: null },
+    { id: sessionId, permissionMode: 'plan', model: null, effort: 'medium', costUsd: null },
   ]);
 
   await writeFile(

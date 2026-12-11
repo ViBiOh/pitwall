@@ -70,6 +70,7 @@ test('new sessions start Claude Code with the exact options', async () => {
       includeHookEvents: true,
       agentProgressSummaries: true,
       permissionMode: 'default',
+      effort: 'medium',
       allowDangerouslySkipPermissions: false,
       sandbox: { filesystem: { denyRead: [STATE_DIR] } },
       canUseTool: 'function',
@@ -540,7 +541,7 @@ test('the sessions to resume after a restart follow every change, but not the st
   await kept.setMode('plan');
   assert.deepEqual(
     saved.at(-1)?.find((entry) => entry.id === kept.id),
-    { id: kept.id, permissionMode: 'plan', model: null, effort: null, costUsd: null },
+    { id: kept.id, permissionMode: 'plan', model: null, effort: 'medium', costUsd: null },
   );
 
   queries[1].fail(new Error('process died'));
@@ -660,9 +661,9 @@ test('a model to start on goes to Claude Code and shows before init', async () =
 test('the effort comes from the start, then from init when it reports one', async () => {
   /** @type {Record<string, {effort: import('../../src/protocol.js').EffortLevel | null, reported?: string | null, option: unknown, shown: string | null}>} */
   const cases = {
-    'no effort asked nor reported': { effort: null, option: undefined, shown: null },
+    'no effort asked nor reported': { effort: null, option: 'medium', shown: 'medium' },
     'a restored effort': { effort: 'max', option: 'max', shown: 'max' },
-    'a level init reports': { effort: null, reported: 'xhigh', option: undefined, shown: 'xhigh' },
+    'a level init reports': { effort: null, reported: 'xhigh', option: 'medium', shown: 'xhigh' },
     'init reporting no effort parameter': {
       effort: 'low',
       reported: null,
@@ -683,17 +684,15 @@ test('the effort comes from the start, then from init when it reports one', asyn
   }
 });
 
-test('setEffort applies a level the model takes, or its default', async () => {
+test('setEffort applies a level the model takes', async () => {
   const { manager, queries } = setup();
   const session = await manager.create({});
   queries[0].emit(init({ model: 'claude-opus-5-5' }));
   await settle();
   assert.equal(await session.setEffort('max'), 'max');
-  assert.equal(summaryOf(session).effort, 'max');
-  assert.equal(await session.setEffort(null), null);
   assert.deepEqual(
     [queries[0].calls.applyFlagSettings, summaryOf(session).effort],
-    [[{ effortLevel: 'max' }, { effortLevel: null }], null],
+    [[{ effortLevel: 'max' }], 'max'],
   );
 });
 
@@ -726,7 +725,7 @@ test('setEffort refuses what the model of the session cannot take', async () => 
     arrange(queries[0]);
     await settle();
     await assert.rejects(session.setEffort('max'), isDomainError(code), name);
-    assert.equal(summaryOf(session).effort, null, name);
+    assert.equal(summaryOf(session).effort, 'medium', name);
   }
 });
 

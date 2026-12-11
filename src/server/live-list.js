@@ -12,7 +12,7 @@ export const LIVE_LIST_FILE = 'live-sessions.json';
 
 /**
  * A list saved before costs or efforts were kept has no costUsd, which reads as nothing spent,
- * and no effort, which reads as the model's default.
+ * and no effort, which reads as the server's default effort.
  * @param {unknown} value
  * @returns {value is Omit<LiveEntry, 'costUsd' | 'effort'> & {costUsd?: number | null, effort?: EffortLevel | null}}
  */

@@ -94,12 +94,6 @@ describe('createApi', () => {
       url: '/api/sessions/abc/effort',
       body: { effort: 'xhigh' },
     },
-    'setEffort to the default': {
-      call: (api) => api.setEffort('abc', null),
-      method: 'POST',
-      url: '/api/sessions/abc/effort',
-      body: { effort: null },
-    },
     decide: {
       call: (api) => api.decide('abc', 'r1', { decision: 'deny' }),
       method: 'POST',

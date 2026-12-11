@@ -33,6 +33,7 @@ const info = {
   projects: [],
   permissionModes: ['default', 'plan'],
   defaultPermissionMode: 'plan',
+  defaultEffort: 'medium',
   limits: LIMITS,
   themes: [],
 };

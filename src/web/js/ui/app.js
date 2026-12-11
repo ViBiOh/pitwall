@@ -69,9 +69,9 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(sessionId: string, mode: PermissionMode) => Promise<{permissionMode: PermissionMode}|null>} setMode  the mode now in effect, null when the change failed
  * @property {(mode: PermissionMode) => void} setDraftMode
  * @property {(sessionId: string, model: string) => Promise<{model: string}|null>} setModel  the model now in effect, null when the change failed
- * @property {(sessionId: string, effort: EffortLevel|null) => Promise<{effort: EffortLevel|null}|null>} setEffort  the level now in effect, null when the change failed
+ * @property {(sessionId: string, effort: EffortLevel) => Promise<{effort: EffortLevel}|null>} setEffort  the level now in effect, null when the change failed
  * @property {(model: string) => void} setDraftModel
- * @property {(effort: EffortLevel|null) => void} setDraftEffort
+ * @property {(effort: EffortLevel) => void} setDraftEffort
  * @property {(sessionId: string, requestId: string, body: DecisionBody) => Promise<boolean>} decide
  * @property {(sessionId: string) => void} resume
  * @property {(sessionId: string, upToMessageId: string) => Promise<void>} fork  copies the session up to that message, then resumes and opens the copy

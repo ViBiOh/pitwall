@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  DEFAULT_EFFORT,
-  effortChoices,
-  modelChoices,
-  modelLabel,
-} from '../../src/web/js/lib/models.js';
+import { effortChoices, modelChoices, modelLabel } from '../../src/web/js/lib/models.js';
 
 /** @typedef {import('../../src/protocol.js').ModelOption} ModelOption */
 /** @typedef {import('../../src/protocol.js').EffortLevel} EffortLevel */
@@ -105,39 +100,28 @@ test('the model choices mark the default and show the alias of the reported mode
   }
 });
 
-test('the effort choices are the levels of the shown model after its default', () => {
-  const DEFAULT_CHOICE = {
-    value: DEFAULT_EFFORT,
-    label: 'Default',
-    title: "Effort: the model's default",
-  };
+test('the effort choices are the levels of the shown model', () => {
+  const LOW = { value: 'low', label: 'Low', title: 'Effort: low' };
+  const HIGH = { value: 'high', label: 'High', title: 'Effort: high' };
+  const MAX = { value: 'max', label: 'Max', title: 'Effort: max' };
   const cases = {
     'the default model by its id': {
       models: [DEFAULT, OPUS, SONNET],
       model: 'claude-opus-5-5',
-      effort: null,
-      wanted: {
-        choices: [
-          DEFAULT_CHOICE,
-          { value: 'low', label: 'Low', title: 'Effort: low' },
-          { value: 'high', label: 'High', title: 'Effort: high' },
-          { value: 'max', label: 'Max', title: 'Effort: max' },
-        ],
-        value: DEFAULT_EFFORT,
-      },
+      effort: 'high',
+      wanted: { choices: [LOW, HIGH, MAX], value: 'high' },
     },
-    'a level the model does not take, left to the select to keep': {
+    'a level above the levels of the model, lowered to its highest': {
       models: [DEFAULT, SONNET],
       model: 'sonnet',
       effort: 'max',
-      wanted: {
-        choices: [
-          DEFAULT_CHOICE,
-          { value: 'low', label: 'Low', title: 'Effort: low' },
-          { value: 'high', label: 'High', title: 'Effort: high' },
-        ],
-        value: 'max',
-      },
+      wanted: { choices: [LOW, HIGH], value: 'high' },
+    },
+    'a level between two levels of the model, lowered to the one below': {
+      models: [DEFAULT, OPUS],
+      model: 'opus',
+      effort: 'xhigh',
+      wanted: { choices: [LOW, HIGH, MAX], value: 'high' },
     },
     'a model without levels': {
       models: [DEFAULT, HAIKU],
@@ -148,13 +132,13 @@ test('the effort choices are the levels of the shown model after its default', (
     'a model missing from the list': {
       models: [DEFAULT],
       model: 'claude-other',
-      effort: null,
-      wanted: { choices: [], value: DEFAULT_EFFORT },
+      effort: 'medium',
+      wanted: { choices: [], value: 'medium' },
     },
   };
   for (const [name, { models, model, effort, wanted }] of Object.entries(cases)) {
     assert.deepEqual(
-      effortChoices(models, model, /** @type {EffortLevel|null} */ (effort)),
+      effortChoices(models, model, /** @type {EffortLevel} */ (effort)),
       wanted,
       name,
     );
