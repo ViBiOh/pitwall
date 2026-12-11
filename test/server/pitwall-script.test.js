@@ -27,6 +27,13 @@ const BASH = locate('bash');
 const MAKE = locate('make');
 const skip = BASH === '' ? 'bash is not installed' : false;
 const skipMake = skip || (MAKE === '' ? 'make is not installed' : false);
+// Gives the script a terminal; the script of BSD and macOS takes other arguments.
+const PTY = locate('script');
+const skipPty =
+  skip ||
+  (PTY !== '' && spawnSync(PTY, ['--version'], { encoding: 'utf8' }).stdout.includes('util-linux')
+    ? false
+    : 'the script of util-linux is not installed');
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const STUBS = join(REPO, 'test', 'helpers', 'stubs');
@@ -2870,4 +2877,34 @@ test('make doctor runs the checks', { skip: skipMake }, async () => {
   const { status, stdout, stderr } = await runMake(['doctor'], { env: { ROOT: NARROW_ROOT } });
   assert.equal(status, 0, `${stdout}${stderr}`);
   assert.equal(stdout, doctorOutput({}));
+});
+
+test('doctor colours its marks on a terminal that allows it', { skip: skipPty }, async () => {
+  const plain = doctorOutput({
+    ...DOCTOR_CASES['no tmux'].lines,
+    ...DOCTOR_CASES['ROOT left at the home directory'].lines,
+  });
+  const colored = plain
+    .replace(/^✓ /gm, '\x1b[32m✓\x1b[0m ')
+    .replace(/^✗ .*$/gm, (line) => `\x1b[31m${line}\x1b[0m`)
+    .replace(/^! .*$/gm, (line) => `\x1b[33m${line}\x1b[0m`);
+  const cases = {
+    'a terminal': { env: { TERM: 'xterm' }, want: colored },
+    'NO_COLOR set': { env: { TERM: 'xterm', NO_COLOR: '1' }, want: plain },
+    'NO_COLOR empty': { env: { TERM: 'xterm', NO_COLOR: '' }, want: colored },
+    'a dumb terminal': { env: { TERM: 'dumb' }, want: plain },
+    'no TERM': { env: {}, want: plain },
+  };
+  for (const [name, { env, want }] of Object.entries(cases)) {
+    await reset();
+    await installDependencies();
+    await signIn(CLAUDE_HOME);
+    const result = await runScript([], {
+      env: { ROOT: '', ...env },
+      tmux: false,
+      command: [PTY, '-qec', `'${BASH}' '${SCRIPT}' doctor`, '/dev/null'],
+    });
+    assert.equal(result.stdout.replaceAll('\r\n', '\n'), want, name);
+    assert.equal(result.status, 1, name);
+  }
 });

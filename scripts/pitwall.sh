@@ -883,18 +883,34 @@ cmd_serve() {
 DOCTOR_FAILURES=0
 NODE_USABLE=''
 SESSION_VALID=''
+DOCTOR_GREEN=''
+DOCTOR_RED=''
+DOCTOR_YELLOW=''
+DOCTOR_RESET=''
+
+# Escape codes would garble a pipe, a log file or a dumb terminal, and https://no-color.org asks
+# for none when NO_COLOR is set to anything.
+doctor_colors() {
+  if [[ ! -t 1 || -n "${NO_COLOR:-}" || "${TERM:-dumb}" == dumb ]]; then
+    return 0
+  fi
+  DOCTOR_GREEN=$'\033[32m'
+  DOCTOR_RED=$'\033[31m'
+  DOCTOR_YELLOW=$'\033[33m'
+  DOCTOR_RESET=$'\033[0m'
+}
 
 doctor_ok() {
-  printf '✓ %s\n' "$1"
+  printf '%s✓%s %s\n' "$DOCTOR_GREEN" "$DOCTOR_RESET" "$1"
 }
 
 doctor_bad() {
-  printf '✗ %s\n' "$1"
+  printf '%s✗ %s%s\n' "$DOCTOR_RED" "$1" "$DOCTOR_RESET"
   DOCTOR_FAILURES=$((DOCTOR_FAILURES + 1))
 }
 
 doctor_note() {
-  printf '! %s\n' "$1"
+  printf '%s! %s%s\n' "$DOCTOR_YELLOW" "$1" "$DOCTOR_RESET"
 }
 
 doctor_node() {
@@ -1197,6 +1213,7 @@ doctor_server_config() {
 # secret: the sign in is judged by what exists, never by what it holds.
 cmd_doctor() {
   local before
+  doctor_colors
   doctor_node
   doctor_tmux
   doctor_dependencies
