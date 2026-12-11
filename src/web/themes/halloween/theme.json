@@ -106,6 +106,16 @@
       "border-bottom": "2px solid transparent",
       "border-image": "linear-gradient(90deg, #a970ff, #ff7a1a, #8be04e) 1"
     },
+    ".working .pulse-dot, .status-dot.dot-running": {
+      "width": "20px",
+      "height": "16px",
+      "border-radius": "0",
+      "background": "url('/themes/halloween/jack-chomp.svg') 0 0 / 40px 16px no-repeat",
+      "animation": [
+        "jack-chomp 0.44s steps(2) infinite",
+        "jack-flicker 0.9s ease-in-out infinite alternate"
+      ]
+    },
     ".theme-greeting": {
       "text-shadow": "0 0 10px rgb(255 122 26 / 0.55)"
     },
@@ -184,6 +194,19 @@
         "translate": "60vw -60px",
         "rotate": "18deg",
         "opacity": "0"
+      }
+    },
+    "jack-chomp": {
+      "to": {
+        "background-position": "-40px 0"
+      }
+    },
+    "jack-flicker": {
+      "from": {
+        "filter": "drop-shadow(0 0 1px rgb(255 122 26 / 0.4))"
+      },
+      "to": {
+        "filter": "drop-shadow(0 0 4px rgb(255 207 61 / 0.85))"
       }
     }
   }

@@ -82,7 +82,7 @@
     ".choice-icon-mode": {
       "background": "url('/themes/jarvis/shield.svg') center / contain no-repeat"
     },
-    ".working .pulse-dot": {
+    ".working .pulse-dot, .status-dot.dot-running": {
       "width": "16px",
       "height": "16px",
       "background": "url('/themes/jarvis/reactor.svg') center / contain no-repeat",

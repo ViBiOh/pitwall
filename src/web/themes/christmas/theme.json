@@ -45,36 +45,52 @@
     "body::before, body::after": {
       "content": "''",
       "position": "fixed",
-      "inset": "-200px 0 0",
       "z-index": "-1",
       "pointer-events": "none"
     },
     "body::before": {
+      "inset": "-360px -12px 0",
       "background": [
-        "radial-gradient(circle at 10% 20%, rgb(255 255 255 / 0.55) 1px, transparent 1.6px)",
-        "radial-gradient(circle at 45% 70%, rgb(255 255 255 / 0.45) 1px, transparent 1.6px)",
-        "radial-gradient(circle at 80% 40%, rgb(255 255 255 / 0.5) 1px, transparent 1.6px)"
+        "radial-gradient(circle at 30% 40%, rgb(255 255 255 / 0.55) 1px, transparent 1.8px)",
+        "radial-gradient(circle at 70% 10%, rgb(255 255 255 / 0.45) 1.2px, transparent 2.0px)",
+        "radial-gradient(circle at 20% 80%, rgb(255 255 255 / 0.35) 1px, transparent 1.8px)",
+        "radial-gradient(circle at 55% 65%, rgb(255 255 255 / 0.5) 1.4px, transparent 2.2px)",
+        "radial-gradient(circle at 85% 30%, rgb(255 255 255 / 0.4) 1px, transparent 1.8px)"
       ],
-      "background-size": "100px 100px",
+      "background-size": ["97px 120px", "131px 180px", "173px 90px", "113px 360px", "151px 72px"],
       "animation": [
-        "snow-fall-near 9s linear infinite",
-        "snow-sway 4s ease-in-out infinite alternate"
+        "snow-fall-near 30s linear infinite",
+        "snow-sway 4.3s ease-in-out infinite alternate"
       ]
     },
     "body::after": {
+      "inset": "-400px -12px 0",
       "background": [
         "radial-gradient(circle at 25% 15%, rgb(255 255 255 / 0.8) 1.6px, transparent 2.4px)",
-        "radial-gradient(circle at 70% 60%, rgb(255 255 255 / 0.7) 2px, transparent 2.8px)"
+        "radial-gradient(circle at 70% 60%, rgb(255 255 255 / 0.7) 2px, transparent 2.8px)",
+        "radial-gradient(circle at 40% 85%, rgb(255 255 255 / 0.75) 1.8px, transparent 2.6px)",
+        "radial-gradient(circle at 85% 35%, rgb(255 255 255 / 0.6) 1.4px, transparent 2.2px)"
       ],
-      "background-size": "200px 200px",
+      "background-size": ["211px 200px", "263px 400px", "239px 400px", "307px 200px"],
       "animation": [
-        "snow-fall-far 11s linear infinite",
-        "snow-sway 6s ease-in-out -3s infinite alternate"
+        "snow-fall-far 22s linear infinite",
+        "snow-sway 6.7s ease-in-out -3s infinite alternate"
       ]
     },
     ".topbar": {
-      "border-bottom": "2px solid transparent",
-      "border-image": "repeating-linear-gradient(90deg, #e0443f 0 14px, #f5f1e6 14px 28px) 1"
+      "border-bottom": "none"
+    },
+    ".topbar::after": {
+      "content": "''",
+      "position": "absolute",
+      "inset": "auto 0 0",
+      "height": "6px",
+      "background": [
+        "linear-gradient(rgb(255 255 255 / 0.35), transparent 45%, rgb(0 0 0 / 0.25))",
+        "repeating-linear-gradient(-45deg, #e0443f 0 8px, #f5f1e6 8px 16px)"
+      ],
+      "box-shadow": "0 1px 2px rgb(0 0 0 / 0.4)",
+      "pointer-events": "none"
     },
     ".choice-icon-model, .choice-icon-effort, .choice-icon-mode": {
       "mask": "none",
@@ -89,7 +105,7 @@
     ".choice-icon-mode": {
       "background": "url('/themes/christmas/gift.svg') center / contain no-repeat"
     },
-    ".working .pulse-dot": {
+    ".working .pulse-dot, .status-dot.dot-running": {
       "width": "21px",
       "height": "16px",
       "border-radius": "0",
@@ -146,12 +162,12 @@
     },
     "snow-fall-near": {
       "to": {
-        "transform": "translateY(100px)"
+        "transform": "translateY(360px)"
       }
     },
     "snow-fall-far": {
       "to": {
-        "transform": "translateY(200px)"
+        "transform": "translateY(400px)"
       }
     },
     "snow-sway": {

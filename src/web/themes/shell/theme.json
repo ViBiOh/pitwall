@@ -132,7 +132,7 @@
       "background": "url('/themes/shell/key.svg') center / contain no-repeat",
       "filter": "drop-shadow(0 0 2px rgb(255 176 0 / 0.5))"
     },
-    ".working .pulse-dot": {
+    ".working .pulse-dot, .status-dot.dot-running": {
       "width": "20px",
       "height": "16px",
       "border-radius": "0",
