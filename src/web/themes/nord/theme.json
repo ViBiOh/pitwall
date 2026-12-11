@@ -1,0 +1,165 @@
+{
+  "label": "Nord",
+  "greeting": "The aurora is up. What shall we build today?",
+  "themeColor": "#2e3440",
+  "wakeWord": "aurora",
+  "wakeReplies": [
+    "The northern lights are out. Let's build something calm.",
+    "Quiet as fresh snow. What's next?",
+    "Arctic clear, frost cool, ready.",
+    "Polar night, bright ideas.",
+    "Bundle up. We're heading north."
+  ],
+  "style": {
+    "color-scheme": "dark",
+    "--bg": "#2e3440",
+    "--bg-elev": "#3b4252",
+    "--bg-sunken": "#272c36",
+    "--bg-hover": "#434c5e",
+    "--border": "#434c5e",
+    "--border-strong": "#4c566a",
+    "--text": "#eceff4",
+    "--text-muted": "#d8dee9",
+    "--text-faint": "#a3abbb",
+    "--accent": "#88c0d0",
+    "--accent-text": "#88c0d0",
+    "--accent-hover": "#8fbcbb",
+    "--on-accent": "#2e3440",
+    "--branch": "#b48ead",
+    "--ok": "#a3be8c",
+    "--warn": "#ebcb8b",
+    "--danger": "#bf616a",
+    "--danger-hover": "#d08770",
+    "--on-danger": "#eceff4",
+    "--scrim": "rgb(36 41 51 / 0.6)",
+    "--shadow-1": "0 1px 0 rgb(36 41 51 / 0.6)",
+    "--shadow-2": "0 12px 32px rgb(36 41 51 / 0.55)",
+    "--focus-ring": ["0 0 0 2px var(--bg)", "0 0 0 4px #8fbcbb"],
+    "--syntax-comment": "#9aa3b5",
+    "--syntax-keyword": "#81a1c1",
+    "--syntax-string": "#a3be8c",
+    "--syntax-number": "#b48ead",
+    "--syntax-function": "#88c0d0",
+    "--syntax-variable": "#d8dee9",
+    "--syntax-punctuation": "#eceff4",
+    "--mascot-content": "''",
+    "--mascot-url": "url('/themes/nord/fox.svg')",
+    "--mascot-home-width": "48px",
+    "--mascot-home-height": "44px",
+    "::selection": {
+      "background": "#434c5e",
+      "color": "#eceff4"
+    },
+    "body::before": {
+      "content": "''",
+      "position": "fixed",
+      "inset": "-10vh -10vw auto",
+      "height": "55vh",
+      "z-index": "-1",
+      "pointer-events": "none",
+      "background": [
+        "radial-gradient(ellipse 45% 55% at 25% 20%, rgb(143 188 187 / 0.11), transparent 70%)",
+        "radial-gradient(ellipse 40% 50% at 55% 10%, rgb(136 192 208 / 0.09), transparent 70%)",
+        "radial-gradient(ellipse 35% 45% at 82% 25%, rgb(180 142 173 / 0.09), transparent 70%)"
+      ]
+    },
+    "@media (prefers-reduced-motion: no-preference)": {
+      "body::before": {
+        "animation": "nord-aurora-drift 24s ease-in-out infinite alternate"
+      },
+      ".choice:hover .choice-icon": {
+        "animation": "nord-frost 0.8s ease-in-out"
+      },
+      ".wake-emblem": {
+        "animation": "nord-aurora-rise var(--wake-ms) cubic-bezier(0.2, 0.7, 0.2, 1) both"
+      }
+    },
+    ".session-card[aria-current='page']": {
+      "box-shadow": "inset 3px 0 0 var(--accent)"
+    },
+    ".choice-icon-model, .choice-icon-effort, .choice-icon-mode": {
+      "mask": "none"
+    },
+    ".choice-icon-model": {
+      "background": "url('/themes/nord/mountain.svg') center / contain no-repeat"
+    },
+    ".choice-icon-effort": {
+      "background": "url('/themes/nord/snowflake.svg') center / contain no-repeat"
+    },
+    ".choice-icon-mode": {
+      "background": "url('/themes/nord/compass.svg') center / contain no-repeat"
+    },
+    ".working .pulse-dot, .status-dot.dot-running": {
+      "width": "14px",
+      "height": "14px",
+      "border-radius": "0",
+      "background": "url('/themes/nord/snowflake.svg') center / contain no-repeat",
+      "animation": "nord-spin 3s linear infinite"
+    },
+    ".wake-emblem": {
+      "width": "176px",
+      "height": "176px",
+      "background": "url('/themes/nord/aurora.svg') center / contain no-repeat",
+      "filter": "drop-shadow(0 0 22px rgb(136 192 208 / 0.4))"
+    },
+    ".wake-reply": {
+      "border": "1px solid var(--accent)",
+      "border-radius": "var(--radius-lg)",
+      "background": "rgb(46 52 64 / 0.94)",
+      "color": "var(--text)",
+      "box-shadow": "0 0 24px rgb(136 192 208 / 0.25)",
+      "font-size": "var(--text-md)"
+    }
+  },
+  "keyframes": {
+    "nord-aurora-drift": {
+      "from": {
+        "translate": "-4vw 0",
+        "opacity": "0.7"
+      },
+      "50%": {
+        "opacity": "1"
+      },
+      "to": {
+        "translate": "4vw 2vh",
+        "opacity": "0.8"
+      }
+    },
+    "nord-frost": {
+      "50%": {
+        "rotate": "30deg",
+        "scale": "1.15"
+      }
+    },
+    "nord-spin": {
+      "to": {
+        "rotate": "360deg"
+      }
+    },
+    "nord-aurora-rise": {
+      "0%": {
+        "scale": "0.7",
+        "translate": "0 30px",
+        "opacity": "0",
+        "filter": "drop-shadow(0 0 0 rgb(136 192 208 / 0))"
+      },
+      "20%": {
+        "scale": "1",
+        "translate": "0 0",
+        "opacity": "1"
+      },
+      "50%": {
+        "filter": "drop-shadow(0 0 34px rgb(143 188 187 / 0.6))"
+      },
+      "85%": {
+        "scale": "1",
+        "opacity": "1",
+        "filter": "drop-shadow(0 0 22px rgb(136 192 208 / 0.4))"
+      },
+      "100%": {
+        "scale": "1.05",
+        "opacity": "0"
+      }
+    }
+  }
+}
