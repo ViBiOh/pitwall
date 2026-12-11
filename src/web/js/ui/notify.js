@@ -43,8 +43,11 @@ export async function toggleNotify(current, prefs) {
   }
 }
 
+/** @type {Map<string, {notification: Notification, kind: string|undefined}>} */
+const shown = new Map();
+
 /**
- * @param {{title: string, body: string, sessionId: string}} item
+ * @param {{title: string, body: string, sessionId: string, kind?: string}} item
  * @param {() => void} onClick
  */
 export function showNotification(item, onClick) {
@@ -53,11 +56,34 @@ export function showNotification(item, onClick) {
     tag: item.sessionId,
     icon: '/icon.svg',
   });
+  const entry = { notification, kind: item.kind };
+  shown.set(item.sessionId, entry);
+  const forget = () => {
+    if (shown.get(item.sessionId) === entry) {
+      shown.delete(item.sessionId);
+    }
+  };
+  notification.addEventListener('close', forget);
   notification.addEventListener('click', () => {
     window.focus();
     onClick();
     notification.close();
+    forget();
   });
+}
+
+/**
+ * Closes the notifications whose cause is gone, such as an approval handled in the app or in
+ * another tab, so that clicking one never opens a session with nothing pending.
+ * @param {(sessionId: string, kind: string|undefined) => boolean} stillNeeded
+ */
+export function closeStaleNotifications(stillNeeded) {
+  for (const [sessionId, { notification, kind }] of [...shown]) {
+    if (!stillNeeded(sessionId, kind)) {
+      shown.delete(sessionId);
+      notification.close();
+    }
+  }
 }
 
 const ICON_FILES = { idle: '/icon.svg', busy: '/icon-busy.svg', alert: '/icon-alert.svg' };

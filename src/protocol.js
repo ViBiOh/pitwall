@@ -200,7 +200,7 @@
 /** @typedef {{toolUseId: string, elapsedSeconds: number}} ProgressData */
 /** @typedef {{sessionId: string, tasks: BackgroundTask[]}} TasksData  full snapshot, sent after every (re)connect replay and on every change */
 /** @typedef {{sessionId: string, servers: McpServerView[]}} McpData  full snapshot, sent after the tasks frame on every (re)connect replay and on every change */
-/** @typedef {{sessionId: string, entry: TraceEntry}} TraceData  only with ?trace=1; the whole retained ring is replayed oldest first after the tasks frame on every connect, then live entries */
+/** @typedef {{sessionId: string, entry: TraceEntry}} TraceData  only with ?trace=1; the whole retained ring is replayed oldest first after the models frame on every connect, then live entries */
 
 /** Request and response bodies */
 /** @typedef {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, model?: string, effort?: EffortLevel}} CreateSessionBody  cwd is absolute and not allowed with resume; model is a value of GET /api/models and effort a level of that model, or of the default one without model, defaultEffort when left out; prompt may be blank only with images or files; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images or files */

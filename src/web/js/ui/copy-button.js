@@ -5,9 +5,17 @@ import { icon } from './icons.js';
 /** @type {() => void} */
 let onFailure = () => {};
 
+/** @type {() => void} */
+let onSuccess = () => {};
+
 /** @param {() => void} handler told when the browser refuses to copy */
 export function setCopyFailureHandler(handler) {
   onFailure = handler;
+}
+
+/** @param {() => void} handler told when a copy went through, for a screen reader to hear */
+export function setCopySuccessHandler(handler) {
+  onSuccess = handler;
 }
 
 /**
@@ -21,6 +29,8 @@ export function copyButton(text, label) {
     { type: 'button', class: 'icon-button small', 'aria-label': label, title: 'Copy' },
     icon('copy', ICON_SMALL),
   );
+  /** @type {ReturnType<typeof setTimeout>|null} */
+  let restore = null;
   button.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(typeof text === 'function' ? text() : text);
@@ -29,7 +39,11 @@ export function copyButton(text, label) {
       return;
     }
     button.replaceChildren(icon('check', ICON_SMALL));
-    setTimeout(() => button.replaceChildren(icon('copy', ICON_SMALL)), COPIED_MS);
+    onSuccess();
+    if (restore !== null) {
+      clearTimeout(restore);
+    }
+    restore = setTimeout(() => button.replaceChildren(icon('copy', ICON_SMALL)), COPIED_MS);
   });
   return button;
 }

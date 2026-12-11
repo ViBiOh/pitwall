@@ -29,7 +29,7 @@ const png = (/** @type {string} */ name = 'shot.png') => file(name, 'image/png',
 let dom;
 /** @type {ReturnType<typeof trackObjectUrls>} */
 let urls;
-/** @type {{text: string, attachments: import('../../../src/protocol.js').Attachment[], shell?: boolean}[]} */
+/** @type {{text: string, attachments: import('../../../src/protocol.js').Attachment[], shell?: boolean, target?: string}[]} */
 let sent;
 /** @type {string[]} */
 let notices;
@@ -100,8 +100,8 @@ beforeEach(() => {
   skillsAnswer = [];
   composer = createComposer({
     onDraft: (key, text) => drafts.push([key, text]),
-    onSend: async (text, attachments, { shell }) => {
-      sent.push({ text, attachments, shell });
+    onSend: async (text, attachments, { shell, target }) => {
+      sent.push({ text, attachments, shell, target });
       return accept;
     },
     onInterrupt: () => {},
@@ -142,6 +142,45 @@ describe('composer send', () => {
     await waitFor(() => sent.length === 1, 'a send');
     await waitFor(() => sendButton().disabled === false, 'the button back');
     assert.equal(textarea().value, 'first and more');
+  });
+
+  it('sends to the session the message was written in when the screen changes meanwhile', async () => {
+    paste([png()]);
+    await attached(1);
+    type('for s1');
+    sendButton().click();
+    show(draftState());
+    await waitFor(() => sent.length === 1, 'a send');
+    assert.equal(sent[0].target, 's1');
+    assert.equal(sent[0].text, 'for s1');
+    await waitFor(
+      () => drafts.some(([key, text]) => key === 's1' && text === ''),
+      'a cleared draft',
+    );
+  });
+
+  it('keeps a draft edited after the send when the screen changes meanwhile', async () => {
+    paste([png()]);
+    await attached(1);
+    type('for s1');
+    sendButton().click();
+    type('for s1, and a second thought');
+    show(draftState());
+    await waitFor(() => sent.length === 1, 'a send');
+    await waitFor(() => !composer.el.hasAttribute('aria-busy'), 'the send over');
+    assert.equal(sent[0].text, 'for s1');
+    assert.equal(
+      drafts.some(([key, text]) => key === 's1' && text === ''),
+      false,
+    );
+  });
+
+  it('targets the draft key of a new session', async () => {
+    show(draftState());
+    type('fresh');
+    sendButton().click();
+    await waitFor(() => sent.length === 1, 'a send');
+    assert.equal(sent[0].target, 'new');
   });
 
   it('disables send for an empty box and enables it for an image alone', async () => {
@@ -249,7 +288,7 @@ describe('shell commands', () => {
     type('!  git status  ');
     sendButton().click();
     await waitFor(() => sent.length === 1, 'a send');
-    assert.deepEqual(sent[0], { text: 'git status', attachments: [], shell: true });
+    assert.deepEqual(sent[0], { text: 'git status', attachments: [], shell: true, target: 's1' });
     await waitFor(() => textarea().value === '', 'a cleared box');
     assert.equal(badge().hidden, true);
   });
@@ -258,7 +297,7 @@ describe('shell commands', () => {
     type('hello');
     sendButton().click();
     await waitFor(() => sent.length === 1, 'a send');
-    assert.deepEqual(sent[0], { text: 'hello', attachments: [], shell: false });
+    assert.deepEqual(sent[0], { text: 'hello', attachments: [], shell: false, target: 's1' });
   });
 
   it('cannot send a mark alone', () => {

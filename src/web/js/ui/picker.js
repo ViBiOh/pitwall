@@ -62,10 +62,15 @@ export function createPicker({ onCancel, onStart, onMode }) {
     make('button', { type: 'submit', class: 'primary' }, 'Start')
   );
   const cancel = make('button', { type: 'button', class: 'secondary' }, 'Cancel');
-  const head = dialogHead({ title: 'New session', onClose: onCancel });
+  const head = dialogHead({ title: 'New session', id: 'picker-heading', onClose: onCancel });
   const form = make(
     'form',
-    { class: 'dialog picker', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'New session' },
+    {
+      class: 'dialog picker',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-labelledby': 'picker-heading',
+    },
     head.el,
     make(
       'label',

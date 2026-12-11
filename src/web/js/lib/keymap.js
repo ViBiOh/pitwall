@@ -10,6 +10,7 @@ import { IME_KEY_CODE, KEY_CODE_PREFIX } from '../constants.js';
  * @property {boolean} composerEmpty nothing typed in the composer, so a shortcut costs no text
  * @property {boolean} inEditable
  * @property {boolean} overlayOpen
+ * @property {boolean} modalOpen a dialog, the picker, the switcher or the help covers the page
  * @property {boolean} justComposed an IME composition ended in this tick
  * @property {boolean} busy session running or awaiting
  * @property {boolean} liveSession a live session is on screen
@@ -61,6 +62,9 @@ function composerYields(code, ctx) {
   return EMPTY_COMPOSER_CODES.has(code) && ctx.composerEmpty;
 }
 
+// Shortcuts that would act on the page behind a modal overlay or stack a second one on it
+const BEHIND_MODAL = new Set(['pickProject', 'activity', 'previousSession', 'nextSession', 'help']);
+
 /** @type {Record<string, Command>} */
 const ALT_COMMANDS = {
   // Asking where comes first: a session in the wrong directory costs more than one more key
@@ -77,6 +81,19 @@ const ALT_COMMANDS = {
  * @returns {{command: Command, prevent: boolean}|null}
  */
 export function resolveKey(input, ctx) {
+  const resolved = resolveShortcut(input, ctx);
+  if (resolved !== null && ctx.modalOpen && BEHIND_MODAL.has(resolved.command)) {
+    return null;
+  }
+  return resolved;
+}
+
+/**
+ * @param {KeyInput} input
+ * @param {KeyContext} ctx
+ * @returns {{command: Command, prevent: boolean}|null}
+ */
+function resolveShortcut(input, ctx) {
   if (input.isComposing || input.keyCode === IME_KEY_CODE) {
     return null;
   }

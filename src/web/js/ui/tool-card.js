@@ -20,6 +20,12 @@ import { renderMd } from './md.js';
 
 /** @type {WeakMap<Node, {expanded: boolean}>} */
 const cardStates = new WeakMap();
+/** @type {WeakMap<Node, {item: ToolItem, cwd: string, children: Item[]}>} */
+const renderedCards = new WeakMap();
+/** Fields that change a card without changing what its body shows. */
+const LIVE_FIELDS = new Set(['rev', 'progressSeconds', 'requestId', 'decision', 'scope']);
+// A child line shows the status that an approval changes, so only its progress is left out
+const CHILD_LIVE_FIELDS = new Set(['rev', 'progressSeconds']);
 /** @type {WeakMap<object, {patch: PatchHunk[]|null|undefined, diffs: Diffs}>} */
 const diffCache = new WeakMap();
 
@@ -219,6 +225,60 @@ function detailNodes(detail, diffs) {
 }
 
 /**
+ * @param {Record<string, unknown>} left
+ * @param {Record<string, unknown>} right
+ * @param {Set<string>} skipped
+ * @returns {boolean}
+ */
+function sameFields(left, right, skipped) {
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  for (const key of keys) {
+    if (skipped.has(key)) {
+      continue;
+    }
+    const one = left[key];
+    const two = right[key];
+    const equal =
+      Array.isArray(one) && Array.isArray(two)
+        ? one.length === two.length && one.every((entry, index) => entry === two[index])
+        : one === two;
+    if (!equal) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Shows the status and the elapsed time of a card on the node it already has, so what the reader
+ * selected, scrolled or focused in it stays.
+ * @param {HTMLDetailsElement} node
+ * @param {ToolItem} item
+ * @param {ReturnType<typeof toolStatus>} status
+ */
+function refreshLive(node, item, status) {
+  node.className = `tool-card tool-${status}`;
+  const summary = /** @type {HTMLElement} */ (node.firstChild);
+  const badge = /** @type {HTMLElement} */ (summary.firstChild);
+  const className = `tool-status status-${status}`;
+  if (badge.className !== className) {
+    badge.className = className;
+    badge.replaceChildren(icon(STATUS_ICONS[status]));
+  }
+  const elapsed = summary.querySelector('.tool-elapsed');
+  if (status !== 'running' || item.progressSeconds === null) {
+    elapsed?.remove();
+    return;
+  }
+  const label = `${Math.round(item.progressSeconds)}s`;
+  if (elapsed === null) {
+    summary.appendChild(make('span', { class: 'tool-elapsed' }, label));
+  } else if (elapsed.textContent !== label) {
+    elapsed.textContent = label;
+  }
+}
+
+/**
  * The body is built when the card is first opened: a long session holds hundreds of cards, most never opened.
  * @param {ToolItem} item
  * @param {{cwd: string, items: Record<string, Item>}} ctx
@@ -226,8 +286,24 @@ function detailNodes(detail, diffs) {
  * @returns {HTMLDetailsElement}
  */
 export function renderToolCard(item, ctx, previous) {
-  const description = describeTool(item.name, item.input, ctx.cwd);
   const status = toolStatus(item);
+  const children = item.children
+    .map((key) => ctx.items[key])
+    .filter((child) => child !== undefined);
+  const shown = previous === null ? undefined : renderedCards.get(previous);
+  if (
+    previous !== null &&
+    shown !== undefined &&
+    shown.cwd === ctx.cwd &&
+    sameFields(shown.item, item, LIVE_FIELDS) &&
+    shown.children.length === children.length &&
+    shown.children.every((child, index) => sameFields(child, children[index], CHILD_LIVE_FIELDS))
+  ) {
+    refreshLive(/** @type {HTMLDetailsElement} */ (previous), item, status);
+    renderedCards.set(previous, { item, cwd: ctx.cwd, children });
+    return /** @type {HTMLDetailsElement} */ (previous);
+  }
+  const description = describeTool(item.name, item.input, ctx.cwd);
   const diffs = description.detail.kind === 'diff' ? cachedDiffs(item, description.detail) : null;
   const stats = diffs?.stats ?? null;
   const state = (previous && cardStates.get(previous)) ?? { expanded: false };
@@ -270,9 +346,6 @@ export function renderToolCard(item, ctx, previous) {
         body.appendChild(make('span', { class: 'badge' }, 'truncated by server'));
       }
     }
-    const children = item.children
-      .map((key) => ctx.items[key])
-      .filter((child) => child !== undefined);
     if (children.length > 0) {
       body.appendChild(
         make(
@@ -302,6 +375,7 @@ export function renderToolCard(item, ctx, previous) {
     build();
   }
   cardStates.set(node, state);
+  renderedCards.set(node, { item, cwd: ctx.cwd, children });
   return node;
 }
 

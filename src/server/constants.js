@@ -38,6 +38,14 @@ export const MCP_AUTH_FLOW_TTL_MS = 300_000;
 export const MCP_AUTH_MIN_INTERVAL_MS = 2_000;
 export const MCP_AUTH_MAX_ATTEMPTS = 5;
 export const MAX_MCP_AUTH_FLOWS = 8;
+// Sign in throttle entries kept: several times the flows allowed, so a burst of servers keeps its history
+export const MCP_AUTH_THROTTLE_MAX_ENTRIES = 4 * MAX_MCP_AUTH_FLOWS;
+// The path a local OAuth callback uses when the sign in URL names none
+export const MCP_AUTH_DEFAULT_CALLBACK_PATH = '/callback';
+// The raw error is read this far before the scrubbed text is cut to MCP_ERROR_MAX_CHARS, so a secret split by the cut is still seen whole
+export const MCP_ERROR_READ_MAX_CHARS = 4 * MCP_ERROR_MAX_CHARS;
+// Evicted event log slots are dropped from the array once there are this many and they are half of it
+export const EVENT_LOG_COMPACT_AFTER = 1_024;
 // An opener still running after this long counts as having opened the page
 export const HOST_BROWSER_SETTLE_MS = 2_000;
 export const ROUTE_TEXT_PARAM_MAX_CHARS = 1_200;
@@ -72,6 +80,9 @@ export const SHELL_TIMEOUT_MS = 120_000;
 export const SHELL_KILL_GRACE_MS = 2_000;
 // A background job that keeps the pipes open must not hold the result once the shell exited
 export const SHELL_DRAIN_MS = 250;
+// A group whose processes all ended frees its id for reuse, so it is forgotten soon after and a
+// session that closes later never signals a stranger
+export const SHELL_LEFTOVER_PROBE_MS = 10_000;
 // Per stream, head and tail together; well under MAX_STRING so the event log never cuts it again
 export const SHELL_OUTPUT_MAX_BYTES = 30_000;
 // How far a cut of long output moves back to a line end, so it splits no character or escape
@@ -159,8 +170,10 @@ export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const DEFAULT_EFFORT = 'medium';
 export const SETTING_SOURCES = /** @type {const} */ (['user', 'project', 'local']);
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// Environment variable names that hold a credential, whose values are never shown
-export const SECRET_NAME_RE = /TOKEN|SECRET|KEY|PASSWORD|PASSWD|CREDENTIAL|AUTH/i;
+// Environment variable names that hold a credential, whose values are never shown. AUTH alone is
+// kept (BASIC_AUTH), but an author, an authority and the SSH agent socket path are not credentials
+export const SECRET_NAME_RE =
+  /^(?!SSH_AUTH_SOCK$).*(?:TOKEN|SECRET|KEY|PASSWORD|PASSWD|CREDENTIAL|AUTH(?!OR(?!IZ)))/i;
 export const SECRET_MIN_CHARS = 8;
 // Credentials that have a recognizable shape, whatever variable they came from
 export const SECRET_PATTERNS = [

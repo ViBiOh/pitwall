@@ -91,7 +91,10 @@ export class LiveSession {
   #interruptRequested = false;
   #interruptedTurn = false;
   // Sends that Claude Code has not started a turn for yet
-  #unstarted = 0;
+  /** @type {Set<string>} */
+  #unstarted = new Set();
+  // Claude Code reported a running turn that no result or idle report has ended
+  #claudeRunning = false;
   #outbox;
   #prefillTrimmed;
   #turns = 0;
@@ -188,7 +191,7 @@ export class LiveSession {
         !this.#closing &&
         !this.#failed &&
         !this.#turnActive &&
-        this.#unstarted === 0 &&
+        this.#unstarted.size === 0 &&
         this.broker.pendingCount() === 0,
       onChange: () => this.#onChange(),
       onActivity: () => this.#touch(),
@@ -213,7 +216,11 @@ export class LiveSession {
     this.#log = new EventLog({ maxEvents: LOG_MAX_EVENTS, maxBytes: LOG_MAX_BYTES, now });
     this.broker = createPermissionBroker({
       emit: (event) => this.#log.append(event),
-      onChange: () => this.#touch(),
+      onChange: () => {
+        this.#touch();
+        // A command held back by a request waits for its answer
+        this.#outbox.drain();
+      },
       trace: (title, detail) => this.trace.add('tool', title, detail),
       now,
     });
@@ -260,8 +267,14 @@ export class LiveSession {
       void this.#loadModels();
       void this.#measureContext();
     }
-    if (prompt || attachments.length > 0) {
-      this.send(prompt ?? '', attachments, { shell });
+    try {
+      if (prompt || attachments.length > 0) {
+        this.send(prompt ?? '', attachments, { shell });
+      }
+    } catch (err) {
+      // The manager never gets this object, so nobody else could close Claude Code
+      this.close();
+      throw err;
     }
     void this.#pump(log);
     void this.#refreshBranch();
@@ -281,6 +294,13 @@ export class LiveSession {
   assertLive() {
     if (this.#failed) {
       throw new DomainError('not_live', 'Session has failed; resume it');
+    }
+    this.#assertOpen();
+  }
+
+  #assertOpen() {
+    if (this.#closing) {
+      throw new DomainError('not_live', 'Session is closed');
     }
   }
 
@@ -400,17 +420,21 @@ export class LiveSession {
    * interrupt it never needed would label a later, unrelated failure as interrupted.
    */
   async interrupt() {
-    const claudeBusy = this.#turnActive || this.#unstarted > 0 || this.broker.pendingCount() > 0;
+    const claudeBusy =
+      this.#turnActive || this.#unstarted.size > 0 || this.broker.pendingCount() > 0;
     if (this.#failed || (!claudeBusy && !this.#outbox.running && this.#outbox.heldCount === 0)) {
       return;
     }
     let dropped = this.#outbox.cancelAll();
+    /** @type {string[]} */
+    let cancelled = [];
     if (claudeBusy) {
       this.#interruptRequested = true;
       this.broker.cancelAll();
       try {
         const receipt = await this.#query.interrupt({ cancelQueued: true });
-        dropped += receipt?.cancelled?.length ?? 0;
+        cancelled = receipt?.cancelled ?? [];
+        dropped += cancelled.length;
       } catch (err) {
         this.#interruptRequested = false;
         this.#onChange();
@@ -423,7 +447,33 @@ export class LiveSession {
       level: 'info',
       text: dropped > 0 ? `Interrupted, ${dropped} queued message${plural} dropped` : 'Interrupted',
     });
+    this.#settleCancelled(cancelled);
     this.#onChange();
+  }
+
+  /**
+   * Claude Code reports nothing for a message it cancelled before starting it. When those were
+   * the only sends it had not started and no turn runs, it is idle and no report will say so.
+   * @param {string[]} cancelled
+   */
+  #settleCancelled(cancelled) {
+    const before = this.#unstarted.size;
+    for (const uuid of cancelled) {
+      this.#unstarted.delete(uuid);
+    }
+    if (
+      before === 0 ||
+      this.#unstarted.size > 0 ||
+      this.#claudeRunning ||
+      this.#failed ||
+      this.#closing
+    ) {
+      return;
+    }
+    this.#turnActive = false;
+    this.#interruptRequested = false;
+    this.#outbox.forgetQueued();
+    this.#outbox.drain();
   }
 
   /**
@@ -462,6 +512,7 @@ export class LiveSession {
    * @param {string} title
    */
   async rename(title) {
+    this.#assertOpen();
     if (!this.#failed && typeof this.#query.renameSession === 'function') {
       await this.#query.renameSession(title, this.transcriptId);
     } else {
@@ -486,6 +537,7 @@ export class LiveSession {
 
   /** @returns {Promise<Skill[]>} */
   async skills() {
+    this.assertLive();
     return toSkills(await this.#query.supportedCommands());
   }
 
@@ -568,7 +620,7 @@ export class LiveSession {
    */
   #deliver(uuid, content) {
     this.#turnActive = true;
-    this.#unstarted += 1;
+    this.#unstarted.add(uuid);
     this.#input.push({
       type: 'user',
       message: { role: 'user', content },
@@ -596,9 +648,17 @@ export class LiveSession {
   async #pump(log) {
     try {
       for await (const message of this.#query) {
-        this.trace.addMessage(message);
-        for (const output of this.#normalizer.push(message)) {
-          this.#apply(output);
+        try {
+          this.trace.addMessage(message);
+          for (const output of this.#normalizer.push(message)) {
+            this.#apply(output);
+          }
+        } catch (err) {
+          const reason = this.#scrub(err instanceof Error ? err.message : String(err));
+          log.warn(
+            `session ${this.id.slice(0, SHORT_ID_CHARS)} could not handle a message: ${reason.slice(0, LOG_REASON_MAX_CHARS)}`,
+          );
+          this.#traceFailure('message handling failed', err);
         }
       }
       this.#fail('Claude Code exited unexpectedly');
@@ -657,7 +717,8 @@ export class LiveSession {
         this.#turns += 1;
         this.#costUsd = output.costUsd ?? this.#costUsd;
         this.#turnActive = (output.queuedTurnCount ?? 0) > 0;
-        this.#unstarted = 0;
+        this.#unstarted.clear();
+        this.#claudeRunning = (output.queuedTurnCount ?? 0) > 0;
         this.#outbox.dropAnswered(output.queuedTurnCount);
         this.#interruptedTurn = this.#interruptRequested && !output.ok;
         this.#interruptRequested = false;
@@ -668,6 +729,7 @@ export class LiveSession {
         this.#outbox.drain();
         break;
       case 'working':
+        this.#claudeRunning = true;
         if (!this.#turnActive) {
           this.#turnActive = true;
           this.#onChange();
@@ -675,13 +737,14 @@ export class LiveSession {
         break;
       case 'state':
         this.#turnActive = output.state !== 'idle';
+        this.#claudeRunning = output.state !== 'idle';
         if (output.state === 'idle') {
           this.#interruptRequested = false;
           this.#outbox.forgetQueued();
         } else {
           // An idle report can still be on its way for the turn before a send, so only a
           // started turn proves that Claude Code took the message
-          this.#unstarted = 0;
+          this.#unstarted.clear();
         }
         this.#onChange();
         if (output.state === 'idle') {
@@ -720,18 +783,19 @@ export class LiveSession {
   }
 
   async #loadModels() {
-    let infos;
+    let models;
     try {
-      infos = await this.#query.supportedModels();
+      const infos = await this.#query.supportedModels();
+      if (this.#closing || this.#failed) {
+        return;
+      }
+      models = toModelOptions(infos);
     } catch (err) {
       this.#traceFailure('model list failed', err);
       this.#modelsRequested = false;
       return;
     }
-    if (this.#closing || this.#failed) {
-      return;
-    }
-    this.#models = toModelOptions(infos);
+    this.#models = models;
     for (const listener of this.#modelListeners) {
       listener(this.#models);
     }
@@ -749,17 +813,16 @@ export class LiveSession {
   // Only the newest measure lands, so a late answer to an older one never shows a stale state
   async #measureContext() {
     const ticket = ++this.#contextTicket;
-    let usage;
     try {
-      usage = await this.#query.getContextUsage({ detail: 'summary' });
+      const usage = await this.#query.getContextUsage({ detail: 'summary' });
+      if (ticket !== this.#contextTicket || this.#closing || this.#failed) {
+        return;
+      }
+      this.#context = toContextUsage(usage) ?? this.#context;
     } catch (err) {
       this.#traceFailure('context usage failed', err);
       return;
     }
-    if (ticket !== this.#contextTicket || this.#closing || this.#failed) {
-      return;
-    }
-    this.#context = toContextUsage(usage) ?? this.#context;
     this.#onChange();
   }
 

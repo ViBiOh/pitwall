@@ -22,10 +22,11 @@ export function createPastLoader({ history, getState, dispatch, onError }) {
    * @param {number} ticket
    * @param {string|null} cwd
    * @param {ArchivedFilter} archived
-   * @param {number} target
+   * @param {AppState['past']} held the list on screen, whose part past the page cap is kept as it is
    * @returns {Promise<{items: PastSession[], hasMore: boolean, nextOffset: number}|null>} null once superseded
    */
-  async function refresh(ticket, cwd, archived, target) {
+  async function refresh(ticket, cwd, archived, held) {
+    const target = Math.max(held.items.length, PAST_PAGE_SIZE);
     /** @type {PastSession[]} */
     const items = [];
     const seen = new Set();
@@ -50,6 +51,10 @@ export function createPastLoader({ history, getState, dispatch, onError }) {
       offset = page.nextOffset;
       hasMore = page.hasMore;
     }
+    if (hasMore && items.length < target && held.items.length > items.length) {
+      const kept = held.items.slice(items.length).filter((item) => !seen.has(item.id));
+      return { items: [...items, ...kept], hasMore: held.hasMore, nextOffset: held.nextOffset };
+    }
     return { items, hasMore, nextOffset: offset };
   }
 
@@ -72,7 +77,7 @@ export function createPastLoader({ history, getState, dispatch, onError }) {
               hasMore: page.hasMore,
               nextOffset: page.nextOffset,
             }))
-          : await refresh(ticket, cwd, archived, Math.max(past.items.length, PAST_PAGE_SIZE));
+          : await refresh(ticket, cwd, archived, past);
         if (result === null || ticket !== latest) {
           return;
         }

@@ -287,6 +287,19 @@ test('SIGINT, SIGTERM and SIGHUP all stop the server and clean up after it', asy
   }
 });
 
+test('a second stop signal during the stop is handled, and the listeners are gone afterwards', async (t) => {
+  const ctx = await setup(t);
+  const running = await start(t, ctx, []);
+  ctx.signals.emit('SIGINT');
+  assert.equal(ctx.signals.listenerCount('SIGINT'), 1);
+  ctx.signals.emit('SIGTERM');
+  assert.equal(await running.done, 0);
+  assert.deepEqual(running.exits, []);
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP', 'uncaughtException']) {
+    assert.equal(ctx.signals.listenerCount(name), 0, name);
+  }
+});
+
 test('the LocalForward line quotes a socket path that holds spaces', async (t) => {
   const ctx = await setup(t);
   const dir = join(ctx.home, 'my sockets');
@@ -519,6 +532,20 @@ test('an uncaught exception is logged without a stack, cleans up and exits 1', a
   assert.deepEqual(running.exits, [1]);
   assert.match(ctx.stderr.text(), /uncaught exception: boom/);
   assert.equal(ctx.stderr.text().includes('at '), false);
+  await assert.rejects(stat(socketPath), { code: 'ENOENT' });
+  ctx.signals.emit('SIGINT');
+  await running.done;
+});
+
+test('two uncaught exceptions stop the server once', async (t) => {
+  const ctx = await setup(t);
+  const socketPath = join(ctx.home, 't.sock');
+  const running = await boot(t, ctx, ['--cwd', ctx.cwd, '--socket', socketPath]);
+  ctx.signals.emit('uncaughtException', new Error('first'));
+  ctx.signals.emit('uncaughtException', new Error('second'));
+  await waitFor(() => running.exits.length >= 2, 'both exits');
+  assert.deepEqual(running.exits, [1, 1]);
+  assert.equal(ctx.stderr.text().includes('shutdown failed'), false);
   await assert.rejects(stat(socketPath), { code: 'ENOENT' });
   ctx.signals.emit('SIGINT');
   await running.done;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SECRET_MIN_CHARS } from '../../src/server/constants.js';
+import { SECRET_MIN_CHARS, SECRET_NAME_RE } from '../../src/server/constants.js';
 import { createScrubber, REDACTED, secretValuesOf } from '../../src/server/scrub.js';
 
 const LONG_VALUE = 'v'.repeat(SECRET_MIN_CHARS);
@@ -153,4 +153,30 @@ test('a scrubber gives the same answer every time it is used', () => {
   assert.equal(first, `x ${REDACTED} ${REDACTED} ${REDACTED}`);
   assert.equal(scrub(text), first);
   assert.equal(scrub(text), first);
+});
+
+test('names that hold a credential match, names that only look like one do not', () => {
+  const cases = {
+    GITHUB_TOKEN: true,
+    OPENAI_API_KEY: true,
+    APIKEY: true,
+    MY_AUTH_TOKEN: true,
+    AUTH: true,
+    BASIC_AUTH: true,
+    AUTHORIZATION: true,
+    HTTP_AUTHORIZATION: true,
+    DB_PASSWORD: true,
+    AWS_CREDENTIALS: true,
+    GIT_AUTHOR_KEY: true,
+    GIT_AUTHOR_NAME: false,
+    GIT_AUTHOR_EMAIL: false,
+    GIT_COMMITTER_NAME: false,
+    XAUTHORITY: false,
+    SSH_AUTH_SOCK: false,
+    PATH: false,
+    HOME: false,
+  };
+  for (const [name, expected] of Object.entries(cases)) {
+    assert.equal(SECRET_NAME_RE.test(name), expected, name);
+  }
 });

@@ -1,11 +1,13 @@
 import { randomBytes } from 'node:crypto';
-import { MAX_STRING, RANDOM_ID_BYTES, TRUNCATION_RESERVE } from './constants.js';
+import {
+  EVENT_LOG_COMPACT_AFTER,
+  MAX_STRING,
+  RANDOM_ID_BYTES,
+  TRUNCATION_RESERVE,
+} from './constants.js';
 
 /** @typedef {import('../protocol.js').SessionEvent} SessionEvent */
 /** @typedef {{type: string, ts?: number, [key: string]: unknown}} EventInput */
-
-// Evicted slots are dropped from the array once there are this many and they are half of it
-const COMPACT_AFTER = 1_024;
 
 /**
  * @param {unknown} value
@@ -147,7 +149,7 @@ export class EventLog {
       this.#forget(event, size);
       this.evictedThrough = Math.max(this.evictedThrough, event.seq);
     }
-    if (this.#head > this.#entries.length / 2 && this.#head >= COMPACT_AFTER) {
+    if (this.#head > this.#entries.length / 2 && this.#head >= EVENT_LOG_COMPACT_AFTER) {
       this.#entries = this.#entries.slice(this.#head);
       this.#head = 0;
     }
@@ -176,14 +178,14 @@ export class EventLog {
    * @param {(blockId: string) => boolean} isDropped
    */
   #dropDeltas(isDropped) {
-    const dropped = [...this.#deltas.keys()].filter(isDropped);
-    if (dropped.length === 0) {
+    const dropped = new Set([...this.#deltas.keys()].filter(isDropped));
+    if (dropped.size === 0) {
       return;
     }
     const kept = [];
     for (const entry of this.#entries.slice(this.#head)) {
       const { event, size } = /** @type {{event: SessionEvent, size: number}} */ (entry);
-      if (event.type === 'text_delta' && dropped.includes(event.blockId)) {
+      if (event.type === 'text_delta' && dropped.has(event.blockId)) {
         this.#bytes -= size;
       } else {
         kept.push(entry);

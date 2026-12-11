@@ -337,6 +337,19 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
 
   /**
    * @param {ResultMessage} msg
+   * @param {boolean} passed
+   * @returns {string[]}
+   */
+  function resultErrors(msg, passed) {
+    if (msg.subtype !== 'success') {
+      return msg.errors;
+    }
+    // A failed success result carries its reason as the result text
+    return !passed && typeof msg.result === 'string' && msg.result !== '' ? [msg.result] : [];
+  }
+
+  /**
+   * @param {ResultMessage} msg
    * @returns {Output[]}
    */
   function onResult(msg) {
@@ -353,7 +366,7 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
         durationMs: msg.duration_ms ?? 0,
         costUsd,
         numTurns: msg.num_turns ?? 0,
-        errors: msg.subtype === 'success' ? [] : msg.errors,
+        errors: resultErrors(msg, passed),
       }),
     ];
   }

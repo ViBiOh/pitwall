@@ -95,7 +95,10 @@ export function createTaskPopover({ onStop }) {
       (taskId) => renderTask(taskOf(taskId), stopping.has(taskId), () => stop(taskId)),
     );
     list.querySelectorAll('.task-elapsed').forEach((node, index) => {
-      node.textContent = taskElapsed(shown[index].startedAt, shownAt);
+      const elapsed = taskElapsed(shown[index].startedAt, shownAt);
+      if (node.textContent !== elapsed) {
+        node.textContent = elapsed;
+      }
     });
   }
 

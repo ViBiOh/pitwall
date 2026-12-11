@@ -87,6 +87,24 @@ describe('renderDiff', () => {
     assert.equal(all(root, '.diff-gap').at(-1).textContent, `⋯ ${extra} more lines not shown`);
   });
 
+  it('shows no separator for a hunk that comes after the cap', () => {
+    const rows = Array.from({ length: DIFF_MAX_RENDERED_ROWS }, (_slot, index) => ({
+      op: /** @type {const} */ ('add'),
+      oldNo: null,
+      newNo: index + 1,
+      text: `line ${index}`,
+    }));
+    const root = renderDiff({
+      hunks: [
+        { skippedBefore: 0, rows },
+        { skippedBefore: 40, rows: rows.slice(0, 3) },
+      ],
+      skippedAfter: 0,
+    });
+    const gaps = all(root, '.diff-gap').map((gap) => gap.textContent);
+    assert.deepEqual(gaps, ['⋯ 3 more lines not shown']);
+  });
+
   it('is not capped below the limit', () => {
     assert.equal(isRowCapped(setOf('', lines(10))), false);
   });

@@ -245,7 +245,15 @@ function renderItem(item, ctx, background, previous) {
       // would get a frame at the content-visibility estimate
       if (previous instanceof HTMLElement && previous.classList.contains('msg-assistant')) {
         previous.className = className;
-        setChildren(previous, renderMd(item.text), copy);
+        const body = renderMd(item.text, previous.firstChild);
+        if (body === previous.firstChild) {
+          previous.querySelector('.msg-actions')?.remove();
+          if (copy !== null) {
+            previous.appendChild(copy);
+          }
+        } else {
+          setChildren(previous, body, copy);
+        }
         return previous;
       }
       return make('div', { class: className }, renderMd(item.text), copy);
@@ -396,6 +404,51 @@ export function createTranscriptView({ actions }) {
     }
     workingKey = status;
     setChildren(working, ...children);
+  }
+
+  /**
+   * @param {import('../../../protocol.js').SessionSummary|undefined} summary
+   * @param {boolean} streaming the newest item is an answer still arriving
+   */
+  function showWorking(summary, streaming) {
+    if (summary?.status === 'awaiting') {
+      setWorking('awaiting', 'Waiting for your answer');
+    } else if (summary?.status === 'running' && !streaming) {
+      setWorking('running', make('span', { class: 'pulse-dot' }), 'Working…');
+    } else {
+      setWorking('');
+    }
+  }
+
+  /**
+   * @param {string|undefined} userKey the last message sent
+   * @param {boolean} streaming the newest item is an answer still arriving
+   * @returns {boolean} whether the view goes to the bottom: a new message, or a turn the reader is following
+   */
+  function followsTurn(userKey, streaming) {
+    if (userKey !== lastUserKey) {
+      lastUserKey = userKey;
+      return true;
+    }
+    return (
+      inTurn && !streaming && (nearBottom() || scroller.scrollTop >= placedTop - PIN_THRESHOLD_PX)
+    );
+  }
+
+  /** @param {Transcript} transcript */
+  function scheduleStreamingRender(transcript) {
+    if (streamTimer !== null) {
+      clearTimeout(streamTimer);
+      streamTimer = null;
+    }
+    if (streamingBehind(transcript)) {
+      streamTimer = setTimeout(() => {
+        streamTimer = null;
+        if (lastState !== null) {
+          renderFrom(lastState, true);
+        }
+      }, STREAMING_RENDER_MS);
+    }
   }
 
   /**
@@ -638,19 +691,10 @@ export function createTranscriptView({ actions }) {
       ['user', 'shell'].includes(transcript.items[itemKey].kind),
     );
     const ended = turnEnded(transcript, userKey);
-    const newest = transcript.items[transcript.order[transcript.order.length - 1]];
-    const streamingText = newest?.kind === 'text' && newest.streaming;
-    if (userKey !== lastUserKey) {
-      lastUserKey = userKey;
-      jump = true;
-    } else if (
-      inTurn &&
-      !streamingText &&
-      (nearBottom() || scroller.scrollTop >= placedTop - PIN_THRESHOLD_PX)
-    ) {
-      // Read before this render changes anything, so it is where the reader left the view
-      jump = true;
-    }
+    const last = transcript.items[transcript.order[transcript.order.length - 1]];
+    const streaming = last?.kind === 'text' && last.streaming;
+    // Read before this render changes anything, so it is where the reader left the view
+    jump = followsTurn(userKey, streaming) || jump;
     inTurn = !ended;
     const background = summary?.status === 'background' ? summary.backgroundTasks : 0;
     /** @param {string} itemKey */
@@ -662,29 +706,8 @@ export function createTranscriptView({ actions }) {
       (itemKey, previous) =>
         renderItem(transcript.items[itemKey], ctx, backgroundOf(itemKey), previous),
     );
-    if (streamTimer !== null) {
-      clearTimeout(streamTimer);
-      streamTimer = null;
-    }
-    if (streamingBehind(transcript)) {
-      streamTimer = setTimeout(() => {
-        streamTimer = null;
-        if (lastState !== null) {
-          renderFrom(lastState, true);
-        }
-      }, STREAMING_RENDER_MS);
-    }
-
-    const lastKey = transcript.order[transcript.order.length - 1];
-    const last = transcript.items[lastKey];
-    const streaming = last?.kind === 'text' && last.streaming;
-    if (summary?.status === 'awaiting') {
-      setWorking('awaiting', 'Waiting for your answer');
-    } else if (summary?.status === 'running' && !streaming) {
-      setWorking('running', make('span', { class: 'pulse-dot' }), 'Working…');
-    } else {
-      setWorking('');
-    }
+    scheduleStreamingRender(transcript);
+    showWorking(summary, streaming);
 
     const grew = transcript.order.length !== renderedLength || (last?.rev ?? 0) !== renderedRev;
     renderedLength = transcript.order.length;

@@ -92,6 +92,14 @@ test('a ! command runs at once in an idle session and its output goes to Claude'
   await waitFor(() => session.summary().status === 'idle', 'the turn to end');
 });
 
+test('closing a session stops what its commands left in the background', async () => {
+  const { manager, shell } = setupManager();
+  const session = await manager.create({});
+  assert.equal(shell.closed.count, 0);
+  session.close();
+  assert.equal(shell.closed.count, 1);
+});
+
 test('a command sent during a turn waits for it, and later messages wait for the command', async () => {
   const { manager, queries, shell } = setupManager();
   const session = await manager.create({ prompt: 'first' });
@@ -361,3 +369,60 @@ test('a new or resumed session can start with a command', async () => {
 function uuidOf(session, text) {
   return eventsOfType(session, 'user').find((event) => event.text === text)?.uuid;
 }
+
+test('an interrupt that cancels every send Claude Code never started leaves the session idle', async () => {
+  const { manager, queries, shell } = setupManager();
+  const session = await manager.create({});
+  const [query] = queries;
+  const queuedUuid = session.send('never started');
+  const commandUuid = session.send('ls', [], { shell: true });
+  assert.equal(session.summary().status, 'running');
+  query.interruptReceipt = { still_queued: [], cancelled: [queuedUuid] };
+  await session.interrupt();
+  assert.equal(session.summary().status, 'idle');
+  assert.equal(session.summary().queued, 0);
+  assert.deepEqual(
+    eventsOfType(session, 'shell_result').map((event) => [event.uuid, event.cancelled]),
+    [[commandUuid, true]],
+  );
+
+  session.send('pwd', [], { shell: true });
+  assert.equal(shell.runs.length, 1);
+
+  // A late idle report changes nothing
+  query.emit(sessionState('idle'));
+  await settle();
+  assert.equal(session.summary().queued, 0);
+});
+
+test('an interrupt that leaves a started turn running keeps the session busy', async () => {
+  const { manager, queries } = setupManager();
+  const session = await manager.create({ prompt: 'busy' });
+  const [query] = queries;
+  query.emit(sessionState('running'));
+  await settle();
+  const queuedUuid = session.send('queued');
+  query.interruptReceipt = { still_queued: [], cancelled: [queuedUuid] };
+  await session.interrupt();
+  assert.equal(session.summary().status, 'running');
+  query.emit(result({ subtype: 'error_during_execution', isError: true, queued: 0 }));
+  await settle();
+  assert.equal(session.summary().status, 'idle');
+});
+
+test('a command held behind a link request starts once the request is answered', async () => {
+  const { manager, queries, shell } = setupManager();
+  const session = await manager.create({});
+  const [query] = queries;
+  const answered = query.elicit({
+    serverName: 'github',
+    mode: 'url',
+    url: 'https://github.com/login',
+    message: 'Sign in',
+  });
+  session.send('pwd', [], { shell: true });
+  assert.equal(shell.runs.length, 0);
+  session.broker.cancelAll();
+  await answered;
+  assert.equal(shell.runs.length, 1);
+});

@@ -42,10 +42,10 @@ const SHORTCUTS = [
  * @param {() => void} deps.fallbackFocus takes the focus when the control that opened the help is gone
  */
 export function createHelp({ onClose, fallbackFocus }) {
-  const head = dialogHead({ title: 'Keyboard shortcuts', onClose });
+  const head = dialogHead({ title: 'Keyboard shortcuts', id: 'help-heading', onClose });
   const panel = make(
     'div',
-    { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Keyboard shortcuts' },
+    { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'help-heading' },
     head.el,
     make(
       'table',

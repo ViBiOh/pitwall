@@ -439,8 +439,13 @@ for (const name of BOOLEAN_ATTRIBUTES) {
 class FakeDocument extends FakeNode {
   body = new FakeElement('body');
   hidden = false;
+  windowFocused = true;
   /** @type {FakeElement} */
   activeElement = this.body;
+
+  hasFocus() {
+    return this.windowFocused;
+  }
 
   /** @param {string} tag */
   createElement(tag) {

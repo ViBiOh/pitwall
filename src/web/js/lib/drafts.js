@@ -34,6 +34,9 @@ export function createDrafts({ prefs, getDrafts, timers }) {
     load() {
       try {
         const parsed = JSON.parse(prefs.read(DRAFTS_KEY) ?? '{}');
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return {};
+        }
         return Object.fromEntries(
           Object.entries(parsed).filter(([, text]) => typeof text === 'string'),
         );

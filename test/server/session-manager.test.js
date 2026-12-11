@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
-import { MAX_SESSIONS } from '../../src/server/constants.js';
+import { MAX_QUEUED_BYTES, MAX_SESSIONS } from '../../src/server/constants.js';
 import { isDomainError } from '../helpers/errors.js';
 import { eventsOf } from '../helpers/events.js';
 import { ROOT_DIR, WORK_DIR, setupManager } from '../helpers/manager.js';
 import { makeTmpDir } from '../helpers/tmp.js';
-import { result } from '../helpers/sdk-fixtures.js';
+import { init, result } from '../helpers/sdk-fixtures.js';
 import { settle, waitFor } from '../helpers/wait.js';
 
 const OLD_ID = '22222222-2222-4222-8222-222222222222';
@@ -233,6 +233,50 @@ test('the snapshot is sorted newest first and close reports unknown ids', async 
   );
   assert.equal(manager.close('missing'), false);
   assert.deepEqual(manager.ids(), new Set([older.id, newer.id]));
+});
+
+test('a restored session that fails stays in the saved list until it is closed', async () => {
+  const restoredId = '33000000-0000-4000-8000-000000000000';
+  const goneId = '34000000-0000-4000-8000-000000000000';
+  /** @type {import('../../src/server/live-list.js').LiveEntry[][]} */
+  const saved = [];
+  const { manager, queries } = setupManager({
+    agentOptions: { past: [{ ...pastEntry, sessionId: restoredId }] },
+    restoreSettleMs: 0,
+    onLive: (entries) => saved.push(entries),
+  });
+  const entry = {
+    permissionMode: /** @type {const} */ ('default'),
+    model: null,
+    effort: null,
+    costUsd: null,
+  };
+  assert.equal(
+    await manager.restore(
+      [
+        { id: goneId, ...entry },
+        { id: restoredId, ...entry },
+      ],
+      ['default'],
+    ),
+    true,
+  );
+  const fresh = await manager.create({});
+  const ids = () =>
+    saved
+      .at(-1)
+      ?.map((item) => item.id)
+      .sort();
+  assert.deepEqual(ids(), [restoredId, fresh.id].sort());
+
+  queries[0].fail(new Error('not signed in'));
+  queries[1].fail(new Error('process died'));
+  await settle();
+  assert.equal(manager.get(restoredId)?.failed, true);
+  assert.deepEqual(ids(), [restoredId]);
+
+  manager.close(restoredId);
+  assert.deepEqual(ids(), []);
 });
 
 test('a restore resumes the first session alone, then waits until closeAll ends it', async () => {
@@ -510,4 +554,26 @@ test('the cached project list is dropped when a session opens or closes and when
   assert.equal(dropped, 3);
   await assert.rejects(ctx.manager.create({ cwd: join(ROOT_DIR, 'nope') }), Error);
   assert.equal(dropped, 3);
+});
+
+test('a session that Claude Code renamed cannot be resumed a second time', async () => {
+  const { manager, queries } = setup({ past: [pastEntry], messages: { [OLD_ID]: [] } });
+  const live = await manager.create({});
+  queries[0].emit(init({ sessionId: OLD_ID }));
+  await waitFor(() => live.transcriptId === OLD_ID, 'the transcript id');
+  await assert.rejects(manager.create({ resume: OLD_ID }), isDomainError('already_live'));
+  assert.throws(() => manager.lock(OLD_ID), isDomainError('session_live'));
+});
+
+test('a resume that cannot start keeps the failed session and closes its own Claude Code', async () => {
+  const { manager, queries } = setup({ past: [pastEntry], messages: { [OLD_ID]: [] } });
+  const first = await manager.create({ resume: OLD_ID });
+  queries[0].fail(new Error('dead'));
+  await settle();
+  await assert.rejects(
+    manager.create({ resume: OLD_ID, prompt: 'x'.repeat(MAX_QUEUED_BYTES + 1) }),
+    isDomainError('queue_full'),
+  );
+  assert.equal(manager.get(OLD_ID), first);
+  assert.equal(queries[1].calls.close, 1);
 });

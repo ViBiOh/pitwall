@@ -1,5 +1,5 @@
 import { SUMMARY_MAX_CHARS } from '../constants.js';
-import { oneLine, relPath, revealInvisible } from './format.js';
+import { hostOf, oneLine, relPath, revealInvisible } from './format.js';
 
 /** @typedef {{before: string, after: string, replaceAll: boolean}} DiffEdit */
 /**
@@ -55,18 +55,6 @@ function pairsOf(input, keys) {
     }
   }
   return pairs;
-}
-
-/**
- * @param {string} url
- * @returns {string}
- */
-function hostOf(url) {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
 }
 
 /**
@@ -267,7 +255,7 @@ function describeBody(name, input, cwd) {
     case 'WebFetch':
       return {
         label: 'WebFetch',
-        summary: hostOf(str(input.url)),
+        summary: hostOf(str(input.url)) ?? str(input.url),
         detail: { kind: 'pairs', pairs: pairsOf(input, ['url', 'prompt']) },
         shown: ['url', 'prompt'],
       };

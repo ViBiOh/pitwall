@@ -30,6 +30,34 @@ const WAKE_WORD_RE = /^[a-z]{2,30}$/i;
 const BREAKOUT_RE = /[{};\\]|\/\*/;
 
 /**
+ * @param {string} text
+ * @returns {boolean} whether every quote, parenthesis and bracket is closed, in order
+ */
+function isBalanced(text) {
+  /** @type {string[]} */
+  const closers = [];
+  let quote = null;
+  for (const char of text) {
+    if (quote !== null) {
+      if (char === quote) {
+        quote = null;
+      }
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === '(') {
+      closers.push(')');
+    } else if (char === '[') {
+      closers.push(']');
+    } else if (char === ')' || char === ']') {
+      if (closers.pop() !== char) {
+        return false;
+      }
+    }
+  }
+  return quote === null && closers.length === 0;
+}
+
+/**
  * @param {unknown} value
  * @returns {value is Record<string, unknown>}
  */
@@ -46,9 +74,17 @@ function cssValue(where, value) {
   const parts = Array.isArray(value) ? value : [value];
   if (
     parts.length === 0 ||
-    parts.some((part) => typeof part !== 'string' || part.trim() === '' || BREAKOUT_RE.test(part))
+    parts.some(
+      (part) =>
+        typeof part !== 'string' ||
+        part.trim() === '' ||
+        BREAKOUT_RE.test(part) ||
+        !isBalanced(part),
+    )
   ) {
-    throw new Error(`${where}: a value is a string or a list of strings, without { } ; \\ or /*`);
+    throw new Error(
+      `${where}: a value is a string or a list of strings, without { } ; \\ or /*, with balanced quotes, parentheses and brackets`,
+    );
   }
   return parts.join(', ');
 }
@@ -66,7 +102,11 @@ function cssBlock(where, style, indent) {
   return Object.entries(style).flatMap(([key, value]) => {
     const here = `${where} ${key}`;
     if (isObject(value)) {
-      if (BREAKOUT_RE.test(key) || (key.startsWith('@') && !AT_RULE_RE.test(key))) {
+      if (
+        BREAKOUT_RE.test(key) ||
+        !isBalanced(key) ||
+        (key.startsWith('@') && !AT_RULE_RE.test(key))
+      ) {
         throw new Error(`${here}: not a selector or a @media, @supports or @container rule`);
       }
       return [`${indent}${key} {`, ...cssBlock(here, value, `${indent}  `), `${indent}}`];

@@ -17,6 +17,7 @@ const CTX = {
   composerEmpty: false,
   inEditable: false,
   overlayOpen: false,
+  modalOpen: false,
   justComposed: false,
   busy: false,
   liveSession: false,
@@ -410,6 +411,41 @@ describe('resolveKey', () => {
       { command: 'help', prevent: true },
     ],
     'question mark inside an editable field is typed': [{ key: '?' }, { inEditable: true }, null],
+    'question mark leaves a modal overlay alone': [
+      { key: '?', shiftKey: true },
+      { modalOpen: true, overlayOpen: true },
+      null,
+    ],
+    'Alt+N leaves a modal overlay alone': [
+      { key: 'n', code: 'KeyN', altKey: true },
+      { modalOpen: true, overlayOpen: true },
+      null,
+    ],
+    'Alt+L leaves a modal overlay alone': [
+      { key: 'l', code: 'KeyL', altKey: true },
+      { modalOpen: true, overlayOpen: true },
+      null,
+    ],
+    'Alt+Down leaves a modal overlay alone': [
+      { key: 'ArrowDown', code: 'ArrowDown', altKey: true },
+      { modalOpen: true, overlayOpen: true, inEditable: true },
+      null,
+    ],
+    'Alt+Up still moves through the sessions behind a popover': [
+      { key: 'ArrowUp', code: 'ArrowUp', altKey: true },
+      { overlayOpen: true },
+      { command: 'previousSession', prevent: true },
+    ],
+    'Alt+K still toggles the switcher over a modal overlay': [
+      { key: 'k', code: 'KeyK', altKey: true },
+      { modalOpen: true, overlayOpen: true },
+      { command: 'quickSwitch', prevent: true },
+    ],
+    'Cmd+T leaves a modal overlay alone': [
+      { key: 't', code: 'KeyT', metaKey: true },
+      { standalone: true, modalOpen: true, overlayOpen: true },
+      null,
+    ],
     'Ctrl+slash does nothing': [{ key: '/', ctrlKey: true }, {}, null],
     'plain letters do nothing': [{ key: 'a' }, {}, null],
   };

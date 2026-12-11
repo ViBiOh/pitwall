@@ -221,6 +221,22 @@ describe('delete confirmation', () => {
     });
   });
 
+  it('ignores the answer of a delete asked for a session that is no longer on screen', async () => {
+    release = () => {};
+    deleteButton().click();
+    await pause();
+    const answerFirst = /** @type {() => void} */ (release);
+    complaint = { recent: true, message: 'Active a moment ago' };
+    dialog.update(null);
+    dialog.update({ ...DIALOG, id: 's-2' });
+    answerFirst();
+    await pause();
+    assert.deepEqual(
+      [deleteButton().textContent, one(dialog.el, '.dialog-error').hidden],
+      ['Delete', true],
+    );
+  });
+
   it('hands focus to a stable element when what opened it is gone', () => {
     dialog.update(null);
     const container = document.createElement('div');

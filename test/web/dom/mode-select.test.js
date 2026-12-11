@@ -98,4 +98,19 @@ describe('mode select pending value', () => {
     modeSelect.update(MODES, 'default');
     assert.equal(select().value, 'acceptEdits');
   });
+
+  it('applies only the reply of the latest pick, whatever order they arrive in', async () => {
+    /** @type {((value: {mode: PermissionMode}|null) => void)[]} */
+    const replies = [];
+    modeSelect = createModeSelect({
+      onChange: () => new Promise((resolve) => replies.push(resolve)),
+    });
+    modeSelect.update(MODES, 'default');
+    pick('acceptEdits');
+    pick('plan');
+    replies[1]({ mode: 'plan' });
+    replies[0](null);
+    await settle();
+    assert.equal(select().value, 'plan');
+  });
 });

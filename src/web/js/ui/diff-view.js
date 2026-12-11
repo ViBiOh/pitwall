@@ -52,6 +52,9 @@ export function renderDiff(set, { approximate = false, lang = '' } = {}) {
   const root = make('div', { class: 'diff', role: 'group', 'aria-label': 'Diff' });
   let rendered = 0;
   for (const hunk of set.hunks) {
+    if (rendered >= DIFF_MAX_RENDERED_ROWS) {
+      break;
+    }
     if (hunk.skippedBefore > 0) {
       root.appendChild(separator(hunk.skippedBefore));
     }

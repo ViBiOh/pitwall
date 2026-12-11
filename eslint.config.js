@@ -30,7 +30,8 @@ const noHtmlSinks = ({ properties }) => [
     message: 'No HTML or script attributes.',
   },
   {
-    selector: "CallExpression[callee.name='eval'], NewExpression[callee.name='Function']",
+    selector:
+      "CallExpression[callee.name=/^(eval|Function)$/], NewExpression[callee.name='Function']",
     message: 'No dynamic code.',
   },
   {
@@ -63,7 +64,10 @@ export default [
       'no-var': 'error',
       'prefer-const': 'error',
       'object-shorthand': 'error',
-      'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      'no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
+      ],
       'no-restricted-syntax': noHtmlSinks({ properties: true }),
     },
   },
@@ -110,6 +114,13 @@ export default [
     files: ['src/server/**'],
     ignores: ['src/server/sdk.js'],
     rules: {
+      'no-restricted-syntax': [
+        ...noHtmlSinks({ properties: true }),
+        {
+          selector: "ImportExpression[source.value='@anthropic-ai/claude-agent-sdk']",
+          message: 'Only src/server/sdk.js imports the SDK.',
+        },
+      ],
       'no-restricted-imports': [
         'error',
         {

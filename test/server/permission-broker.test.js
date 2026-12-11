@@ -752,3 +752,13 @@ test('decisions and cancellations are traced', async () => {
     );
   }
 });
+
+test('a retry approval matches a call that has no input', async () => {
+  const { broker, events } = setup();
+  const { tool_input: _input, ...bare } = deniedInput();
+  const pending = broker.onPermissionDenied(bare, 'tu-9', hookOpts());
+  broker.decide(events[0].requestId, ALLOW_ONCE);
+  await pending;
+  const hook = { hook_event_name: 'PreToolUse', tool_name: 'Bash' };
+  assert.equal((await broker.onPreToolUse(hook)).hookSpecificOutput?.permissionDecision, 'allow');
+});

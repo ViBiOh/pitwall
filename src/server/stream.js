@@ -96,7 +96,7 @@ function follow(session, lastEventId, writer, { trace, onOverflow }) {
           if (chunk === undefined) {
             return;
           }
-          liveBytes -= chunk.length;
+          liveBytes -= Buffer.byteLength(chunk);
         }
         if (!(await writer.writeAndDrain(chunk))) {
           return;
@@ -111,8 +111,9 @@ function follow(session, lastEventId, writer, { trace, onOverflow }) {
   function enqueue(frame) {
     const chunk = formatSse(frame);
     live.push(chunk);
-    liveBytes += chunk.length;
-    if (liveBytes > SSE_MAX_BUFFERED) {
+    liveBytes += Buffer.byteLength(chunk);
+    // A lone frame above the limit is let through: cutting the stream would only replay it again.
+    if (live.length > 1 && liveBytes > SSE_MAX_BUFFERED) {
       onOverflow();
       return;
     }

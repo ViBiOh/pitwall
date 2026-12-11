@@ -662,6 +662,22 @@ describe('transcript view streaming', () => {
     assert.equal(answer(), 'ab');
   });
 
+  it('keeps the elements of the blocks that did not change while a reply grows', () => {
+    const first = withEvents([delta('first paragraph\n\nsecond')]);
+    view.update(first);
+    const answerBody = one(items(), '.md');
+    const [head, tail] = answerBody.childNodes;
+    mock.timers.tick(STREAMING_RENDER_MS + 1);
+    const second = withEvents([delta(' paragraph\n\n```js\nlet x\n```')], first);
+    view.update(second);
+    assert.equal(one(items(), '.md'), answerBody);
+    assert.equal(answerBody.childNodes[0], head);
+    assert.notEqual(answerBody.childNodes[1], tail);
+    assert.equal(answerBody.childNodes.length, 3);
+    assert.equal(answerBody.childNodes[1].textContent, 'second paragraph');
+    assert.match(answerBody.childNodes[2].textContent, /let x/);
+  });
+
   it('draws the settled text at once, whatever the rate', () => {
     const first = withEvents([delta('a')]);
     view.update(first);

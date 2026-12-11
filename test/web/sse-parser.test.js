@@ -104,3 +104,18 @@ describe('createSseParser', () => {
     assert.equal(frames[0].data, 'héllo ✓');
   });
 });
+
+describe('createSseParser work', () => {
+  it('reads one long line arriving in many chunks in linear time', { timeout: 10_000 }, () => {
+    const payload = 'x'.repeat(200_000);
+    const frames = parse([...bytewise(`data: ${payload}`), '\n\n']);
+    assert.equal(frames.length, 1);
+    assert.equal(frames[0].data, payload);
+  });
+
+  it('keeps a pending CR across chunks', () => {
+    assert.deepEqual(parse(['data: 1\r', 'data: 2\r', '\r']), [
+      { event: 'message', data: '1\n2', id: '' },
+    ]);
+  });
+});

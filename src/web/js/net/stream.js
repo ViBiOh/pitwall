@@ -5,6 +5,7 @@ import {
   HTTP_TOO_MANY_REQUESTS,
   HTTP_UNAUTHORIZED,
   STALL_HEARTBEATS,
+  STREAM_STABLE_MS,
 } from '../constants.js';
 import { createSseParser } from '../lib/sse-parser.js';
 
@@ -87,11 +88,20 @@ export function openStream({
   let stallTimer = null;
   /** @type {ReturnType<typeof setTimeout>|null} */
   let retryTimer = null;
+  /** @type {ReturnType<typeof setTimeout>|null} */
+  let stableTimer = null;
 
   function clearStall() {
     if (stallTimer !== null) {
       timers.clearTimeout(stallTimer);
       stallTimer = null;
+    }
+  }
+
+  function clearStable() {
+    if (stableTimer !== null) {
+      timers.clearTimeout(stableTimer);
+      stableTimer = null;
     }
   }
 
@@ -113,14 +123,16 @@ export function openStream({
 
   /** @param {SseFrame} frame */
   function handleFrame(frame) {
-    attempt = 0;
     if (frame.event === 'hello') {
       const heartbeat = heartbeatOf(frame.data);
       stallMillis = heartbeat === null ? HELLO_TIMEOUT_MS : STALL_HEARTBEATS * heartbeat;
       armStall();
     }
-    if (frame.event === 'event' && frame.id) {
-      lastId = frame.id;
+    if (frame.event === 'event') {
+      attempt = 0;
+      if (frame.id) {
+        lastId = frame.id;
+      }
     }
     try {
       onFrame(frame);
@@ -172,6 +184,10 @@ export function openStream({
         throw new Error(`stream status ${response.status}`);
       }
       onState('open');
+      stableTimer = timers.setTimeout(() => {
+        stableTimer = null;
+        attempt = 0;
+      }, STREAM_STABLE_MS);
       const parser = createSseParser(handleFrame);
       const decoder = new TextDecoder();
       reader = response.body.getReader();
@@ -190,6 +206,7 @@ export function openStream({
       }
     }
     clearStall();
+    clearStable();
     attemptController.abort();
     await reader?.cancel().catch(() => undefined);
     scheduleReconnect();
@@ -201,6 +218,7 @@ export function openStream({
     close() {
       closed = true;
       clearStall();
+      clearStable();
       if (retryTimer !== null) {
         timers.clearTimeout(retryTimer);
       }

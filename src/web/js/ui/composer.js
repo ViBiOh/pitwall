@@ -37,12 +37,15 @@ function placeholderOf(failed, isHistory) {
 /**
  * @param {object} deps
  * @param {(key: string, text: string) => void} deps.onDraft
- * @param {(text: string, attachments: Attachment[], options: {shell: boolean}) => Promise<boolean>} deps.onSend shell: text is a command to run on the host, without its `!`
+ * @param {(text: string, attachments: Attachment[], options: {shell: boolean, target: string}) => Promise<boolean>} deps.onSend shell: text is a command to run on the host, without its `!`; target: the draft key the message was written in
  * @param {() => void} deps.onInterrupt
  * @param {(message: string) => void} deps.onNotice
  * @param {(sessionId: string) => Promise<Skill[]|string>} deps.loadSkills the skills land in the store; a string says why they could not be read
  */
 export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSkills }) {
+  // The text each draft held when the composer left it, to tell a sent draft from one edited since
+  /** @type {Map<string, string>} */
+  const leftDrafts = new Map();
   const attachments = createAttachments({
     createUrl: (/** @type {File} */ file) => URL.createObjectURL(file),
     revokeUrl: (url) => URL.revokeObjectURL(url),
@@ -369,7 +372,9 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     send.disabled = true;
     const sentKey = draftKey;
     const encoded = await encode(queued);
-    const sent = encoded !== null && (await onSend(text, encoded, { shell: command !== null }));
+    const sent =
+      encoded !== null &&
+      (await onSend(text, encoded, { shell: command !== null, target: sentKey }));
     sending = false;
     form.removeAttribute('aria-busy');
     if (sent) {
@@ -377,7 +382,12 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
         sentKey,
         queued.map((item) => item.key),
       );
-      if (sentKey === draftKey && textarea.value.trim() === typed) {
+      if (sentKey !== draftKey) {
+        if ((leftDrafts.get(sentKey) ?? '').trim() === typed) {
+          leftDrafts.delete(sentKey);
+          onDraft(sentKey, '');
+        }
+      } else if (textarea.value.trim() === typed) {
         recall = null;
         textarea.value = '';
         onDraft(draftKey, '');
@@ -479,6 +489,8 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       if (key !== draftKey) {
         recall = null;
         attachments.release(draftKey);
+        leftDrafts.set(draftKey, textarea.value);
+        leftDrafts.delete(key);
         draftKey = key;
         textarea.value = state.drafts[key] ?? '';
         autosize();

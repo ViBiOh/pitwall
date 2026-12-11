@@ -95,11 +95,13 @@ if (!skip) {
     'id',
     'ls',
     'mv',
+    'ps',
     'rm',
     'sed',
     'sleep',
     'tail',
     'uname',
+    'wc',
   ];
   await Promise.all(names.map((name) => symlink(locate(name), join(TOOLS, name))));
 }
@@ -171,6 +173,7 @@ async function reset(envFile = null) {
   await Promise.all(
     [
       LOGS.nodeLog,
+      `${LOGS.nodeLog}.status`,
       LOGS.nodeEnv,
       LOGS.tmuxLog,
       LOGS.tmuxEnv,
@@ -239,10 +242,13 @@ const tmuxUp = (session = 'pitwall', tag = tagFor(session)) => writeFile(LOGS.tm
 /**
  * @param {import('node:test').TestContext} t
  * @param {boolean} [ignoreTerm]
+ * @param {string[]} [extraArgs] arguments the process shows in ps
  */
-async function spawnVictim(t, ignoreTerm = false) {
+async function spawnVictim(t, ignoreTerm = false, extraArgs = []) {
   const code = `${ignoreTerm ? "process.on('SIGTERM', () => {});" : ''}console.log('ready');setInterval(() => {}, 1000)`;
-  const child = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const child = spawn(process.execPath, ['-e', code, ...extraArgs], {
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
   t.after(() => child.kill('SIGKILL'));
   const exited = once(child, 'exit');
   await once(child.stdout, 'data');
@@ -449,7 +455,7 @@ const ENV_FILE_ERRORS = {
 
 test('a malformed .env is refused before anything runs', { skip }, async () => {
   for (const [name, [envFile, error]] of Object.entries(ENV_FILE_ERRORS)) {
-    for (const command of ['url', 'start', 'stop', 'status', 'logs', 'attach', 'serve']) {
+    for (const command of ['url', 'start', 'restart', 'serve', 'stop']) {
       await reset(envFile);
       const { status, stderr } = await runScript([command]);
       assert.equal(status, 1, `${name}: ${command}`);
@@ -457,6 +463,27 @@ test('a malformed .env is refused before anything runs', { skip }, async () => {
       assert.deepEqual(await nodeCalls(), [], `${name}: ${command}`);
       assert.deepEqual(await tmuxCalls(), [], `${name}: ${command}`);
       assert.equal(existsSync(join(WORK, 'pwned')), false, name);
+    }
+  }
+});
+
+test('status, logs and attach skip a bad .env line and warn', { skip }, async () => {
+  for (const [name, [envFile]] of Object.entries(ENV_FILE_ERRORS)) {
+    for (const command of ['status', 'logs', 'attach']) {
+      await reset(`SESSION=work\n${envFile}`);
+      const { status, stderr } = await runScript([command], { env: { STUB_LOGFILE: LOGS.pane } });
+      const label = `${name}: ${command}`;
+      assert.equal(status, 0, label);
+      assert.match(
+        stderr,
+        /^warning: \.env line \d+: .*; the lines with a problem are ignored\n$/,
+        label,
+      );
+      assert.equal(existsSync(join(WORK, 'pwned')), false, label);
+      if (command !== 'logs') {
+        const labels = (await tmuxCalls()).map((call) => call[1]);
+        assert.deepEqual([...new Set(labels)], ['pw-work'], `${label} keeps SESSION from .env`);
+      }
     }
   }
 });
@@ -678,13 +705,13 @@ test(
         ';',
         'set-option',
         '-g',
-        'remain-on-exit',
-        'on',
+        '@pitwall',
+        tagFor('work'),
         ';',
         'set-option',
         '-g',
-        '@pitwall',
-        tagFor('work'),
+        'remain-on-exit',
+        'on',
       ]),
       session(['capture-pane', '-p', '-J', '-S', '-', '-t', 'work']),
     ]);
@@ -751,6 +778,128 @@ test('start replaces a tmux server whose pane does not run the server', { skip }
   }
 });
 
+const BOOTING_STATUS = 'pidfile /s/p';
+
+test('start waits for a server that has not written its pid file yet', { skip }, async (t) => {
+  await reset();
+  await tmuxUp();
+  const booting = await spawnVictim(t, false, [SERVER_JS]);
+  const { status, stdout } = await runScript(['start'], {
+    env: {
+      STUB_PANE_PID: booting.pid,
+      STUB_STATUS: BOOTING_STATUS,
+      STUB_STATUS_LATE: `${BOOTING_STATUS}\npid ${booting.pid}`,
+      STUB_STATUS_LATE_AFTER: '3',
+    },
+  });
+  assert.equal(status, 0);
+  assert.match(stdout, /^pitwall is already running\n/);
+  const verbs = (await tmuxCalls()).map(verbOf);
+  assert.equal(verbs.includes('kill-server'), false);
+  assert.equal(verbs.includes('new-session'), false);
+  assert.equal(isAlive(booting.pid), true);
+});
+
+test('start replaces a booting pane once WAIT is over', { skip }, async (t) => {
+  await reset();
+  await tmuxUp();
+  await writeFile(LOGS.pane, `${BANNER}\n`);
+  const booting = await spawnVictim(t, false, [SERVER_JS]);
+  const began = Date.now();
+  const { status } = await runScript(['start'], {
+    env: { STUB_PANE_PID: booting.pid, STUB_STATUS: BOOTING_STATUS, WAIT: '1' },
+  });
+  assert.equal(status, 0);
+  assert.equal(Date.now() - began >= 900, true, 'waited for the pid file');
+  const verbs = (await tmuxCalls()).map(verbOf);
+  assert.deepEqual(verbs.slice(-3), ['kill-server', 'new-session', 'capture-pane']);
+});
+
+test(
+  'start replaces at once a pane held by a process that is not the server',
+  {
+    skip,
+  },
+  async (t) => {
+    await reset();
+    await tmuxUp();
+    await writeFile(LOGS.pane, `${BANNER}\n`);
+    const other = await spawnVictim(t);
+    const { status } = await runScript(['start'], {
+      env: { STUB_PANE_PID: other.pid, STUB_STATUS: BOOTING_STATUS, WAIT: '20' },
+    });
+    assert.equal(status, 0);
+    const verbs = (await tmuxCalls()).map(verbOf);
+    assert.deepEqual(verbs.slice(-3), ['kill-server', 'new-session', 'capture-pane']);
+  },
+);
+
+test('status says the server is starting while the pid file is missing', { skip }, async (t) => {
+  await reset();
+  await tmuxUp();
+  const booting = await spawnVictim(t, false, [SERVER_JS]);
+  const { status, stdout } = await runScript(['status'], {
+    env: { STUB_PANE_PID: booting.pid, STUB_STATUS: BOOTING_STATUS },
+  });
+  assert.equal(status, 0);
+  assert.match(stdout, /^pitwall is starting\n/);
+  assert.match(stdout, /\n {2}pane +pid \d+ is starting the server, /);
+  assert.doesNotMatch(stdout, /holds the tmux session/);
+});
+
+test(
+  'serve gives the server the variables of the user that share a setting name',
+  {
+    skip,
+  },
+  async () => {
+    await reset();
+    const mine = {
+      NAME: 'mine',
+      ROOT: '/mine',
+      NODE: '/mine/node',
+      PROJECTS: '/mine/p',
+      DIR: '/d',
+    };
+    await writeFile(LOGS.pane, `${BANNER}\n`);
+    const started = await runScript(['start'], { env: { ROOT: NARROW_ROOT }, raw: mine });
+    assert.equal(started.status, 0, started.stderr);
+    const paneEnv = await readFile(LOGS.tmuxEnv, 'utf8');
+    for (const [name, value] of Object.entries(mine)) {
+      assert.match(paneEnv, new RegExp(`^PITWALL_KEEP_${name}=${value}$`, 'm'), name);
+      assert.doesNotMatch(paneEnv, new RegExp(`^${name}=`, 'm'), name);
+    }
+
+    const keep = Object.fromEntries(
+      Object.entries(mine).map(([name, value]) => [`PITWALL_KEEP_${name}`, value]),
+    );
+    const { status, stderr } = await runScript(['serve'], {
+      env: { ROOT: NARROW_ROOT, NAME: 'configured' },
+      raw: keep,
+    });
+    assert.equal(status, 0, stderr);
+    const call = (await nodeCalls()).at(-1);
+    assert.deepEqual(call, [
+      SERVER_JS,
+      `--cwd=${NARROW_ROOT}`,
+      `--root=${NARROW_ROOT}`,
+      '--name=configured',
+    ]);
+    const serverEnv = await readFile(LOGS.nodeEnv, 'utf8');
+    for (const [name, value] of Object.entries(mine)) {
+      assert.match(serverEnv, new RegExp(`^${name}=${value}$`, 'm'), name);
+    }
+    assert.doesNotMatch(serverEnv, /^(PITWALL_KEEP_|PW_)/m);
+  },
+);
+
+test('a variable of the shell is still no setting', { skip }, async () => {
+  await reset();
+  const { status } = await runScript(['url'], { raw: { NAME: 'shell', ROOT: '/shell' } });
+  assert.equal(status, 0);
+  assert.deepEqual(await nodeCalls(), [[SERVER_JS, 'url', `--cwd=${HOME_DIR}`]]);
+});
+
 const START_FAILURES = {
   'a pane that finished without the login line': {
     pane: 'Error: listen EADDRINUSE\n',
@@ -773,7 +922,8 @@ const START_FAILURES = {
   'tmux failing to start': {
     pane: '',
     env: { STUB_TMUX_FAIL: 'new-session' },
-    error: /^could not start tmux\n$/,
+    error:
+      /^could not start tmux; if SESSION pitwall is already starting, another start may be running\n$/,
     cleaned: false,
   },
   'a failing list of the variables to strip': {
@@ -1892,6 +2042,13 @@ const CONFIG_CASES = {
       ].join('\n') + '\n',
     tail: LOCAL_NEXT,
   },
+  'a PROJECTS that leaves ROOT through .. is refused, one that stays is kept': {
+    before: '',
+    input: lines(NARROW_ROOT, `${APP_DIR}/../../home`, `${API_DIR}/../app`, 'remote'),
+    after: `ROOT=${NARROW_ROOT}\nPROJECTS=${API_DIR}/../app\n`,
+    stderr: `${APP_DIR}/../../home is not inside ROOT ${NARROW_ROOT}\n`,
+    tail: REMOTE_NEXT,
+  },
 };
 
 test('config saves the answers in .env and keeps the rest', { skip }, async () => {
@@ -2010,7 +2167,14 @@ test('.env.example documents every key and parses once uncommented', { skip }, a
     assert.equal(lines.filter((line) => line.includes(`${key}=`)).length, 1, key);
   }
   assert.match(example, /make VAR=value wins over this file/);
-  assert.match(example, /variables of your shell .* are ignored/);
+  assert.match(example, /Variables of your shell .*\n# or ROOT exported in .bashrc\) are not read/);
+  assert.match(example, /only a\n# leading ~ is replaced by HOME/);
+  assert.match(example, /PROJECTS and ARGS are split on spaces and take no quoting/);
+  assert.equal(
+    lines.slice(0, 9).every((line) => line.length <= 100),
+    true,
+    'the header fits 100 columns',
+  );
 
   await reset(lines.map((line) => line.replace(/^#([A-Z_]+=)/, '$1')).join('\n'));
   const { status, stderr } = await runScript(['url']);
@@ -2093,7 +2257,11 @@ const DOCTOR_LINES = {
   root: `✓ ROOT ${NARROW_ROOT}`,
   dir: `✓ DIR ${NARROW_ROOT}`,
   projects: '✓ PROJECTS 0 directories',
+  config: '✓ the server accepts these settings',
 };
+
+// The server is only asked about settings that nothing above has already refused.
+const CONFIG_BLOCKERS = ['node', 'session', 'root', 'dir', 'projects'];
 
 /** @typedef {Record<string, string | string[] | null>} DoctorChanges */
 
@@ -2104,6 +2272,12 @@ const DOCTOR_LINES = {
 function doctorOutput(changes) {
   /** @type {Record<string, string | string[] | null>} */
   const merged = { ...DOCTOR_LINES, ...changes };
+  const blocked = CONFIG_BLOCKERS.some((key) =>
+    [merged[key]].flat().some((line) => line?.startsWith('✗')),
+  );
+  if (blocked && !('config' in changes)) {
+    merged.config = null;
+  }
   const lines = Object.values(merged).flatMap((line) => (line === null ? [] : [line].flat()));
   const failed = lines.filter((line) => line.startsWith('✗')).length;
   const summary = failed > 0 ? `doctor: ${failed} failed` : 'doctor: all checks passed';
@@ -2234,7 +2408,41 @@ const DOCTOR_CASES = {
       await mkdir(CLAUDE_HOME, { recursive: true });
       await writeFile(join(CLAUDE_HOME, 'settings.json'), '{"apiKeyHelper": "/usr/bin/key"}');
     },
-    lines: { signIn: `✓ Claude Code sign in: apiKeyHelper in ${CLAUDE_HOME}/settings.json` },
+    lines: {
+      signIn: `! Claude Code sign in: apiKeyHelper in ${CLAUDE_HOME}/settings.json, not run here, so not checked; run \`claude -p hi\` to see whether it works`,
+    },
+  },
+  'an empty apiKeyHelper': {
+    signedIn: false,
+    setup: async () => {
+      await mkdir(CLAUDE_HOME, { recursive: true });
+      await writeFile(join(CLAUDE_HOME, 'settings.json'), '{"apiKeyHelper": ""}');
+    },
+    lines: { signIn: `✗ ${NO_SIGN_IN}` },
+  },
+  'an apiKeyHelper beside a credentials file': {
+    setup: async () => {
+      await writeFile(join(CLAUDE_HOME, 'settings.json'), '{"apiKeyHelper": "/usr/bin/key"}');
+    },
+  },
+  'a server that refuses the settings': {
+    env: {
+      STUB_STATUS_ERROR: 'pitwall: --cwd /elsewhere is outside --root /narrow\n\nusage: pitwall',
+    },
+    lines: {
+      config:
+        '✗ the server refuses these settings: pitwall: --cwd /elsewhere is outside --root /narrow; fix: correct the settings in .env',
+    },
+  },
+  'a .env with a bad line keeps the lines that parse': {
+    envFile: 'SESSION=work\nNAME="unclosed',
+    lines: {
+      session: '✓ SESSION work (tmux server pw-work)',
+      state: `✓ state directory ${join(STATE_DIR, 'instances', 'work')} does not exist yet, the server creates it with mode 0700`,
+      socket: `✓ socket path is ${socketBytes(join(STATE_DIR, 'instances', 'work'))} of ${SOCKET_LIMIT} bytes`,
+      server: '✓ tmux server pw-work is not running',
+      envFile: `✗ .env line 2: missing closing "; fix: correct that in ${ENV_FILE}`,
+    },
   },
   'settings without an apiKeyHelper': {
     signedIn: false,
@@ -2613,7 +2821,10 @@ test(
           `${name}: ${secret}`,
         );
       }
-      assert.deepEqual(await nodeCalls(), [], `${name}: doctor never starts the server CLI`);
+      const asksServer = /the server (accepts|refuses) these settings/.test(expected);
+      const calls = await nodeCalls();
+      assert.equal(calls.length, asksServer ? 1 : 0, `${name}: only status asks the server CLI`);
+      assert.equal(calls[0]?.[1] ?? 'status', 'status', name);
       const hasServerLine = (options.lines ?? {}).server !== null;
       const readsTag = options.tmux !== false && hasServerLine;
       assert.deepEqual(

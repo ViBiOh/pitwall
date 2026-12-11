@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
+import { PAST_REFRESH_MAX_PAGES } from '../../src/web/js/constants.js';
 import { createPastLoader } from '../../src/web/js/lib/past-loader.js';
 import { createStore, initialState, reducer } from '../../src/web/js/lib/store.js';
 import { pastSession } from './helpers/events.js';
@@ -168,6 +169,34 @@ describe('past list loader', () => {
       [store.getState().past.hasMore, store.getState().past.nextOffset],
       [true, 150],
     );
+  });
+
+  it('keeps the part of a long list that the page cap leaves out', async () => {
+    const held = ids(700);
+    store.dispatch({
+      type: 'past/loaded',
+      cwd: null,
+      archived: false,
+      append: false,
+      items: held.map((sessionId) => pastSession({ id: sessionId })),
+      hasMore: true,
+      nextOffset: 700,
+    });
+    const refresh = loader.load(false);
+    for (let index = 0; index < PAST_REFRESH_MAX_PAGES; index++) {
+      assert.deepEqual([calls[index].offset, calls[index].limit], [index * 100, 100]);
+      calls[index].resolve(
+        page(held.slice(index * 100, index * 100 + 100), index * 100 + 100, true),
+      );
+      await settle();
+    }
+    await refresh;
+    assert.deepEqual(listed(), held);
+    assert.deepEqual(
+      [store.getState().past.hasMore, store.getState().past.nextOffset],
+      [true, 700],
+    );
+    assert.equal(calls.length, PAST_REFRESH_MAX_PAGES);
   });
 
   it('refreshes a short list with one page', async () => {

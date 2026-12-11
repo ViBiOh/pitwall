@@ -71,6 +71,9 @@ export function sendError(res, err) {
   res.end(payload);
 }
 
+const payloadTooLarge = () =>
+  new HttpError(HTTP_STATUS.PAYLOAD_TOO_LARGE, 'payload_too_large', 'Request body is too large');
+
 /**
  * @param {IncomingMessage} req
  * @param {{limit: number}} options
@@ -90,11 +93,7 @@ export function assertBodyAllowed(req, { limit }) {
     );
   }
   if (Number(length) > limit) {
-    throw new HttpError(
-      HTTP_STATUS.PAYLOAD_TOO_LARGE,
-      'payload_too_large',
-      'Request body is too large',
-    );
+    throw payloadTooLarge();
   }
 }
 
@@ -120,13 +119,7 @@ export function readJson(req, { limit }) {
       }
       req.off('data', onData);
       req.off('end', onEnd);
-      reject(
-        new HttpError(
-          HTTP_STATUS.PAYLOAD_TOO_LARGE,
-          'payload_too_large',
-          'Request body is too large',
-        ),
-      );
+      reject(payloadTooLarge());
     }
 
     function onEnd() {

@@ -692,3 +692,53 @@ test('a failed read frees its slot and is not remembered', async () => {
   await history.loadHistoryEvents('bad0', PROJECT_A);
   assert.equal(messageCalls.filter(({ sessionId }) => sessionId === 'bad0').length, 1);
 });
+
+test('a project scan that ends after invalidateProjects does not fill the cache', async () => {
+  const fake = setup({ past: [info(1)] });
+  const list = fake.agent.listSessions;
+  /** @type {(() => void) | undefined} */
+  let release;
+  let blocked = true;
+  fake.agent.listSessions = async (options) => {
+    const rows = await list(options);
+    if (blocked) {
+      blocked = false;
+      await new Promise((resolve) => {
+        release = () => resolve(undefined);
+      });
+    }
+    return rows;
+  };
+  const scanning = fake.history.recentProjects(new Set());
+  await waitFor(() => release !== undefined, 'the scan to start');
+  fake.history.invalidateProjects();
+  release?.();
+  assert.deepEqual(await scanning, [PROJECT_A]);
+  await fake.history.recentProjects(new Set());
+  assert.equal(fake.listCalls.length, 2);
+});
+
+test('concurrent image requests for one session share a single transcript read', async () => {
+  const data = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64');
+  const message = {
+    type: 'user',
+    uuid: 'u1',
+    message: {
+      role: 'user',
+      content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data } }],
+    },
+  };
+  const fake = setup({ past: [info(1)], messages: { 'id-1': [message] } });
+  const results = await Promise.all([
+    fake.history.loadImage('id-1', PROJECT_A, 'u1', 0),
+    fake.history.loadImage('id-1', PROJECT_A, 'u1', 0),
+    fake.history.loadImage('id-1', PROJECT_A, 'u1', 0),
+  ]);
+  assert.equal(
+    results.every((result) => result?.mediaType === 'image/png'),
+    true,
+  );
+  assert.equal(fake.messageCalls.length, 1);
+  await fake.history.loadImage('id-1', PROJECT_A, 'u1', 0);
+  assert.equal(fake.messageCalls.length, 2);
+});

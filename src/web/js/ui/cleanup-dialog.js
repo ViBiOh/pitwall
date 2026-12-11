@@ -116,7 +116,10 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
     includeRow.hidden = values.action !== 'delete';
     includeInput.disabled = includeRow.hidden;
     includeInput.checked = values.includeArchived;
-    count.textContent = previewText(preview, values.action, cap);
+    const summary = previewText(preview, values.action, cap);
+    if (count.textContent !== summary) {
+      count.textContent = summary;
+    }
     count.className = preview.status === 'error' ? 'cleanup-count is-error' : 'cleanup-count';
     typingRow.hidden = !typing;
     typingInput.disabled = !typing;

@@ -1,4 +1,9 @@
-import { HTTP_NO_CONTENT, HTTP_UNAUTHORIZED, REQUEST_TIMEOUT_MS } from '../constants.js';
+import {
+  HTTP_NO_CONTENT,
+  HTTP_UNAUTHORIZED,
+  REQUEST_TIMEOUT_MS,
+  UPLOAD_TIMEOUT_MS,
+} from '../constants.js';
 import { attachmentFields } from '../lib/attachment-types.js';
 
 /** @typedef {import('../../../protocol.js').ServerInfo} ServerInfo */
@@ -50,12 +55,14 @@ export function explain(err) {
  * @param {() => string|null} deps.getToken
  * @param {() => void} [deps.onUnauthorized] called when the server refuses the token
  * @param {number} [deps.timeoutMs]
+ * @param {number} [deps.uploadTimeoutMs] for the requests that carry attachments
  */
 export function createApi({
   fetch: doFetch,
   getToken,
   onUnauthorized = () => {},
   timeoutMs = REQUEST_TIMEOUT_MS,
+  uploadTimeoutMs = UPLOAD_TIMEOUT_MS,
 }) {
   /**
    * @param {string} method
@@ -63,9 +70,17 @@ export function createApi({
    * @param {unknown} [body]
    * @param {boolean} [authenticated] false for the login call, which has no token yet
    * @param {boolean} [binary] the answer is a file, not JSON; errors are JSON either way
+   * @param {number} [limitMs] how long the whole exchange may take
    * @returns {Promise<any>}
    */
-  async function request(method, path, body, authenticated = true, binary = false) {
+  async function request(
+    method,
+    path,
+    body,
+    authenticated = true,
+    binary = false,
+    limitMs = timeoutMs,
+  ) {
     /** @type {Record<string, string>} */
     const headers = authenticated ? { Authorization: `Bearer ${getToken() ?? ''}` } : {};
     if (body !== undefined) {
@@ -76,7 +91,7 @@ export function createApi({
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, timeoutMs);
+    }, limitMs);
     try {
       return await exchange(method, path, headers, body, controller.signal, authenticated, binary);
     } catch (err) {
@@ -129,7 +144,7 @@ export function createApi({
       if (signal.aborted) {
         throw new ApiError(0, 'network', 'Cannot reach the server');
       }
-      payload = null;
+      payload = undefined;
     }
     if (response.status === HTTP_UNAUTHORIZED && authenticated) {
       onUnauthorized();
@@ -144,8 +159,18 @@ export function createApi({
           : `Request failed (${response.status})`,
       );
     }
+    if (payload === undefined) {
+      throw new ApiError(response.status, 'bad_response', 'The server sent an unexpected answer');
+    }
     return payload;
   }
+
+  /**
+   * @param {{images?: unknown[], files?: unknown[]}} body
+   * @returns {number}
+   */
+  const limitFor = (body) =>
+    (body.images?.length ?? 0) + (body.files?.length ?? 0) > 0 ? uploadTimeoutMs : timeoutMs;
 
   /** @param {string} sessionId */
   const session = (sessionId) => `/api/sessions/${encodeURIComponent(sessionId)}`;
@@ -164,7 +189,7 @@ export function createApi({
      * @param {CreateSessionBody} body
      * @returns {Promise<{session: SessionSummary}>}
      */
-    createSession: (body) => request('POST', '/api/sessions', body),
+    createSession: (body) => request('POST', '/api/sessions', body, true, false, limitFor(body)),
     /**
      * @param {string} sessionId
      * @param {string} text
@@ -179,7 +204,7 @@ export function createApi({
         ...attachmentFields(attachments),
         ...(shell && { shell: true }),
       };
-      return request('POST', `${session(sessionId)}/messages`, body);
+      return request('POST', `${session(sessionId)}/messages`, body, true, false, limitFor(body));
     },
     /** @param {string} sessionId */
     interrupt: (sessionId) => request('POST', `${session(sessionId)}/interrupt`, {}),

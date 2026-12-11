@@ -152,3 +152,14 @@ export function resetReconcile(container) {
   registries.delete(container);
   container.textContent = '';
 }
+
+/**
+ * @param {EventTarget|null} target
+ * @returns {boolean} whether it takes typed text, so a shortcut or a focus move must leave it alone
+ */
+export function isEditable(target) {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+  );
+}

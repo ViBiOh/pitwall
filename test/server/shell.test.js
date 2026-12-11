@@ -230,6 +230,45 @@ test('a background job that keeps the pipes open does not hold the result', asyn
   assert.equal(alive(job), true);
 });
 
+test('close stops a job that a command left running in the background', async (t) => {
+  const { shell } = await runner(t, { drainMs: 50, killGraceMs: 100 });
+  const result = await shell.run('sleep 30 & echo $!').promise;
+  const job = Number(result.stdout.trim());
+  t.after(() => {
+    try {
+      process.kill(job, 'SIGKILL');
+    } catch {
+      // gone already
+    }
+  });
+  assert.equal(alive(job), true);
+  shell.close();
+  await waitFor(() => !alive(job), 'the background job to be gone');
+});
+
+test('a group whose jobs all ended is forgotten, so close signals nothing', async (t) => {
+  /** @type {[number, NodeJS.Signals | 0][]} */
+  const signals = [];
+  const { shell } = await runner(t, {
+    drainMs: 50,
+    probeMs: 20,
+    killProcess: (pid, signal) => {
+      signals.push([pid, signal]);
+      process.kill(pid, signal);
+    },
+  });
+  const result = await shell.run('sleep 0.2 & echo $!').promise;
+  const job = Number(result.stdout.trim());
+  await waitFor(() => !alive(job), 'the background job to end');
+  const probed = signals.length;
+  await waitFor(() => signals.length > probed, 'a probe after the job ended');
+  shell.close();
+  assert.deepEqual(
+    signals.filter(([, signal]) => signal !== 0),
+    [],
+  );
+});
+
 test('a shell or directory that does not exist gives a result, never a throw', async (t) => {
   const cwd = await makeTmpDir(t);
   const cases = {

@@ -1,4 +1,5 @@
 import { oneLine, revealInvisible } from '../lib/format.js';
+import { createPendingPick } from '../lib/pending-pick.js';
 import { make } from './dom.js';
 
 /** @typedef {import('../lib/models.js').Choice} Choice */
@@ -14,9 +15,7 @@ export function createChoiceSelect({ name, className, onChange }) {
     make('select', { class: `mode-select ${className}`, 'aria-label': name })
   );
   let optionsKey = '';
-  let confirmed = '';
-  /** @type {string|null} */
-  let picked = null;
+  const pick = createPendingPick();
   /** @type {Choice[]} */
   let shown = [];
 
@@ -27,15 +26,12 @@ export function createChoiceSelect({ name, className, onChange }) {
 
   select.addEventListener('change', async () => {
     const choice = select.value;
-    picked = choice;
+    const ticket = pick.begin(choice);
     syncTitle();
-    const outcome = await onChange(choice);
-    if (outcome === null) {
-      picked = null;
-      select.value = confirmed;
+    const restored = pick.settle(ticket, await onChange(choice));
+    if (restored !== null) {
+      select.value = restored;
       syncTitle();
-    } else {
-      picked = outcome;
     }
   });
 
@@ -64,12 +60,7 @@ export function createChoiceSelect({ name, className, onChange }) {
           ),
         );
       }
-      // The pick stays on screen until the server's own report catches up with it or moves elsewhere.
-      if (picked !== null && (reported === picked || reported !== confirmed)) {
-        picked = null;
-      }
-      confirmed = reported;
-      select.value = picked ?? reported;
+      select.value = pick.show(reported);
       syncTitle();
     },
   };

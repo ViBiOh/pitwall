@@ -5,6 +5,8 @@ set -euo pipefail
 CONFIG_KEYS=(DIR ROOT PROJECTS MODE NAME SESSION ARGS ENV_DENY)
 SETTING_NAMES=("${CONFIG_KEYS[@]}" NODE WAIT LAST FOLLOW)
 CHECK=''
+LENIENT=''
+ENV_PROBLEM=''
 DEFAULT_SESSION=pitwall
 RESERVED_SESSION=default
 SESSION_PATTERN='^[A-Za-z0-9_-]{1,32}$'
@@ -14,6 +16,7 @@ LISTEN_FLAGS=(--port --url-port --socket)
 LOGIN_MARKER='login link:'
 TMUX_LABEL_PREFIX=pw-
 TAG_OPTION='@pitwall'
+KEEP_PREFIX=PITWALL_KEEP_
 STATE_APP_DIR=pitwall
 STATE_INSTANCES_DIR=instances
 SDK_PACKAGE='node_modules/@anthropic-ai/claude-agent-sdk/package.json'
@@ -127,22 +130,34 @@ is_config_key() {
   return 1
 }
 
+# Prints the value without its quotes, or on failure what is wrong with it.
 unquote() {
   local value="$1" quote inner
   case "$value" in
     \"* | \'*)
       quote="${value:0:1}"
       if [[ "${#value}" -lt 2 || "${value: -1}" != "$quote" ]]; then
-        die ".env line $2: missing closing $quote"
+        printf '.env line %s: missing closing %s' "$2" "$quote"
+        return 1
       fi
       inner="${value:1:${#value}-2}"
       if [[ "$inner" == *"$quote"* ]]; then
-        die ".env line $2: unexpected $quote inside a quoted value"
+        printf '.env line %s: unexpected %s inside a quoted value' "$2" "$quote"
+        return 1
       fi
       value="$inner"
       ;;
   esac
   printf '%s' "$value"
+}
+
+# A problem in .env stops the command, except in a lenient load, which keeps the problems of the
+# lines it skips in ENV_PROBLEM.
+env_error() {
+  if [[ -z "$LENIENT" ]]; then
+    die "$1"
+  fi
+  ENV_PROBLEM+="${ENV_PROBLEM:+; }$1"
 }
 
 load_env_line() {
@@ -152,15 +167,18 @@ load_env_line() {
     return 0
   fi
   if [[ "$line" != *=* ]]; then
-    die ".env line $number: expected KEY=VALUE"
+    env_error ".env line $number: expected KEY=VALUE"
+    return 0
   fi
   key="$(trim "${line%%=*}")"
   if ! is_config_key "$key"; then
-    die ".env line $number: unknown key $(printf '%q' "$key"); the keys are ${CONFIG_KEYS[*]}"
+    env_error ".env line $number: unknown key $(printf '%q' "$key"); the keys are ${CONFIG_KEYS[*]}"
+    return 0
   fi
   # Explicit, because doctor runs this where a failing substitution does not stop the function.
   if ! value="$(unquote "$(trim "${line#*=}")" "$number")"; then
-    exit 1
+    env_error "$value"
+    return 0
   fi
   if [[ "$GIVEN" != *" $key "* ]]; then
     printf -v "$key" '%s' "$value"
@@ -174,7 +192,8 @@ load_env_file() {
     return 0
   fi
   if [[ ! -f "$ENV_FILE" || ! -r "$ENV_FILE" ]]; then
-    die ".env is not a readable file: $ENV_FILE"
+    env_error ".env is not a readable file: $ENV_FILE"
+    return 0
   fi
   while IFS= read -r line; do
     number=$((number + 1))
@@ -186,6 +205,29 @@ set_default() {
   if [[ -z "${!1+set}" ]]; then
     printf -v "$1" '%s' "$2"
   fi
+}
+
+# load_config unsets the setting names, which removes them from the environment of every program
+# this script starts. The values the user exported go in PITWALL_KEEP_<NAME> instead, which the
+# tmux pane carries to cmd_serve, where restore_user_environment gives them back to the server.
+keep_user_environment() {
+  local name
+  for name in "${SETTING_NAMES[@]}"; do
+    if [[ -n "${!name+set}" ]]; then
+      export "$KEEP_PREFIX$name=${!name}"
+    fi
+  done
+}
+
+restore_user_environment() {
+  local name kept
+  for name in "${SETTING_NAMES[@]}"; do
+    kept="$KEEP_PREFIX$name"
+    if [[ -n "${!kept+set}" ]]; then
+      export "$name=${!kept}"
+      unset "$kept"
+    fi
+  done
 }
 
 # The names are too generic to trust (NAME and PROJECTS are set in many shells), so a variable
@@ -218,14 +260,17 @@ load_config() {
   set_default FOLLOW ''
 }
 
-# doctor reports a .env it cannot parse as a finding, then goes on without it.
+# The lines of .env that parse still apply and the others are skipped, so a typo does not keep
+# stop, status, logs and attach from finding the server. doctor reports the problems as findings
+# (argument "report"), the other commands warn.
 load_config_lenient() {
-  if ENV_PROBLEM="$(load_config 2>&1)"; then
-    ENV_PROBLEM=''
-  else
-    ENV_FILE=''
-  fi
+  LENIENT=1
+  ENV_PROBLEM=''
   load_config
+  LENIENT=''
+  if [[ -n "$ENV_PROBLEM" && "${1:-}" != report ]]; then
+    echo "warning: $ENV_PROBLEM; the lines with a problem are ignored" >&2
+  fi
 }
 
 check_session() {
@@ -351,8 +396,10 @@ add_words() {
 # SESSION gets one of its own, so two servers never share a socket, token or log.
 build_server_args() {
   local dir root word
-  dir="$(expand_home "$DIR" DIR)"
-  root="$(expand_home "$ROOT" ROOT)"
+  # Explicit exits, because doctor runs this where a failing substitution does not stop the function.
+  if ! dir="$(expand_home "$DIR" DIR)" || ! root="$(expand_home "$ROOT" ROOT)"; then
+    exit 1
+  fi
   if [[ -z "$dir" ]]; then
     dir="$root"
   fi
@@ -365,7 +412,9 @@ build_server_args() {
   set -f
   # shellcheck disable=SC2086
   for word in $PROJECTS; do
-    expand_home "$word" PROJECTS >/dev/null
+    if ! expand_home "$word" PROJECTS >/dev/null; then
+      exit 1
+    fi
   done
   set +f
   # --flag=value, so that a value that starts with a dash is never taken for a flag
@@ -472,6 +521,37 @@ pane_runs_server() {
   [[ "$(pane_field pane_pid)" == "$INFO_PID" ]]
 }
 
+# The server writes its pid file only once it listens, so a pane that was just started has none
+# yet. It is booting when its process is alive, is the script or the server of this checkout, and
+# the pid file names no server. Needs read_tag and read_server_info first.
+pane_is_booting() {
+  local pid args
+  if [[ "$TAG_STATE" != ours || -n "$INFO_PID" ]]; then
+    return 1
+  fi
+  if [[ "$(pane_field pane_dead)" == 1 ]]; then
+    return 1
+  fi
+  pid="$(pane_field pane_pid)"
+  if [[ ! "$pid" =~ ^[0-9]+$ ]] || ! kill -0 "$pid" 2>/dev/null; then
+    return 1
+  fi
+  if ! args="$(ps -o args= -p "$pid" 2>/dev/null)"; then
+    return 1
+  fi
+  [[ "$args" == *"$SELF"* || "$args" == *"$SERVER_JS"* ]]
+}
+
+# Waits, for at most WAIT seconds, until the booting server has written its pid file.
+wait_for_boot() {
+  local tries=$((WAIT * 5))
+  while [[ "$tries" -gt 0 ]] && pane_is_booting; do
+    sleep 0.2
+    tries=$((tries - 1))
+    read_server_info
+  done
+}
+
 print_url() {
   build_server_args
   "$NODE" "$SERVER_JS" url "${SERVER_ARGS[@]}"
@@ -528,11 +608,13 @@ start_pane() {
   read -r -a stripped <<<"$flags"
   # -f /dev/null: the user's tmux.conf can load plugins such as tmux-continuum, which restore a
   # saved session over the pane and leave a shell where the server should run.
+  # The tag comes first, in the same tmux invocation, so that a start or stop that runs at the same
+  # time finds a tagged server as early as possible.
   if ! env -u TMUX -u TMUX_PANE "${stripped[@]}" PITWALL_SELF="$SELF" \
     tmux -L "$(tmux_label)" -f /dev/null new-session -d -s "$SESSION" -c "$CHECKOUT" "$PANE_COMMAND" \; \
-    set-option -g remain-on-exit on \; \
-    set-option -g "$TAG_OPTION" "$(tag_value)"; then
-    die 'could not start tmux'
+    set-option -g "$TAG_OPTION" "$(tag_value)" \; \
+    set-option -g remain-on-exit on; then
+    die "could not start tmux; if SESSION $SESSION is already starting, another start may be running"
   fi
 }
 
@@ -601,6 +683,7 @@ cmd_start() {
   refuse_unowned
   if [[ "$TAG_STATE" == ours ]]; then
     read_server_info
+    wait_for_boot
     if pane_runs_server; then
       echo 'pitwall is already running'
       print_url
@@ -698,6 +781,10 @@ status_pane_row() {
   if [[ "$TAG_STATE" != ours || "$(pane_field pane_dead)" == 1 ]] || pane_runs_server; then
     return 0
   fi
+  if pane_is_booting; then
+    status_row pane "pid $(pane_field pane_pid) is starting the server, which has not written its pid file yet"
+    return 0
+  fi
   status_row pane "pid $(pane_field pane_pid) holds the tmux session, not the server (make start$(session_suffix) replaces it)"
 }
 
@@ -710,7 +797,11 @@ cmd_status() {
   suffix="$(session_suffix)"
   pid="$INFO_PID"
   if [[ -z "$pid" ]]; then
-    echo 'pitwall is not running'
+    if pane_is_booting; then
+      echo 'pitwall is starting'
+    else
+      echo 'pitwall is not running'
+    fi
     if [[ -n "$INFO_STALE" ]]; then
       status_row pidfile "$INFO_PIDFILE names pid $INFO_STALE, which is not a pitwall server (ignored)"
     fi
@@ -769,8 +860,9 @@ cmd_attach() {
   exec env -u TMUX -u TMUX_PANE tmux -L "$(tmux_label)" attach -t "$SESSION"
 }
 
-# Runs in the tmux pane. exec makes the pane pid the server pid, and the settings are removed
-# from the environment so that the programs the server starts never see them.
+# Runs in the tmux pane. exec makes the pane pid the server pid, and the settings of this script
+# are removed from the environment so that the programs the server starts never see them; the
+# variables of the same names that the user exported come back.
 cmd_serve() {
   local node name
   check_session
@@ -784,6 +876,7 @@ cmd_serve() {
   for name in "${SETTING_NAMES[@]}"; do
     unset "PW_$name"
   done
+  restore_user_environment
   exec "$node" "$SERVER_JS" "${SERVER_ARGS[@]}"
 }
 
@@ -863,8 +956,16 @@ signin_source() {
     printf 'ANTHROPIC_API_KEY is set'
   elif [[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
     printf 'CLAUDE_CODE_OAUTH_TOKEN is set'
-  elif [[ -f "$dir/settings.json" ]] && grep -q '"apiKeyHelper"' "$dir/settings.json" 2>/dev/null; then
-    printf 'apiKeyHelper in %s/settings.json' "$dir"
+  else
+    return 1
+  fi
+}
+
+# A helper command is a sign in that doctor cannot judge without running it, which it never does.
+signin_helper() {
+  local dir="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
+  if [[ -f "$dir/settings.json" ]] && grep -Eq '"apiKeyHelper"[[:space:]]*:[[:space:]]*"[^"]' "$dir/settings.json" 2>/dev/null; then
+    printf '%s/settings.json' "$dir"
   else
     return 1
   fi
@@ -874,6 +975,10 @@ doctor_signin() {
   local found
   if found="$(signin_source)"; then
     doctor_ok "Claude Code sign in: $found"
+    return 0
+  fi
+  if found="$(signin_helper)"; then
+    doctor_note "Claude Code sign in: apiKeyHelper in $found, not run here, so not checked; run \`claude -p hi\` to see whether it works"
     return 0
   fi
   if command -v claude >/dev/null 2>&1; then
@@ -909,9 +1014,12 @@ socket_path_limit() {
   fi
 }
 
+# wc counts bytes in every bash version, where ${#1} under LC_ALL=C crashes bash 3.2. BSD wc pads
+# its count with spaces.
 byte_length() {
-  local LC_ALL=C
-  printf '%s' "${#1}"
+  local count
+  count="$(printf '%s' "$1" | LC_ALL=C wc -c)"
+  printf '%s' "${count//[[:space:]]/}"
 }
 
 doctor_state_dir() {
@@ -1063,9 +1171,32 @@ doctor_directories() {
   doctor_projects
 }
 
+# status parses the flags exactly as start does (DIR inside ROOT, MODE, ENV_DENY, ARGS), and then
+# only reads the pid file: it starts no server and mints no login link. Explicit tests, because
+# errexit does not apply inside the substitution that runs this.
+server_config_problem() {
+  build_server_args
+  if ! "$NODE" "$SERVER_JS" status "${SERVER_ARGS[@]}" 2>&1 >/dev/null; then
+    return 1
+  fi
+}
+
+doctor_server_config() {
+  local problem
+  if [[ -z "$NODE_USABLE" || -z "$SESSION_VALID" ]]; then
+    return 0
+  fi
+  if ! problem="$(server_config_problem 2>&1)"; then
+    doctor_bad "the server refuses these settings: ${problem%%$'\n'*}; fix: correct the settings in .env"
+    return 0
+  fi
+  doctor_ok 'the server accepts these settings'
+}
+
 # Every check runs, whatever the ones before found. Nothing here calls the model or prints a
 # secret: the sign in is judged by what exists, never by what it holds.
 cmd_doctor() {
+  local before
   doctor_node
   doctor_tmux
   doctor_dependencies
@@ -1074,7 +1205,12 @@ cmd_doctor() {
   doctor_state
   doctor_tmux_server
   doctor_env_file
+  before="$DOCTOR_FAILURES"
   doctor_directories
+  # A setting already reported above would only be reported a second time by the server.
+  if [[ "$DOCTOR_FAILURES" -eq "$before" ]]; then
+    doctor_server_config
+  fi
   if [[ "$DOCTOR_FAILURES" -gt 0 ]]; then
     echo "doctor: $DOCTOR_FAILURES failed"
     return 1
@@ -1139,6 +1275,16 @@ refuse_answer() {
   fi
 }
 
+# Prints the directory $1 without .., symbolic links or doubled slashes, as the server resolves it
+# with realpath, so that paths are compared by what they are and not by how they are written.
+physical_path() {
+  local physical
+  if ! physical="$(CDPATH='' cd -P -- "$1" 2>/dev/null && pwd -P)"; then
+    physical="$1"
+  fi
+  printf '%s' "$physical"
+}
+
 ask_root() {
   local path current="$ROOT"
   if [[ -z "$current" ]]; then
@@ -1157,7 +1303,8 @@ ask_root() {
     break
   done
   NEW_ROOT="$ANSWER"
-  ROOT_PATH="${path%/}"
+  ROOT_PATH="$(physical_path "$path")"
+  ROOT_PATH="${ROOT_PATH%/}"
   if is_home "$path"; then
     echo 'note: ROOT is your home directory; a narrower one keeps sessions out of the rest'
   fi
@@ -1179,6 +1326,7 @@ projects_problem() {
       printf '%s is not a directory' "$word"
       return 1
     fi
+    path="$(physical_path "$path")"
     path="${path%/}"
     if [[ "$path" != "$ROOT_PATH" && "$path/" != "$ROOT_PATH/"* ]]; then
       set +f
@@ -1449,6 +1597,7 @@ main() {
   if [[ "$#" -gt 0 ]]; then
     shift
   fi
+  keep_user_environment
   case "$command" in
     help | -h | --help)
       usage
@@ -1464,11 +1613,12 @@ main() {
       if [[ -n "$CHECK" && "$command" != status ]]; then
         die '--check only applies to status'
       fi
-      if [[ "$command" == doctor ]]; then
-        load_config_lenient
-      else
-        load_config
-      fi
+      case "$command" in
+        doctor) load_config_lenient report ;;
+        # stop stays strict: a skipped SESSION line would make it stop another instance
+        status | logs | attach) load_config_lenient ;;
+        *) load_config ;;
+      esac
       "cmd_$command"
       ;;
     *)

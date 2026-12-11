@@ -55,6 +55,9 @@ function inFlagSequence(points, index) {
   let first = index;
   while (first > 0 && isTag(points[first - 1])) {
     first -= 1;
+    if (index - first > TAG_RUN_MAX) {
+      return false;
+    }
   }
   if (points[first - 1] !== BLACK_FLAG) {
     return false;
@@ -63,7 +66,8 @@ function inFlagSequence(points, index) {
   while (
     last < points.length &&
     isTag(points[last]) &&
-    points[last].codePointAt(0) !== TAG_CANCEL
+    points[last].codePointAt(0) !== TAG_CANCEL &&
+    last - first <= TAG_RUN_MAX
   ) {
     last += 1;
   }

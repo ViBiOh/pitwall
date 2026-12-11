@@ -187,6 +187,43 @@ describe('mcp panel actions', () => {
     assert.equal(button('db', 'reconnect').textContent, 'Reconnect');
   });
 
+  it('gives the focus back to the button a keyboard user pressed once the call ends', async () => {
+    holdReconnect = () => {};
+    show([server('db', 'failed', { error: 'x' })]);
+    button('db', 'reconnect').focus();
+    button('db', 'reconnect').click();
+    await settle();
+    holdReconnect();
+    await settle();
+    assert.equal(focused(), button('db', 'reconnect'));
+  });
+
+  it('does not take the focus from where the user moved meanwhile', async () => {
+    holdReconnect = () => {};
+    show([server('db', 'failed', { error: 'x' })]);
+    button('db', 'reconnect').focus();
+    button('db', 'reconnect').click();
+    await settle();
+    const elsewhere = document.createElement('input');
+    elsewhere.focus();
+    holdReconnect();
+    await settle();
+    assert.equal(focused(), elsewhere);
+  });
+
+  it('drops the answer of a call that finishes after another session came on screen', async () => {
+    holdReconnect = () => {};
+    reconnectResult = { ok: false, code: 'failed', message: 'Session A broke' };
+    show([server('db', 'failed', { error: 'x' })], { session: 'a' });
+    button('db', 'reconnect').click();
+    await settle();
+    show([server('db', 'failed', { error: 'x' })], { session: 'b' });
+    holdReconnect();
+    await settle();
+    assert.equal(row('db').querySelector('[role="alert"]'), null);
+    assert.equal(button('db', 'reconnect').hasAttribute('disabled'), false);
+  });
+
   it('shows a refusal as an alert on that server and clears it on the next try', async () => {
     reconnectResult = { ok: false, code: 'rate_limited', message: 'Wait a moment' };
     show([server('db', 'failed', { error: 'x' })]);

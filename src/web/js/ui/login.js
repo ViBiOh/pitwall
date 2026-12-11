@@ -49,7 +49,9 @@ export function createLogin({ onSubmit }) {
      */
     update(message, name) {
       error.hidden = message === null;
-      setChildren(error, message ?? '');
+      if (error.textContent !== (message ?? '')) {
+        setChildren(error, message ?? '');
+      }
       hostLabel.hidden = name === null;
       setChildren(hostLabel, name ?? '');
     },

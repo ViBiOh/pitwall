@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readdir, rm } from 'node:fs/promises';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createCleanup } from '../../src/server/cleanup.js';
@@ -537,5 +537,38 @@ test('a bulk run that does nothing says nothing changed', async () => {
   assert.deepEqual(lines, [
     `warn history delete skipped ${idOf(1)}: EACCES: permission denied`,
     'info history delete: 0 sessions',
+  ]);
+});
+
+test('remove counts the delete as done when the leftovers cannot be removed', async () => {
+  const projectsDir = join(await makeFileTmpDir(), 'projects');
+  await writeFile(projectsDir, 'not a directory');
+  const { cleanup, lines, changes } = await setup({ past: [row(1)], failDelete: [1], projectsDir });
+  await cleanup.remove(idOf(1));
+  assert.equal(changes.count, 1);
+  assert.match(lines[0], /^warn deleted session .* and the leftovers stay \(ENOTDIR/);
+  assert.equal(lines[1], 'info history delete: 1 session');
+});
+
+test('a bulk run skips a session that was touched after it listed the sessions', async () => {
+  const { cleanup, agent, past, lines, mutations } = await setup({
+    past: [row(1), row(2), row(3)],
+  });
+  const archive = agent.archiveSession;
+  agent.archiveSession = async (sessionId, options) => {
+    past[1].lastModified = NOW - 10_000;
+    return archive(sessionId, options);
+  };
+  assert.deepEqual(await cleanup.run({ action: 'archive', olderThanDays: 1 }), {
+    count: 2,
+    ids: [idOf(1), idOf(3)],
+  });
+  assert.deepEqual(
+    mutations.map(({ sessionId }) => sessionId),
+    [idOf(1), idOf(3)],
+  );
+  assert.deepEqual(lines, [
+    `warn history archive skipped ${idOf(2)}: it changed since the listing`,
+    'info history archive: 2 sessions',
   ]);
 });

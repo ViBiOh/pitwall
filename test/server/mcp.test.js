@@ -746,3 +746,30 @@ test('stopping a watch twice does not stop the poll of another watcher', async (
   await settle();
   assert.equal(polls, before + 1);
 });
+
+test('a status that arrives after a newer one is dropped', async () => {
+  /** @type {((value: any[]) => void)[]} */
+  const pending = [];
+  const panel = createMcpPanel({
+    query: {
+      mcpServerStatus: () => new Promise((resolve) => pending.push(resolve)),
+      reconnectMcpServer: async () => undefined,
+      toggleMcpServer: async () => undefined,
+    },
+    secrets: [],
+    now: () => 0,
+  });
+  const seen = /** @type {string[][]} */ ([]);
+  panel.onChange((servers) => seen.push(servers.map((server) => server.status)));
+  const older = panel.refresh();
+  const newer = panel.refresh();
+  pending[1]([{ name: 'github', status: 'connected' }]);
+  await newer;
+  pending[0]([{ name: 'github', status: 'pending' }]);
+  assert.deepEqual(
+    (await older).map((server) => server.status),
+    ['connected'],
+  );
+  assert.deepEqual(seen, [['connected']]);
+  panel.close();
+});

@@ -217,6 +217,10 @@ test('failed results are not ok and keep their errors', () => {
   const cases = {
     'error subtype': [result({ subtype: 'error_during_execution', errors: ['boom'] }), ['boom']],
     'is_error flag': [result({ isError: true }), []],
+    'is_error flag with a result text': [
+      result({ isError: true, text: 'Credit balance is too low' }),
+      ['Credit balance is too low'],
+    ],
   };
   for (const [name, [message, errors]] of Object.entries(cases)) {
     const outputs = run([message]);

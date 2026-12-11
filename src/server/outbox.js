@@ -240,6 +240,7 @@ export function createOutbox({
       running?.kill();
       running = null;
       held = [];
+      runner.close();
     },
   };
 }

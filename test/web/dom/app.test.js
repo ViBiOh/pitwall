@@ -24,6 +24,7 @@ let root;
 /** @type {Record<string, unknown>} */
 let answers;
 
+const SDK_ID = '11111111-2222-4333-8444-555555555555';
 const PAST = pastSession({ id: 'p1', title: 'Fix the flaky test', cwd: '/work/app' });
 
 /** @param {Action[]} actions */
@@ -121,9 +122,21 @@ describe('dialogs in the app', () => {
     assert.equal(app.keyContext(/** @type {any} */ ({ target: document.body })).overlayOpen, false);
   });
 
+  it('reports a modal overlay apart from the other overlays', async () => {
+    const modal = () => app.keyContext(/** @type {any} */ ({ target: document.body })).modalOpen;
+    assert.equal(modal(), false);
+    await send({ type: 'ui/help', open: true });
+    assert.equal(modal(), true);
+    await send({ type: 'ui/help', open: false }, { type: 'ui/drawer', open: true });
+    assert.equal(modal(), false);
+  });
+
   it('closes the terminal popover on Escape instead of interrupting a running session', async () => {
     await send(
-      { type: 'stream/sessions', sessions: [summary({ id: 's1', status: 'running' })] },
+      {
+        type: 'stream/sessions',
+        sessions: [summary({ id: 's1', status: 'running', sdkSessionId: SDK_ID })],
+      },
       { type: 'route/changed', route: { view: 'session', id: 's1' } },
       { type: 'ui/popover', popover: 'terminal' },
     );
@@ -135,7 +148,16 @@ describe('dialogs in the app', () => {
 
   it('closes the compact popover on Escape instead of interrupting a running session', async () => {
     await send(
-      { type: 'stream/sessions', sessions: [summary({ id: 's1', status: 'running' })] },
+      {
+        type: 'stream/sessions',
+        sessions: [
+          summary({
+            id: 's1',
+            status: 'running',
+            context: { percentage: 80, totalTokens: 160, maxTokens: 200, autoCompact: false },
+          }),
+        ],
+      },
       { type: 'route/changed', route: { view: 'session', id: 's1' } },
       { type: 'ui/popover', popover: 'compact' },
     );
@@ -156,7 +178,7 @@ describe('dialogs in the app', () => {
       'the help': { open: [{ type: 'ui/help', open: true }], closes: ['setHelp [false]'] },
       'header popovers': {
         open: [
-          { type: 'stream/sessions', sessions: [summary({ id: 's1' })] },
+          { type: 'stream/sessions', sessions: [summary({ id: 's1', sdkSessionId: SDK_ID })] },
           { type: 'route/changed', route: { view: 'session', id: 's1' } },
           { type: 'ui/popover', popover: 'terminal' },
         ],

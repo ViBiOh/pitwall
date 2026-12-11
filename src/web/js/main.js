@@ -1,4 +1,5 @@
 import { COMPACT_COMMAND, FRAME_FLUSH_FALLBACK_MS, HTTP_NOT_FOUND } from './constants.js';
+import { stillNeedsNotice } from './lib/attention.js';
 import { SIGNED_OUT, TOKEN_KEY, createAuth } from './lib/auth.js';
 import { chromeOf } from './lib/chrome.js';
 import { resultText } from './lib/cleanup.js';
@@ -20,7 +21,14 @@ import { transcriptFromEvents } from './lib/transcript.js';
 import { ApiError, createApi, explain } from './net/api.js';
 import { openStream } from './net/stream.js';
 import { createApp } from './ui/app.js';
-import { initialNotifyState, showNotification, toggleNotify, updateChrome } from './ui/notify.js';
+import { setCopySuccessHandler } from './ui/copy-button.js';
+import {
+  closeStaleNotifications,
+  initialNotifyState,
+  showNotification,
+  toggleNotify,
+  updateChrome,
+} from './ui/notify.js';
 import { installKeyboard } from './ui/keyboard.js';
 import { createThemeEffects } from './ui/theme-effects.js';
 
@@ -583,6 +591,7 @@ const app = createApp({
   actions,
   root: /** @type {HTMLElement} */ (document.getElementById('app')),
 });
+setCopySuccessHandler(() => app.announce('Copied'));
 
 /** @param {import('../../protocol.js').ServerInfo} info */
 function start(info) {
@@ -616,6 +625,11 @@ function retryRefusedStream() {
   if (store.getState().connection === 'refused' && !document.hidden) {
     streams.restart();
   }
+}
+
+function closeResolvedNotifications() {
+  const state = store.getState();
+  closeStaleNotifications((sessionId, kind) => stillNeedsNotice(state, sessionId, kind));
 }
 
 function clearSeenAttention() {
@@ -707,6 +721,7 @@ function boot() {
   window.addEventListener('focus', retryRefusedStream);
   store.subscribe(() => {
     clearSeenAttention();
+    closeResolvedNotifications();
     saveFolded();
     syncChrome();
     theme.syncColor();

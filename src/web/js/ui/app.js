@@ -10,7 +10,7 @@ import {
 } from '../lib/selectors.js';
 import { wrapIndex } from '../lib/listbox.js';
 import { isStandalone } from './platform.js';
-import { make, setChildren } from './dom.js';
+import { isEditable, make, setChildren } from './dom.js';
 import { createComposer } from './composer.js';
 import { createHeader } from './header.js';
 import { createActivityPanel } from './activity-panel.js';
@@ -62,7 +62,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {() => void} loadMore
  * @property {(sessionId: string) => void} retryHistory
  * @property {() => void} retryStream    reconnect after the server refused another stream
- * @property {(text: string, attachments: Attachment[], options: {shell: boolean}) => Promise<boolean>} send shell: text is a `!` command, without the `!`
+ * @property {(text: string, attachments: Attachment[], options: {shell: boolean, target?: string}) => Promise<boolean>} send shell: text is a `!` command, without the `!`; target: the session id, or 'new' for the draft, it was written for
  * @property {(message: string) => void} notify
  * @property {() => void} interrupt
  * @property {(sessionId: string, taskId: string) => Promise<boolean>} stopTask  false when it failed, already told
@@ -379,9 +379,7 @@ export function createApp({ store, actions, root }) {
     keyContext(event) {
       const state = store.getState();
       const target = event.target;
-      const inEditable =
-        target instanceof HTMLElement &&
-        (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+      const inEditable = isEditable(target);
       const inComposer = composer.isFocused();
       const subject = openSubject(state);
       return {
@@ -389,6 +387,7 @@ export function createApp({ store, actions, root }) {
         composerEmpty: inComposer && composer.isEmpty(),
         inEditable,
         overlayOpen: openOverlays(state, activity.hasFocus()).length > 0,
+        modalOpen: hasModal(openOverlays(state, false)),
         justComposed: composer.justComposed(),
         busy: isBusy(openSummary(state)),
         liveSession: subject?.live === true,

@@ -1425,3 +1425,37 @@ test('a branch read that lands after a newer one is dropped', async () => {
   await settle();
   assert.equal(summaryOf(session).gitBranch, 'newer');
 });
+
+test('a message that cannot be handled is traced and the session carries on', async () => {
+  const { manager, queries } = setup();
+  const session = await manager.create({});
+  queries[0].emit(/** @type {any} */ (null));
+  queries[0].emit(assistantText({ messageId: 'm', uuid: 'u', text: 'still here' }));
+  await settle();
+  assert.equal(session.failed, false);
+  assert.equal(queries[0].calls.close, 0);
+  assert.ok(session.trace.all().some((entry) => entry.title === 'message handling failed'));
+  assert.ok(eventsOf(session).some((event) => event.type === 'text'));
+});
+
+test('a malformed model list or context usage is traced, not thrown', async () => {
+  const { manager, queries } = setup();
+  const session = await manager.create({});
+  queries[0].models = /** @type {any} */ ({});
+  queries[0].contextUsage = /** @type {any} */ (null);
+  queries[0].emit(init());
+  await settle();
+  const titles = session.trace.all().map((entry) => entry.title);
+  assert.ok(titles.includes('model list failed'));
+  assert.ok(titles.includes('context usage failed'));
+  assert.equal(session.failed, false);
+});
+
+test('a closed session refuses to send, rename or list skills with a domain error', async () => {
+  const { manager } = setup();
+  const session = await manager.create({});
+  manager.close(session.id);
+  assert.throws(() => session.send('hi'), isDomainError('not_live'));
+  await assert.rejects(session.rename('title'), isDomainError('not_live'));
+  await assert.rejects(session.skills(), isDomainError('not_live'));
+});

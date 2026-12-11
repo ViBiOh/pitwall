@@ -48,6 +48,15 @@ describe('login screen', () => {
     assert.equal(error().hidden, true);
   });
 
+  it('leaves an unchanged message alone so a screen reader announces it once', () => {
+    login.update('This login link expired', null);
+    const written = error().firstChild;
+    login.update('This login link expired', 'devbox');
+    assert.equal(error().firstChild, written);
+    login.update('Another message', null);
+    assert.notEqual(error().firstChild, written);
+  });
+
   it('names the server of an earlier visit', () => {
     const name = one(login.el, '.login-host');
     login.update(null, null);

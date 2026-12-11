@@ -31,6 +31,7 @@ import {
   UNPRINTABLE_RE,
   UUID_RE,
 } from './constants.js';
+import { DomainError } from './errors.js';
 import { HttpError } from './http.js';
 import { decodeCanonicalBase64, isImageMediaType, matchesSignature } from './images.js';
 import { textProblem } from './text.js';
@@ -119,8 +120,7 @@ function readMode(value, modes) {
     throw badRequest('"permissionMode" is not a known mode');
   }
   if (!modes.includes(mode)) {
-    throw new HttpError(
-      HTTP_STATUS.FORBIDDEN,
+    throw new DomainError(
       'bypass_disabled',
       'bypassPermissions requires starting the server with --allow-bypass',
     );
@@ -429,7 +429,10 @@ function readAnswers(value) {
     throw badRequest(`"answers" must have 1 to ${MAX_ANSWERS} entries`);
   }
   return Object.fromEntries(
-    entries.map(([question, answer]) => [question, readText(answer, 'answers', MAX_ANSWER_CHARS)]),
+    entries.map(([question, answer]) => [
+      readText(question, 'answers', MAX_ANSWER_CHARS),
+      readText(answer, 'answers', MAX_ANSWER_CHARS),
+    ]),
   );
 }
 

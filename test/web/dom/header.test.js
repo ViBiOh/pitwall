@@ -405,6 +405,20 @@ describe('mcp button', () => {
     assert.equal(mcpButton().getAttribute('aria-expanded'), 'false');
   });
 
+  it('gives the focus back to its button only when it was inside the panel', () => {
+    const open = withMcp([server('a', 'connected')], [{ type: 'ui/popover', popover: 'mcp' }]);
+    const closed = withMcp([server('a', 'connected')]);
+    header.update(open);
+    assert.equal(focused(), one(header.el, '.mcp-panel'));
+    header.update(closed);
+    assert.equal(focused(), mcpButton());
+    header.update(open);
+    const elsewhere = one(header.el, '.menu-button');
+    elsewhere.focus();
+    header.update(closed);
+    assert.equal(focused(), elsewhere);
+  });
+
   it('closes on a press outside the panel, but not on its button or inside it', () => {
     header.update(withMcp([server('a', 'connected')], [{ type: 'ui/popover', popover: 'mcp' }]));
     const press = (/** @type {any} */ target) =>
@@ -546,6 +560,30 @@ describe('rename', () => {
     assert.equal(stopped, true);
     input().dispatchEvent(fakeEvent('blur'));
     assert.deepEqual(calls, ['rename end', 'rename end']);
+  });
+
+  it('keeps the typed title when the window loses focus', () => {
+    header.update(editing());
+    const doc = /** @type {any} */ (document);
+    doc.windowFocused = false;
+    input().dispatchEvent(fakeEvent('blur'));
+    doc.windowFocused = true;
+    assert.deepEqual(calls, []);
+  });
+
+  it('leaves Escape to the input method while composing', () => {
+    header.update(editing());
+    let stopped = false;
+    input().dispatchEvent(
+      fakeEvent('keydown', {
+        key: 'Escape',
+        isComposing: true,
+        stopPropagation: () => {
+          stopped = true;
+        },
+      }),
+    );
+    assert.deepEqual([calls, stopped], [[], false]);
   });
 });
 

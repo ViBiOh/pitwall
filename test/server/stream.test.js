@@ -3,7 +3,13 @@ import { test } from 'node:test';
 import { startTestApp } from '../helpers/app.js';
 import { createFakeAgent } from '../helpers/fake-agent.js';
 import { LOCAL_HOST, openSse, openStalled, request } from '../helpers/http.js';
-import { assistantText, backgroundTasks, init, system } from '../helpers/sdk-fixtures.js';
+import {
+  assistantText,
+  assistantToolUse,
+  backgroundTasks,
+  init,
+  system,
+} from '../helpers/sdk-fixtures.js';
 import { makeTmpDir } from '../helpers/tmp.js';
 import { settle, waitFor } from '../helpers/wait.js';
 
@@ -514,4 +520,24 @@ test('a client that stops reading is cut once the queued frames pass the limit, 
     headers: { 'Last-Event-ID': `${logId}-${total - 1}` },
   });
   assert.equal((await resumed.nextEvent('event')).data.seq, total);
+});
+
+test('one frame above the buffer limit is streamed without cutting the stream', async (t) => {
+  const { session, queries, open } = await start(t);
+  const stream = await open({ path: SESSION_QUERY(session.id) });
+  const edits = Array.from({ length: 12 }, (_item, index) => ({
+    old_string: String(index % 10).repeat(131_000),
+    new_string: 'x'.repeat(131_000),
+  }));
+  queries[0].emit(
+    assistantToolUse({
+      messageId: 'm1',
+      uuid: 'u1',
+      toolUseId: 't1',
+      name: 'MultiEdit',
+      input: { file_path: '/x', edits },
+    }),
+  );
+  await seenThrough(stream, 1);
+  assert.equal(stream.isClosed(), false);
 });

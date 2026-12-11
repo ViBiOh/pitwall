@@ -33,6 +33,7 @@
   "js/lib/mode-actions.js",
   "js/lib/models.js",
   "js/lib/past-loader.js",
+  "js/lib/pending-pick.js",
   "js/lib/picker.js",
   "js/lib/preferences.js",
   "js/lib/projects.js",

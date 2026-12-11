@@ -5,6 +5,7 @@ const STATUS_BY_CODE = new Map(
     ['bad_request', HTTP_STATUS.BAD_REQUEST],
     ['bad_callback', HTTP_STATUS.BAD_REQUEST],
     ['state_mismatch', HTTP_STATUS.BAD_REQUEST],
+    ['bypass_disabled', HTTP_STATUS.FORBIDDEN],
     ['not_found', HTTP_STATUS.NOT_FOUND],
     ['not_live', HTTP_STATUS.CONFLICT],
     ['session_live', HTTP_STATUS.CONFLICT],

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
@@ -602,6 +602,21 @@ test('right codes never add to the failures', async (t) => {
     const { code } = await mint();
     assert.equal((await login({ code })).status, 200, `login ${i + 1}`);
   }
+});
+
+test('a code that the server fails to spend is a 500 that never adds to the failures', async (t) => {
+  const { login, mint, config } = await startApp(t);
+  const dir = join(config.stateDir, LOGIN_CODES_DIR_NAME);
+  const { code } = await mint();
+  await chmod(dir, 0o500);
+  try {
+    for (let i = 0; i <= LOGIN_MAX_FAILURES; i += 1) {
+      assert.equal((await login({ code })).status, 500, `login ${i + 1}`);
+    }
+  } finally {
+    await chmod(dir, 0o700);
+  }
+  assert.equal((await login({ code })).status, 200);
 });
 
 test('the same code posted twice at once gives the token once', async (t) => {

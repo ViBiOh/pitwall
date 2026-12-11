@@ -76,7 +76,7 @@ function describeSystem(message) {
     case 'permission_denied':
       return {
         kind: 'tool',
-        title: message.tool_name,
+        title: String(message.tool_name ?? 'unknown'),
         detail: `denied by ${message.decision_reason_type ?? 'unknown'}`,
       };
     case 'task_started':

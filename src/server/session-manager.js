@@ -51,6 +51,8 @@ export function createSessionManager({
 }) {
   /** @type {Map<string, LiveSession>} */
   const sessions = new Map();
+  /** @type {Set<string>} sessions started by restore, kept in the saved list even once failed */
+  const restoredIds = new Set();
   /** @type {Set<(data: import('../protocol.js').SessionsData) => void>} */
   const subscribers = new Set();
   /** @type {Set<string>} past sessions that a resume or a delete is working on */
@@ -87,12 +89,13 @@ export function createSessionManager({
     return { sessions: list(), historyRevision };
   }
 
-  // Stopping the server closes every session, and that must not empty the list
+  // Stopping the server closes every session, and that must not empty the list. A restored session
+  // that failed stays until it is closed: a sign in or network glitch at start is often transient
   function saveLive() {
     if (!closed) {
       onLive(
         [...sessions.values()]
-          .filter((session) => !session.failed)
+          .filter((session) => !session.failed || restoredIds.has(session.id))
           .map((session) => session.liveEntry()),
       );
     }
@@ -117,11 +120,24 @@ export function createSessionManager({
   }
 
   /**
+   * Claude Code may report another session id than the one a session started with, and its
+   * transcript is then the one named by that id.
+   * @param {string} transcriptId
+   * @returns {LiveSession | undefined}
+   */
+  function findLive(transcriptId) {
+    return (
+      sessions.get(transcriptId) ??
+      [...sessions.values()].find((session) => session.transcriptId === transcriptId)
+    );
+  }
+
+  /**
    * @param {string | undefined} resume
    * @returns {LiveSession | undefined} the failed session that the new one replaces
    */
   function assertStartable(resume) {
-    const existing = resume ? sessions.get(resume) : undefined;
+    const existing = resume ? findLive(resume) : undefined;
     if (existing && !existing.failed) {
       throw new DomainError('already_live', 'Session is already live');
     }
@@ -156,7 +172,7 @@ export function createSessionManager({
    * @returns {() => void} releases the claim
    */
   function lock(sessionId) {
-    if (sessions.has(sessionId)) {
+    if (findLive(sessionId)) {
       throw new DomainError('session_live', 'The session is open: close it first');
     }
     return claim(sessionId);
@@ -246,9 +262,6 @@ export function createSessionManager({
         // Another request may have taken the slot or the id, or the server may be closing, meanwhile.
         assertOpen();
         const replaced = assertStartable(resume);
-        if (replaced && resume) {
-          remove(resume);
-        }
         const sessionId = resume ?? randomUUID();
         const session = new LiveSession({
           sessionId,
@@ -279,6 +292,10 @@ export function createSessionManager({
         session.onModels((models) => {
           offered = models;
         });
+        // Removed once the new session exists, so a constructor that throws keeps the old entry
+        if (replaced) {
+          remove(replaced.id);
+        }
         sessions.set(sessionId, session);
         history.invalidateProjects();
         log.info(
@@ -298,6 +315,7 @@ export function createSessionManager({
       if (!sessions.has(sessionId)) {
         return false;
       }
+      restoredIds.delete(sessionId);
       remove(sessionId);
       return true;
     },
@@ -316,7 +334,7 @@ export function createSessionManager({
 
     /**
      * Resumes the sessions that were live when the server last stopped. One that cannot be resumed
-     * is left out, and so drops from the list. The others wait restoreSettleMs after the first
+     * is left out, and so drops from the list; one that starts and then fails stays until closed. The others wait restoreSettleMs after the first
      * one restored. A restore cut short by closeAll would save only the
      * sessions it got to, so the caller releases the saved list only when this returns true.
      * @param {import('./live-list.js').LiveEntry[]} entries
@@ -334,6 +352,8 @@ export function createSessionManager({
         if (closed) {
           return false;
         }
+        // Marked before the start, so a session that fails while it starts is kept already
+        restoredIds.add(id);
         try {
           await this.create({
             resume: id,
@@ -344,6 +364,7 @@ export function createSessionManager({
           });
           restored += 1;
         } catch (err) {
+          restoredIds.delete(id);
           log.warn(
             `session ${id.slice(0, SHORT_ID_CHARS)} not restored: ${err instanceof Error ? err.message : err}`,
           );

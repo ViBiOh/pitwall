@@ -1,4 +1,4 @@
-import { HIGHLIGHT_MAX_CHARS } from '../constants.js';
+import { HIGHLIGHT_MAX_CHARS, HIGHLIGHT_MAX_LINE } from '../constants.js';
 import Prism from '../vendor/prism.js';
 import { revealInvisible } from './format.js';
 
@@ -114,12 +114,31 @@ function flatten(content, kind, into) {
 
 /**
  * @param {string} text
+ * @returns {boolean} whether no line is longer than the highlighter handles
+ */
+function linesFit(text) {
+  let start = 0;
+  while (start < text.length) {
+    let end = text.indexOf('\n', start);
+    if (end === -1) {
+      end = text.length;
+    }
+    if (end - start > HIGHLIGHT_MAX_LINE) {
+      return false;
+    }
+    start = end + 1;
+  }
+  return true;
+}
+
+/**
+ * @param {string} text
  * @param {string} lang the info string of a code fence
  * @returns {Segment[]|null} the text cut into runs of one kind, null when it stays plain
  */
 export function highlight(text, lang) {
   const grammar = lang === '' || text.length > HIGHLIGHT_MAX_CHARS ? null : grammarOf(lang);
-  if (grammar === null) {
+  if (grammar === null || !linesFit(text)) {
     return null;
   }
   /** @type {Segment[]} */

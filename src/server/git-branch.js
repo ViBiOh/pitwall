@@ -13,7 +13,7 @@ const SHA_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
  * @param {string} path
  * @returns {Promise<string | null>}
  */
-async function readSmallFile(path) {
+async function readGitFile(path) {
   const info = await stat(path);
   if (!info.isFile() || info.size > GIT_FILE_MAX_BYTES) {
     return null;
@@ -35,7 +35,7 @@ async function findGitDir(start) {
       return dotGit;
     }
     if (info?.isFile()) {
-      const pointer = GITDIR_RE.exec((await readSmallFile(dotGit)) ?? '');
+      const pointer = GITDIR_RE.exec((await readGitFile(dotGit)) ?? '');
       return pointer ? resolve(dir, pointer[1].trim()) : null;
     }
     const parent = dirname(dir);
@@ -53,7 +53,7 @@ async function findGitDir(start) {
 export async function readGitBranch(cwd) {
   try {
     const gitDir = await findGitDir(cwd);
-    const head = gitDir === null ? null : (await readSmallFile(join(gitDir, 'HEAD')))?.trim();
+    const head = gitDir === null ? null : (await readGitFile(join(gitDir, 'HEAD')))?.trim();
     if (!head) {
       return null;
     }

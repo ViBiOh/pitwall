@@ -17,7 +17,6 @@ import { createLogger } from './log.js';
 import { logFilePath, openLogFile } from './log-file.js';
 import { pidFilePath, readServerPid, removePidFile, writePidFile } from './pid-file.js';
 import { createProjectRoot } from './project-root.js';
-import { createScrubber, secretValuesOf } from './scrub.js';
 import { loadStatic } from './static.js';
 import { loadThemes } from './themes.js';
 import { mintLoginCode, pruneSpentLoginCodes, revokeLoginCodes } from './login-codes.js';
@@ -235,7 +234,7 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
     themes: themed.themes,
     log,
     openUrl: config.hostBrowser
-      ? createHostOpener({ command: hostBrowserCommand(env, process.platform), env })
+      ? createHostOpener({ command: hostBrowserCommand(env, process.platform), env: child.env })
       : null,
   });
 
@@ -245,7 +244,10 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
   } else {
     await listenOnPort(app.server, /** @type {number} */ (config.port));
   }
-  app.server.on('error', (err) => log.error(`listener error, still serving: ${err.message}`));
+  const { scrub } = app;
+  app.server.on('error', (err) =>
+    log.error(`listener error, still serving: ${scrub(err.message)}`),
+  );
   try {
     await persist();
     if (config.rotateToken) {
@@ -258,28 +260,38 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
   }
   app
     .restore(config.restore)
-    .catch((err) => log.error(`restore failed: ${err instanceof Error ? err.message : err}`));
+    .catch((err) =>
+      log.error(`restore failed: ${scrub(err instanceof Error ? err.message : String(err))}`),
+    );
 
   const stop = async () => {
     await app.close();
     await removePidFile(config.stateDir);
   };
-  const scrub = createScrubber([token, ...secretValuesOf(child.env)]);
+  /** @type {Promise<void> | null} */
+  let stopping = null;
+  const stopOnce = () => {
+    stopping ??= (async () => {
+      const forced = setTimeout(() => exit(1), SHUTDOWN_GRACE_MS);
+      forced.unref();
+      try {
+        await stop();
+      } finally {
+        clearTimeout(forced);
+      }
+    })();
+    return stopping;
+  };
   const onFatal = (/** @type {unknown} */ err) => {
     log.error(`uncaught exception: ${scrub(err instanceof Error ? err.message : String(err))}`);
     log.debug(scrub(err instanceof Error ? (err.stack ?? '') : ''));
-    const forced = setTimeout(() => exit(1), SHUTDOWN_GRACE_MS);
-    forced.unref();
-    stop()
+    stopOnce()
       .catch((stopErr) =>
         log.error(
           `shutdown failed: ${scrub(stopErr instanceof Error ? stopErr.message : String(stopErr))}`,
         ),
       )
-      .finally(() => {
-        clearTimeout(forced);
-        exit(1);
-      });
+      .finally(() => exit(1));
   };
   signals.on('uncaughtException', onFatal);
   if (config.root === config.home) {
@@ -289,15 +301,21 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
   }
   stdout.write(`${bannerLines(config, version).join('\n')}\n`);
 
+  /** @type {() => void} */
+  let onStopSignal = () => {};
   await new Promise((resolve) => {
+    onStopSignal = () => resolve(undefined);
     for (const signal of STOP_SIGNALS) {
-      signals.once(signal, resolve);
+      signals.on(signal, onStopSignal);
     }
   });
-  const forced = setTimeout(() => exit(1), SHUTDOWN_GRACE_MS);
-  forced.unref();
-  await stop();
-  clearTimeout(forced);
-  signals.off('uncaughtException', onFatal);
+  try {
+    await stopOnce();
+  } finally {
+    for (const signal of STOP_SIGNALS) {
+      signals.off(signal, onStopSignal);
+    }
+    signals.off('uncaughtException', onFatal);
+  }
   return 0;
 }

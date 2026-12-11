@@ -3057,23 +3057,6 @@ button.attachment-chip:hover {
   }
 }
 
-@keyframes wake-fade {
-  0%,
-  100% {
-    opacity: 0;
-  }
-  15%,
-  80% {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .wake-card {
-    animation-name: wake-fade;
-  }
-}
-
 /* Shared by the themes of /themes.css, which only set the custom properties */
 :root[data-theme]:where(:not([data-theme='default'])) {
   --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
@@ -3174,12 +3157,20 @@ button.attachment-chip:hover {
     z-index: 20;
     width: min(var(--sidebar-width), 86vw);
     transform: translateX(-100%);
-    transition: transform var(--duration) var(--ease);
+    /* Hidden once the slide out ends, so Tab and screen readers skip the closed drawer */
+    visibility: hidden;
+    transition:
+      transform var(--duration) var(--ease),
+      visibility 0s linear var(--duration);
     box-shadow: var(--shadow-2);
   }
 
   .app[data-drawer='open'] .sidebar {
     transform: none;
+    visibility: visible;
+    transition:
+      transform var(--duration) var(--ease),
+      visibility 0s;
   }
 
   .activity {

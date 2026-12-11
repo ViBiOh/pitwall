@@ -19,6 +19,7 @@ import {
   MCP_AUTH_URL_MAX_CHARS,
   PERMISSION_MODES,
 } from '../../src/server/constants.js';
+import { DomainError } from '../../src/server/errors.js';
 import { HttpError } from '../../src/server/http.js';
 import {
   parseArchive,
@@ -58,6 +59,12 @@ const httpError = (status, code) => (/** @type {unknown} */ err) => {
 };
 
 const BAD = httpError(400, 'bad_request');
+const BYPASS_DISABLED = (/** @type {unknown} */ err) => {
+  assert.ok(err instanceof DomainError, String(err));
+  assert.equal(err.code, 'bypass_disabled');
+  assert.equal(err.status, 403);
+  return true;
+};
 const TOO_LARGE = httpError(413, 'payload_too_large');
 
 /** @param {string} query */
@@ -140,7 +147,7 @@ test('create session: refused bodies', () => {
     'a mode that is not text': { input: { permissionMode: 5 }, error: BAD },
     'bypass without the option': {
       input: { permissionMode: 'bypassPermissions' },
-      error: httpError(403, 'bypass_disabled'),
+      error: BYPASS_DISABLED,
     },
     'a resume that is not a UUID': { input: { resume: 'abc' }, error: BAD },
     'a resume that is not text': { input: { resume: 5 }, error: BAD },
@@ -411,7 +418,7 @@ test('set mode', () => {
     'an unknown field': { input: { permissionMode: 'plan', other: 1 }, error: BAD },
     'bypass without the option': {
       input: { permissionMode: 'bypassPermissions' },
-      error: httpError(403, 'bypass_disabled'),
+      error: BYPASS_DISABLED,
     },
   });
 });
@@ -504,6 +511,11 @@ test('decisions: refused bodies', () => {
     'answers that are text': { input: { decision: 'allow', answers: 'a' }, error: BAD },
     'no answers in an object': { input: { decision: 'allow', answers: {} }, error: BAD },
     'more answers than the limit': { input: { decision: 'allow', answers: tooMany }, error: BAD },
+    'an answer key past the limit': {
+      input: { decision: 'allow', answers: { ['q'.repeat(MAX_ANSWER_CHARS + 1)]: 'a' } },
+      error: BAD,
+    },
+    'a blank answer key': { input: { decision: 'allow', answers: { ' ': 'a' } }, error: BAD },
     'a blank answer': { input: { decision: 'allow', answers: { q: ' ' } }, error: BAD },
     'an answer that is not text': { input: { decision: 'allow', answers: { q: 1 } }, error: BAD },
     'an answer past the limit': {

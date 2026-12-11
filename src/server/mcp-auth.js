@@ -1,6 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import {
   MAX_MCP_AUTH_FLOWS,
+  MCP_AUTH_DEFAULT_CALLBACK_PATH,
+  MCP_AUTH_THROTTLE_MAX_ENTRIES,
   MAX_PORT,
   MCP_AUTH_FLOW_TTL_MS,
   MCP_AUTH_MAX_ATTEMPTS,
@@ -20,7 +22,6 @@ import { DomainError } from './errors.js';
 /** @typedef {{state: string, redirect: {origin: string, pathname: string}, expiresAt: number, attempts: number}} Flow */
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
-const DEFAULT_CALLBACK_PATH = '/callback';
 
 /**
  * @param {string} left
@@ -64,7 +65,7 @@ function expectedRedirect(authUrl, port) {
       : null;
   }
   return typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= MAX_PORT
-    ? { origin: `http://localhost:${port}`, pathname: DEFAULT_CALLBACK_PATH }
+    ? { origin: `http://localhost:${port}`, pathname: MCP_AUTH_DEFAULT_CALLBACK_PATH }
     : null;
 }
 
@@ -100,7 +101,7 @@ export function createAuthFlows({ query, now, openUrl = null }) {
       });
     }
     lastStart.set(name, now());
-    if (lastStart.size > MAX_MCP_AUTH_FLOWS * 4) {
+    if (lastStart.size > MCP_AUTH_THROTTLE_MAX_ENTRIES) {
       lastStart.delete(/** @type {string} */ (lastStart.keys().next().value));
     }
   }

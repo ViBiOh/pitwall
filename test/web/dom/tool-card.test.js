@@ -158,6 +158,38 @@ describe('tool card', () => {
     assert.equal(one(node, '.tool-elapsed').textContent, '4s');
   });
 
+  it('updates a running card in place when only the progress changed', () => {
+    const base = transcriptOf('t1', 'Bash', { command: 'sleep 9' });
+    const render = (/** @type {number|null} */ seconds, /** @type {Node|null} */ previous) =>
+      renderToolCard(
+        { ...toolItem(base, 't:t1'), progressSeconds: seconds, rev: seconds ?? 0 },
+        { cwd: '/work', items: base.items },
+        previous,
+      );
+    const first = render(null, null);
+    open(first);
+    assert.equal(first.querySelector('.tool-elapsed'), null);
+    const code = one(first, '.tool-command');
+    const second = render(4.4, first);
+    assert.equal(second, first);
+    assert.equal(one(second, '.tool-elapsed').textContent, '4s');
+    assert.equal(one(second, '.tool-command'), code);
+    assert.equal(render(5.2, second), first);
+    assert.equal(one(first, '.tool-elapsed').textContent, '5s');
+  });
+
+  it('updates the status of a card in place, and rebuilds it once the result arrives', () => {
+    const running = transcriptOf('t1', 'Bash', { command: 'ls' });
+    const first = card(running);
+    const awaiting = { ...toolItem(running, 't:t1'), requestId: 'r1', rev: 2 };
+    const second = renderToolCard(awaiting, { cwd: '/work', items: running.items }, first);
+    assert.equal(second, first);
+    assert.ok(second.classList.contains('tool-awaiting'));
+    const done = card(transcriptOf('t1', 'Bash', { command: 'ls' }, [result('t1')]), first);
+    assert.notEqual(done, first);
+    assert.ok(done.classList.contains('tool-done'));
+  });
+
   it('shows hidden characters in the summary spelled out', () => {
     const node = card(transcriptOf('t1', 'Read', { file_path: '/work/a‮txt.md' }));
     assert.match(one(node, 'summary').textContent, /⟨U\+202E⟩/);
@@ -250,6 +282,50 @@ describe('tool card', () => {
     assert.equal(steps.length, 2);
     assert.match(steps[0].textContent, /npm test/);
     assert.equal(steps[1].textContent, 'checked');
+  });
+
+  it('shows a new status on a step whose approval changed', () => {
+    const transcript = transcriptFromEvents(
+      's1',
+      [
+        event('tool_use', {
+          toolUseId: 'agent',
+          parentToolUseId: null,
+          uuid: 'a',
+          name: 'Agent',
+          input: {},
+        }),
+        event('tool_use', {
+          toolUseId: 'inner',
+          parentToolUseId: 'agent',
+          uuid: 'b',
+          name: 'Bash',
+          input: { command: 'npm test' },
+        }),
+      ],
+      false,
+      '/work',
+    );
+    const inner = toolItem(transcript, 't:inner');
+    const asking = { ...transcript.items, 't:inner': { ...inner, requestId: 'r1', rev: 1 } };
+    const first = renderToolCard(
+      toolItem(transcript, 't:agent'),
+      { cwd: '/work', items: asking },
+      null,
+    );
+    open(first);
+    assert.ok(one(one(body(first), '.tool-children'), '.status-awaiting'));
+    const approved = {
+      ...transcript.items,
+      't:inner': { ...inner, requestId: 'r1', decision: /** @type {const} */ ('allow'), rev: 2 },
+    };
+    const second = renderToolCard(
+      toolItem(transcript, 't:agent'),
+      { cwd: '/work', items: approved },
+      first,
+    );
+    open(second);
+    assert.equal(one(body(second), '.tool-children').querySelector('.status-awaiting'), null);
   });
 });
 

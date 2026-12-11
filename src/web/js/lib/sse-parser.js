@@ -6,7 +6,8 @@ import { BYTE_ORDER_MARK } from '../constants.js';
  * @returns {{push: (text: string) => void, end: () => void}}
  */
 export function createSseParser(onFrame) {
-  let buffer = '';
+  let partial = '';
+  let pendingReturn = false;
   let started = false;
   let lastId = '';
   let eventName = '';
@@ -45,24 +46,10 @@ export function createSseParser(onFrame) {
     }
   }
 
-  /** @param {boolean} final */
-  function drain(final) {
-    let start = 0;
-    for (let i = 0; i < buffer.length; i++) {
-      const char = buffer[i];
-      if (char !== '\n' && char !== '\r') {
-        continue;
-      }
-      if (char === '\r' && i === buffer.length - 1 && !final) {
-        break;
-      }
-      processLine(buffer.slice(start, i));
-      if (char === '\r' && buffer[i + 1] === '\n') {
-        i++;
-      }
-      start = i + 1;
-    }
-    buffer = buffer.slice(start);
+  function takeLine() {
+    const line = partial;
+    partial = '';
+    return line;
   }
 
   return {
@@ -73,12 +60,45 @@ export function createSseParser(onFrame) {
           text = text.slice(1);
         }
       }
-      buffer += text;
-      drain(false);
+      if (text.length === 0) {
+        return;
+      }
+      let start = 0;
+      if (pendingReturn) {
+        pendingReturn = false;
+        processLine(takeLine());
+        if (text[0] === '\n') {
+          start = 1;
+        }
+      }
+      let end = text.length;
+      for (let i = start; i < text.length; i++) {
+        const char = text[i];
+        if (char !== '\n' && char !== '\r') {
+          continue;
+        }
+        if (char === '\r' && i === text.length - 1) {
+          pendingReturn = true;
+          end = i;
+          break;
+        }
+        processLine(partial + text.slice(start, i));
+        partial = '';
+        if (char === '\r' && text[i + 1] === '\n') {
+          i++;
+        }
+        start = i + 1;
+      }
+      // Only the new chunk is scanned, and the pending line is joined without being read, so a
+      // long line that arrives in many chunks costs time linear in its length.
+      partial += text.slice(start, end);
     },
     end() {
-      drain(true);
-      buffer = '';
+      if (pendingReturn) {
+        pendingReturn = false;
+        processLine(takeLine());
+      }
+      partial = '';
       dataLines = [];
       eventName = '';
     },

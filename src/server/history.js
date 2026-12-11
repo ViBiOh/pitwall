@@ -57,8 +57,11 @@ const matchesArchived = (filter, info) =>
 export function createHistory({ agent, root, now = Date.now }) {
   /** @type {{at: number, dirs: string[]} | null} */
   let projectsCache = null;
+  let projectsGeneration = 0;
   /** @type {Map<string, Promise<HistoryEvents>>} */
   const loading = new Map();
+  /** @type {Map<string, ReturnType<Agent['getSessionMessages']>>} */
+  const readingMessages = new Map();
   /** @type {(() => void)[]} */
   const loadQueue = [];
   let loadsRunning = 0;
@@ -99,6 +102,29 @@ export function createHistory({ agent, root, now = Date.now }) {
         loadsRunning -= 1;
       }
     };
+  }
+
+  /**
+   * Concurrent image requests for one session share a single transcript read.
+   * @param {string} sessionId
+   * @param {string} dir
+   */
+  function readMessages(sessionId, dir) {
+    const key = `${sessionId}\0${dir}`;
+    const running = readingMessages.get(key);
+    if (running) {
+      return running;
+    }
+    const started = (async () => {
+      const release = await acquireLoad();
+      try {
+        return await agent.getSessionMessages(sessionId, { dir });
+      } finally {
+        release();
+      }
+    })().finally(() => readingMessages.delete(key));
+    readingMessages.set(key, started);
+    return started;
   }
 
   /**
@@ -278,13 +304,7 @@ export function createHistory({ agent, root, now = Date.now }) {
      * @returns {Promise<{mediaType: import('../protocol.js').ImageMediaType, bytes: Buffer} | null>}
      */
     async loadImage(sessionId, dir, uuid, index) {
-      const release = await acquireLoad();
-      let messages;
-      try {
-        messages = await agent.getSessionMessages(sessionId, { dir });
-      } finally {
-        release();
-      }
+      const messages = await readMessages(sessionId, dir);
       const message = messages.find((entry) => entry.type === 'user' && entry.uuid === uuid);
       const image = message ? inlineImages(message.message)[index] : undefined;
       if (!image) {
@@ -303,6 +323,7 @@ export function createHistory({ agent, root, now = Date.now }) {
 
     /** Forget the cached project list: a session was opened, closed or deleted. */
     invalidateProjects() {
+      projectsGeneration += 1;
       projectsCache = null;
     },
 
@@ -312,18 +333,24 @@ export function createHistory({ agent, root, now = Date.now }) {
      * @returns {Promise<string[]>} distinct existing directories inside the root, most recent first
      */
     async recentProjects(exclude) {
-      if (!projectsCache || now() - projectsCache.at >= RECENT_PROJECTS_CACHE_MS) {
+      let cached = projectsCache;
+      if (!cached || now() - cached.at >= RECENT_PROJECTS_CACHE_MS) {
+        const generation = projectsGeneration;
         const found = await agent.listSessions({ limit: PROJECT_SCAN_SESSIONS });
         const resolveDir = root.resolver();
         const dirs = await Promise.all(
           [...new Set(found.flatMap((info) => (info.cwd ? [info.cwd] : [])))].map(resolveDir),
         );
-        projectsCache = {
+        cached = {
           at: now(),
           dirs: [...new Set(dirs.filter((dir) => dir !== null))],
         };
+        // A scan that started before an invalidation may have listed sessions that no longer exist
+        if (generation === projectsGeneration) {
+          projectsCache = cached;
+        }
       }
-      return projectsCache.dirs.filter((dir) => !exclude.has(dir)).slice(0, MAX_RECENT_PROJECTS);
+      return cached.dirs.filter((dir) => !exclude.has(dir)).slice(0, MAX_RECENT_PROJECTS);
     },
   };
 }

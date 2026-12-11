@@ -130,6 +130,16 @@ describe('loadThemes', () => {
     assert.equal(loaded.files.get('/themes/neon/glow.svg')?.type, 'image/svg+xml');
   });
 
+  it('accepts balanced quotes, parentheses and brackets', async (t) => {
+    const root = await webRootWith(t, {
+      'neon/theme.json': {
+        label: 'Neon',
+        style: { 'a[title=")"]': { content: '"(" attr(x)', background: "url('a)b')" } },
+      },
+    });
+    assert.match(cssOf(await loadThemes(root)), /content: "\(" attr\(x\);/);
+  });
+
   const broken = {
     'a folder named default': { 'default/theme.json': { label: 'Default' } },
     'an uppercase folder': { 'Neon/theme.json': { label: 'Neon' } },
@@ -163,6 +173,24 @@ describe('loadThemes', () => {
     },
     'a value that opens a comment': {
       'neon/theme.json': { label: 'Neon', style: { color: 'red /*' } },
+    },
+    'a value with an unclosed parenthesis': {
+      'neon/theme.json': { label: 'Neon', style: { background: 'url(x' } },
+    },
+    'a value with an unclosed bracket': {
+      'neon/theme.json': { label: 'Neon', style: { content: 'attr(x' } },
+    },
+    'a value with an unclosed quote': {
+      'neon/theme.json': { label: 'Neon', style: { content: '"x' } },
+    },
+    'a value with crossed brackets': {
+      'neon/theme.json': { label: 'Neon', style: { content: '([)]' } },
+    },
+    'a selector with an unclosed bracket': {
+      'neon/theme.json': { label: 'Neon', style: { 'a[href': { color: 'red' } } },
+    },
+    'a selector with an unclosed quote': {
+      'neon/theme.json': { label: 'Neon', style: { 'a[title="x]': { color: 'red' } } },
     },
     'a value that is a number': { 'neon/theme.json': { label: 'Neon', style: { opacity: 1 } } },
     'a selector with a brace': {

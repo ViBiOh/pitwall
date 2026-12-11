@@ -279,6 +279,14 @@ describe('createApi', () => {
     assert.equal(calls[0].url, '/api/sessions/a%2Fb/messages');
   });
 
+  it('rejects a successful answer that is not JSON', async () => {
+    const { api } = setup(new Response('<html>proxy</html>', { status: 200 }));
+    await assert.rejects(
+      api.info(),
+      (err) => err instanceof ApiError && err.status === 200 && err.code === 'bad_response',
+    );
+  });
+
   it('returns null for 204', async () => {
     const { api, calls } = setup(new Response(null, { status: 204 }));
     assert.equal(await api.close('abc'), null);
@@ -398,5 +406,56 @@ describe('explain', () => {
   it('shows the message of an api error and hides anything else', () => {
     assert.equal(explain(new ApiError(409, 'not_live', 'Session failed')), 'Session failed');
     assert.equal(explain(new TypeError('secret detail')), 'Something went wrong');
+  });
+});
+
+describe('request timeouts', () => {
+  /**
+   * @param {number} timeoutMs
+   * @param {number} uploadTimeoutMs
+   */
+  function slowApi(timeoutMs, uploadTimeoutMs) {
+    return createApi({
+      fetch: asFetch(
+        (_url, init) =>
+          new Promise((resolve, reject) => {
+            const wait = setTimeout(() => resolve(json({ uuid: 'u' })), 60);
+            init.signal?.addEventListener('abort', () => {
+              clearTimeout(wait);
+              reject(new DOMException('aborted', 'AbortError'));
+            });
+          }),
+      ),
+      getToken: () => 'tok',
+      timeoutMs,
+      uploadTimeoutMs,
+    });
+  }
+
+  const image = { mediaType: 'image/png', data: 'AAAA' };
+
+  it('gives a plain message the short limit', async () => {
+    await assert.rejects(
+      slowApi(10, 1000).send('s1', 'hi'),
+      (err) => err instanceof ApiError && err.code === 'timeout',
+    );
+  });
+
+  it('gives a message with attachments the upload limit', async () => {
+    const api = slowApi(10, 1000);
+    assert.deepEqual(await api.send('s1', 'hi', [/** @type {any} */ (image)]), { uuid: 'u' });
+    assert.deepEqual(
+      await api.createSession({ prompt: 'x', images: [/** @type {any} */ (image)] }),
+      {
+        uuid: 'u',
+      },
+    );
+  });
+
+  it('gives a new session without attachments the short limit', async () => {
+    await assert.rejects(
+      slowApi(10, 1000).createSession({ prompt: 'x' }),
+      (err) => err instanceof ApiError && err.code === 'timeout',
+    );
   });
 });

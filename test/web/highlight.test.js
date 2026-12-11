@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { HIGHLIGHT_MAX_CHARS } from '../../src/web/js/constants.js';
+import { HIGHLIGHT_MAX_CHARS, HIGHLIGHT_MAX_LINE } from '../../src/web/js/constants.js';
 import { highlight, highlightNodes, languageOfPath } from '../../src/web/js/lib/highlight.js';
 import { createFakeDoc, textOf } from './helpers/fake-doc.js';
 
@@ -83,6 +83,10 @@ describe('highlight', () => {
       'an unbundled language': { text: 'fn main() {}', lang: 'rust' },
       'a Prism helper, not a grammar': { text: 'x', lang: 'extend' },
       'an inherited property': { text: 'x', lang: 'constructor' },
+      'a line too long for the regexes of the grammar': {
+        text: `x = ${'a'.repeat(HIGHLIGHT_MAX_LINE)}`,
+        lang: 'js',
+      },
       'a block too long to tokenize on every chunk': {
         text: 'a'.repeat(HIGHLIGHT_MAX_CHARS + 1),
         lang: 'bash',
@@ -92,6 +96,34 @@ describe('highlight', () => {
     for (const [name, { text, lang }] of Object.entries(cases)) {
       assert.equal(highlight(text, lang), null, name);
     }
+  });
+});
+
+describe('highlight cost', () => {
+  it(
+    'stays within a generous budget on the worst block the guards allow',
+    { timeout: 5_000 },
+    () => {
+      const line = 'ab'.repeat(HIGHLIGHT_MAX_LINE / 2);
+      const lines = Array(Math.floor(HIGHLIGHT_MAX_CHARS / (line.length + 1))).fill(line);
+      for (const lang of ['js', 'yaml', 'bash']) {
+        assert.notEqual(highlight(lines.join('\n'), lang), null, lang);
+      }
+    },
+  );
+
+  it('refuses a line of one repeated character before tokenizing it', () => {
+    const start = performance.now();
+    for (const lang of ['js', 'yaml']) {
+      assert.equal(highlight('-'.repeat(HIGHLIGHT_MAX_CHARS), lang), null);
+    }
+    assert.ok(performance.now() - start < 200);
+  });
+
+  it('colours a long line that fits', () => {
+    const text = `const x = '${'a'.repeat(HIGHLIGHT_MAX_LINE - 20)}';`;
+    assert.notEqual(highlight(text, 'js'), null);
+    assert.notEqual(highlight(`${text}\n${text}`, 'js'), null);
   });
 });
 

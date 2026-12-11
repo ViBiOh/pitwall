@@ -4,8 +4,13 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { installDom } from './dom.js';
 
 installDom();
-const { initialNotifyState, showNotification, toggleNotify, updateChrome } =
-  await import('../../../src/web/js/ui/notify.js');
+const {
+  closeStaleNotifications,
+  initialNotifyState,
+  showNotification,
+  toggleNotify,
+  updateChrome,
+} = await import('../../../src/web/js/ui/notify.js');
 
 /** @type {Map<string, string>} */
 let stored;
@@ -152,6 +157,32 @@ describe('showNotification', () => {
     fake.shown[0].listeners.get('click')?.();
     assert.deepEqual(log, ['focus', 'open']);
     assert.equal(fake.shown[0].closed, true);
+  });
+});
+
+describe('closeStaleNotifications', () => {
+  it('closes the notifications whose cause is gone and keeps the others', () => {
+    showNotification({ title: 'a', body: '', sessionId: 'a', kind: 'permission' }, () => {});
+    showNotification({ title: 'b', body: '', sessionId: 'b', kind: 'done' }, () => {});
+    closeStaleNotifications((sessionId, kind) => sessionId === 'b' && kind === 'done');
+    assert.deepEqual(
+      fake.shown.map((entry) => entry.closed),
+      [true, false],
+    );
+    closeStaleNotifications(() => false);
+    assert.deepEqual(
+      fake.shown.map((entry) => entry.closed),
+      [true, true],
+    );
+  });
+
+  it('forgets a notification the user clicked', () => {
+    Object.assign(/** @type {any} */ (globalThis).window, { focus: () => {} });
+    showNotification({ title: 'a', body: '', sessionId: 'a' }, () => {});
+    fake.shown[0].listeners.get('click')?.();
+    fake.shown[0].closed = false;
+    closeStaleNotifications(() => false);
+    assert.equal(fake.shown[0].closed, false);
   });
 });
 

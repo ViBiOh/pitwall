@@ -41,7 +41,9 @@ export function createCompactPopover({ onConfirm }) {
       if (!open) {
         return;
       }
-      usage.textContent = label;
+      if (usage.textContent !== label) {
+        usage.textContent = label;
+      }
       if (wasHidden) {
         confirm.focus();
       }

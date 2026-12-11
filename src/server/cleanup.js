@@ -65,10 +65,16 @@ export function createCleanup({ agent, history, liveIds, lock, onChange, log, pr
       if (await agent.getSessionInfo(session.id, options)) {
         throw err;
       }
-      const removed = await removeLeftovers(projectsDir, session.id);
-      log.warn(
-        `deleted session ${session.id}, but Claude Code could not remove all of it (${messageOf(err)}); removed ${removed.length} leftover ${removed.length === 1 ? 'directory' : 'directories'}`,
-      );
+      try {
+        const removed = await removeLeftovers(projectsDir, session.id);
+        log.warn(
+          `deleted session ${session.id}, but Claude Code could not remove all of it (${messageOf(err)}); removed ${removed.length} leftover ${removed.length === 1 ? 'directory' : 'directories'}`,
+        );
+      } catch (leftoversErr) {
+        log.warn(
+          `deleted session ${session.id}, but Claude Code could not remove all of it (${messageOf(err)}) and the leftovers stay (${messageOf(leftoversErr)})`,
+        );
+      }
     }
   }
 
@@ -140,7 +146,7 @@ export function createCleanup({ agent, history, liveIds, lock, onChange, log, pr
     },
 
     /**
-     * A session that fails is skipped with a warning, so one bad transcript never stops the rest.
+     * A session that fails, or that changed since the listing, is skipped with a warning and not counted, so one bad transcript never stops the rest.
      * @param {CleanupBody} body
      * @returns {Promise<import('../protocol.js').CleanupResult>}
      */
@@ -158,6 +164,16 @@ export function createCleanup({ agent, history, liveIds, lock, onChange, log, pr
         try {
           const release = lock(session.id);
           try {
+            // The listing may be minutes old, and the session may have been resumed since
+            const current = await history.getPast(session.id);
+            if (
+              !current ||
+              current.recentlyActive ||
+              current.lastModified !== session.lastModified
+            ) {
+              log.warn(`history ${action} skipped ${session.id}: it changed since the listing`);
+              continue;
+            }
             await perform(action, session);
           } finally {
             release();

@@ -211,6 +211,13 @@ describe('clean up dialog', () => {
       assert.equal(confirm().disabled, true);
     });
 
+    it('leaves the live count alone while the confirmation is typed', () => {
+      const written = count().firstChild;
+      type('1');
+      type('12');
+      assert.equal(count().firstChild, written);
+    });
+
     it('asks for nothing again once the dialog goes back to archiving', () => {
       archiveRadio().checked = true;
       archiveRadio().dispatchEvent(fakeEvent('change'));

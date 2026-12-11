@@ -50,3 +50,18 @@ export function diffSummaries(previous, next) {
   }
   return found;
 }
+
+/**
+ * @param {{attention: string[], sessions: SessionSummary[]}} state
+ * @param {string} sessionId
+ * @param {string|undefined} kind
+ * @returns {boolean} whether the notice of the session still has a cause: an approval only while
+ * one is pending, anything else until the session is seen
+ */
+export function stillNeedsNotice({ attention, sessions }, sessionId, kind) {
+  if (!attention.includes(sessionId)) {
+    return false;
+  }
+  const pending = sessions.find((session) => session.id === sessionId)?.pending ?? 0;
+  return kind !== 'permission' || pending > 0;
+}

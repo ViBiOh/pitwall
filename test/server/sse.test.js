@@ -158,3 +158,21 @@ test('writeAndDrain writes nothing to a destroyed response', async () => {
   assert.equal(await writer.writeAndDrain('chunk'), false);
   assert.deepEqual(res.written, []);
 });
+
+test('a write while a large chunk drains does not destroy the response', async (t) => {
+  t.after(() => mock.timers.reset());
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const res = fakeResponse();
+  res.accepts = false;
+  const writer = createSseWriter(asResponse(res), { maxBuffered: 100, drainTimeoutMs: 1_000 });
+  const pending = writer.writeAndDrain('large');
+  res.writableLength = 500;
+  writer.write(': ping\n\n');
+  assert.equal(res.destroyed, false);
+  res.writableLength = 0;
+  res.emit('drain');
+  assert.equal(await pending, true);
+  res.writableLength = 500;
+  writer.write(': ping\n\n');
+  assert.equal(res.destroyed, true);
+});

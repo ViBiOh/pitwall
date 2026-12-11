@@ -57,6 +57,10 @@ describe('createDrafts', () => {
     'stored drafts': { raw: '{"s1":"hi"}', want: { s1: 'hi' } },
     'a value that is not text is dropped': { raw: '{"s1":"hi","s2":3}', want: { s1: 'hi' } },
     'broken json': { raw: '{', want: {} },
+    'a stored string': { raw: '"abc"', want: {} },
+    'a stored array': { raw: '["a","b"]', want: {} },
+    'a stored null': { raw: 'null', want: {} },
+    'a stored number': { raw: '3', want: {} },
   };
   for (const [name, { raw, want }] of Object.entries(loads)) {
     it(`loads: ${name}`, { concurrency: true }, () => {

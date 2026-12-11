@@ -59,6 +59,26 @@ describe('session actions send', () => {
     assert.deepEqual(log, ['send s1 hi 0']);
   });
 
+  it('sends to the target it was given, whatever the screen shows now', async () => {
+    state = draftState();
+    assert.equal(await actions.send('late', [], { target: 's1' }), true);
+    assert.deepEqual(log, ['send s1 late 0']);
+    assert.deepEqual(created, []);
+
+    state = sessionState();
+    assert.equal(await actions.send('fresh', [], { target: 'new' }), true);
+    assert.deepEqual(
+      created.map(({ resume, prompt }) => ({ resume, prompt })),
+      [{ resume: undefined, prompt: 'fresh' }],
+    );
+
+    await actions.send('back', [], { target: PAST_ID });
+    assert.deepEqual(
+      created.map(({ resume }) => resume),
+      [undefined, PAST_ID],
+    );
+  });
+
   it('sends a command with the shell flag to a live, a new and a past session', async () => {
     assert.equal(await actions.send('ls', [], { shell: true }), true);
     assert.deepEqual(log, ['send s1 ls 0 shell']);

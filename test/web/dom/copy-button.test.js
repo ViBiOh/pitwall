@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { installDom, one } from './dom.js';
 
 installDom();
-const { copyButton, setCopyFailureHandler } = await import('../../../src/web/js/ui/copy-button.js');
+const { copyButton, setCopyFailureHandler, setCopySuccessHandler } =
+  await import('../../../src/web/js/ui/copy-button.js');
+
+const { COPIED_MS } = await import('../../../src/web/js/constants.js');
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -56,6 +59,25 @@ describe('copyButton', () => {
     assert.equal(failures, 0);
     mock.timers.tick(5000);
     assert.equal(button.childNodes.length, 1);
+  });
+
+  it('keeps the check for a full delay after a second click, and announces each copy', async () => {
+    let announced = 0;
+    setCopySuccessHandler(() => (announced += 1));
+    const button = copyButton('x', 'Copy');
+    const click = () => button.dispatchEvent(/** @type {any} */ ({ type: 'click' }));
+    click();
+    await settle();
+    mock.timers.tick(COPIED_MS - 500);
+    click();
+    await settle();
+    const check = button.childNodes[0];
+    mock.timers.tick(COPIED_MS - 500);
+    assert.equal(button.childNodes[0], check);
+    mock.timers.tick(500);
+    assert.notEqual(button.childNodes[0], check);
+    assert.equal(announced, 2);
+    setCopySuccessHandler(() => {});
   });
 
   it('reads a text function on every click', async () => {

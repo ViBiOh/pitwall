@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { BACKOFF_MS, HELLO_TIMEOUT_MS, STALL_HEARTBEATS } from '../../src/web/js/constants.js';
+import {
+  BACKOFF_MS,
+  HELLO_TIMEOUT_MS,
+  STALL_HEARTBEATS,
+  STREAM_STABLE_MS,
+} from '../../src/web/js/constants.js';
 import { openStream } from '../../src/web/js/net/stream.js';
 import { asFetch, controlledStream, createFakeTimers, settle } from './helpers/fake-net.js';
 
@@ -10,7 +15,8 @@ import { asFetch, controlledStream, createFakeTimers, settle } from './helpers/f
 /** @typedef {import('../../src/web/js/lib/sse-parser.js').SseFrame} SseFrame */
 
 const isStall = (/** @type {number} */ millis) => millis >= HELLO_TIMEOUT_MS;
-const isRetry = (/** @type {number} */ millis) => !isStall(millis);
+const isStable = (/** @type {number} */ millis) => millis === STREAM_STABLE_MS;
+const isRetry = (/** @type {number} */ millis) => !isStall(millis) && !isStable(millis);
 
 /**
  * @param {Step[]} script
@@ -176,7 +182,7 @@ describe('openStream', () => {
     }
   });
 
-  it('resets the backoff only after a frame arrives', async () => {
+  it('resets the backoff after an event arrives', async () => {
     /** @type {Handle[]} */
     const sink = [];
     const { stream, fake } = setup([fail, fail, opened(sink), opened(sink), fail]);
@@ -189,9 +195,42 @@ describe('openStream', () => {
     await settle();
     assert.equal(fake.fire(isRetry), 2000);
     await settle();
-    sink[1].push(': ping\n\ndata: {}\n\n');
+    sink[1].push('id: 1\nevent: event\ndata: {}\n\n');
     await settle();
     sink[1].end();
+    await settle();
+    assert.equal(fake.fire(isRetry), 500);
+    stream.close();
+  });
+
+  it('keeps backing off when the server only sends hello before dropping', async () => {
+    /** @type {Handle[]} */
+    const sink = [];
+    const { stream, fake } = setup([opened(sink)]);
+    const delays = [];
+    for (let round = 0; round < 3; round++) {
+      await settle();
+      sink[round].push('event: hello\ndata: {}\n\n');
+      await settle();
+      sink[round].end();
+      await settle();
+      delays.push(fake.fire(isRetry));
+    }
+    assert.deepEqual(delays, [500, 1000, 2000]);
+    stream.close();
+  });
+
+  it('resets the backoff after a connection that stayed open', async () => {
+    /** @type {Handle[]} */
+    const sink = [];
+    const { stream, fake } = setup([fail, opened(sink), fail]);
+    await settle();
+    assert.equal(fake.fire(isRetry), 500);
+    await settle();
+    sink[0].push('event: hello\ndata: {}\n\n');
+    await settle();
+    fake.fire(isStable);
+    sink[0].end();
     await settle();
     assert.equal(fake.fire(isRetry), 500);
     stream.close();

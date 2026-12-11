@@ -104,4 +104,25 @@ describe('choice select', () => {
     choiceSelect.update(CHOICES, 'claude-other');
     assert.equal(select().value, 'claude-other');
   });
+
+  it('applies only the reply of the latest pick, whatever order they arrive in', async () => {
+    /** @type {((value: string|null) => void)[]} */
+    const replies = [];
+    choiceSelect = createChoiceSelect({
+      name: 'Model',
+      className: 'model-select',
+      onChange: () => new Promise((resolve) => replies.push(resolve)),
+    });
+    choiceSelect.update(CHOICES, 'opus');
+    pick('sonnet');
+    pick('opus');
+    pick('sonnet');
+    replies[2]('sonnet');
+    replies[1]('opus');
+    await settle();
+    assert.equal(select().value, 'sonnet');
+    replies[0](null);
+    await settle();
+    assert.equal(select().value, 'sonnet');
+  });
 });

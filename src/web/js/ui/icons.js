@@ -67,7 +67,7 @@ export function icon(name, size = ICON_MEDIUM) {
   svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('class', `icon icon-${name}`);
-  for (const data of PATHS[name] ?? PATHS.tool) {
+  for (const data of PATHS[name] ?? []) {
     const path = document.createElementNS(SVG_NS, 'path');
     path.setAttribute('d', data);
     svg.appendChild(path);

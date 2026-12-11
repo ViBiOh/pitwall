@@ -28,5 +28,19 @@ env > "$STUB_NODE_ENV"
 case "$2" in
   url) echo 'http://localhost:33044/#token=stub' ;;
   logfile) printf '%s\n' "$STUB_LOGFILE" ;;
-  status) printf '%s\n' "$STUB_STATUS" ;;
+  status)
+    if [ -n "${STUB_STATUS_ERROR:-}" ]; then
+      printf '%s\n' "$STUB_STATUS_ERROR" >&2
+      exit 1
+    fi
+    if [ -n "${STUB_STATUS_LATE:-}" ]; then
+      echo x >> "$STUB_NODE_LOG.status"
+      seen=$(wc -l < "$STUB_NODE_LOG.status")
+      if [ "$seen" -gt "${STUB_STATUS_LATE_AFTER:-1}" ]; then
+        printf '%s\n' "$STUB_STATUS_LATE"
+        exit 0
+      fi
+    fi
+    printf '%s\n' "$STUB_STATUS"
+    ;;
 esac

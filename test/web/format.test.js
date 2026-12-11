@@ -89,6 +89,12 @@ describe('revealInvisible', () => {
   for (const [name, [text, want]] of spoofed) {
     it(`reveals ${name}`, () => assert.equal(revealInvisible(text), want));
   }
+
+  it('reveals a long run of tag characters in linear time', { timeout: 5_000 }, () => {
+    const run = tags('a'.repeat(64_000));
+    assert.equal(revealInvisible(run), '⟨U+E0061⟩'.repeat(64_000));
+    assert.equal(revealInvisible(`🏴${run}${cancel}`), `🏴${'⟨U+E0061⟩'.repeat(64_000)}⟨U+E007F⟩`);
+  });
 });
 
 describe('duration', () => {

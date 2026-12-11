@@ -2,6 +2,7 @@ import {
   MAX_MCP_SERVERS,
   MCP_ACTION_TIMEOUT_MS,
   MCP_ERROR_MAX_CHARS,
+  MCP_ERROR_READ_MAX_CHARS,
   MCP_NAME_MAX_CHARS,
   MCP_POLL_MS,
   MCP_RECONNECT_MIN_INTERVAL_MS,
@@ -55,7 +56,7 @@ function toView(status, { browserSignIn, scrub }) {
   const state = STATUSES.find((candidate) => candidate === status.status) ?? 'pending';
   const source = cleanText(status.source ?? status.scope, MCP_SOURCE_MAX_CHARS);
   const transport = transportOf(status.config);
-  const error = state === 'failed' ? cleanText(status.error, 4 * MCP_ERROR_MAX_CHARS) : '';
+  const error = state === 'failed' ? cleanText(status.error, MCP_ERROR_READ_MAX_CHARS) : '';
   return {
     name,
     status: state,
@@ -119,10 +120,14 @@ export function createMcpPanel({ query, secrets, now, openUrl = null }) {
   /** @type {ReturnType<typeof setInterval> | null} */
   let timer = null;
   let polling = false;
+  let refreshStarted = 0;
+  let refreshApplied = 0;
   let closed = false;
 
   /** @returns {Promise<McpServerView[]>} */
   async function refresh() {
+    refreshStarted += 1;
+    const sequence = refreshStarted;
     let statuses;
     try {
       statuses = await query.mcpServerStatus();
@@ -141,6 +146,11 @@ export function createMcpPanel({ query, secrets, now, openUrl = null }) {
         next.push(view);
       }
     }
+    // An older status that arrives after a newer one must not overwrite it
+    if (sequence < refreshApplied) {
+      return views;
+    }
+    refreshApplied = sequence;
     realNames = names;
     views = next;
     const json = JSON.stringify(next);

@@ -20,7 +20,7 @@ import { assertBodyAllowed, HttpError, readJson, sendEmpty, sendError, sendJson 
 import { createProjectRoot } from './project-root.js';
 import { createRoutes } from './routes.js';
 import { createRouter } from './router.js';
-import { secretValuesOf } from './scrub.js';
+import { createScrubber, secretValuesOf } from './scrub.js';
 import { SECURITY_HEADERS, isAllowedHost, isAllowedOrigin } from './security.js';
 import { createSessionManager } from './session-manager.js';
 import { pickVariant } from './static.js';
@@ -68,6 +68,8 @@ export function createApp({
   createShell,
   restoreSettleMs,
 }) {
+  const secrets = [token, ...secretValuesOf(env)];
+  const scrub = createScrubber(secrets);
   const root = createProjectRoot(config.root);
   const history = createHistory({ agent, root, now });
   const live = createLiveList({ stateDir: config.stateDir, log });
@@ -77,7 +79,7 @@ export function createApp({
     env,
     history,
     root,
-    secrets: [token, ...secretValuesOf(env)],
+    secrets,
     log,
     now,
     openUrl,
@@ -139,6 +141,10 @@ export function createApp({
         );
       }
     } catch (err) {
+      // Every refused body feeds the throttle, but a fault of the server says nothing about a guess
+      if (!(err instanceof HttpError) || err.status >= HTTP_STATUS.INTERNAL) {
+        throw err;
+      }
       if (wait > 0) {
         throw new HttpError(
           HTTP_STATUS.TOO_MANY_REQUESTS,
@@ -273,8 +279,8 @@ export function createApp({
         sendError(res, err);
         return;
       }
-      log.error(`request failed: ${err instanceof Error ? err.message : err}`);
-      log.debug(err instanceof Error ? (err.stack ?? '') : '');
+      log.error(`request failed: ${scrub(err instanceof Error ? err.message : String(err))}`);
+      log.debug(scrub(err instanceof Error ? (err.stack ?? '') : ''));
       sendError(res, new HttpError(HTTP_STATUS.INTERNAL, 'internal', 'Internal server error'));
     }
   });
@@ -291,6 +297,8 @@ export function createApp({
         live.release();
       }
     },
+
+    scrub,
 
     async close() {
       manager.closeAll();

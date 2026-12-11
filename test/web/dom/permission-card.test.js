@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { APPROVAL_GUARD_MS } from '../../../src/web/js/constants.js';
-import { all, installDom, one } from './dom.js';
+import { all, fakeEvent, installDom, one } from './dom.js';
 import { pendingState } from './state.js';
 
 const { windowOpens } = installDom();
@@ -188,5 +188,95 @@ describe('approval guard', () => {
     );
     pinned.trigger('allow');
     assert.deepEqual(decisions, []);
+  });
+});
+
+describe('deny with feedback', () => {
+  it('sends the decision once however many times Enter arrives', () => {
+    const { pinned, decisions } = setup([{ toolName: 'Bash', input: { command: 'ls' } }]);
+    mock.timers.tick(APPROVAL_GUARD_MS);
+    const input = one(one(pinned.el, '.perm-feedback'), 'input');
+    input.value = 'use rg';
+    input.dispatchEvent(fakeEvent('keydown', { key: 'Enter' }));
+    input.dispatchEvent(fakeEvent('keydown', { key: 'Enter' }));
+    input.dispatchEvent(fakeEvent('keydown', { key: 'Enter', repeat: true }));
+    assert.deepEqual(decisions, ['s1/req-1/{"decision":"deny","message":"use rg"}']);
+    assert.equal(input.disabled, true);
+  });
+});
+
+describe('a question', () => {
+  const ask = (/** @type {unknown[]} */ options, multiSelect = false) => [
+    {
+      kind: /** @type {const} */ ('question'),
+      toolName: 'AskUserQuestion',
+      input: { questions: [{ question: 'Which?', header: 'Pick', multiSelect, options }] },
+      canAlwaysAllow: false,
+    },
+  ];
+  const choose = (/** @type {any} */ radio) => {
+    radio.checked = true;
+    radio.dispatchEvent(fakeEvent('change'));
+  };
+  const typeOther = (/** @type {any} */ other, /** @type {string} */ text) => {
+    other.value = text;
+    other.dispatchEvent(fakeEvent('input'));
+  };
+  const submitAnswers = (/** @type {ReturnType<typeof setup>} */ { pinned }) => {
+    mock.timers.tick(APPROVAL_GUARD_MS);
+    one(pinned.el, '[data-action="allow"]').click();
+  };
+
+  it('shows a card even when an option is not an object', () => {
+    const { pinned } = setup(ask([null, 'text', 7, { label: 'Real', description: 'ok' }]));
+    assert.equal(all(pinned.el, 'input[type="radio"]').length, 1);
+    assert.match(textOf(pinned), /Real/);
+  });
+
+  it('keeps a card that cannot be built denyable', async () => {
+    const { pinned, decisions } = setup([
+      {
+        kind: 'question',
+        toolName: 'AskUserQuestion',
+        input: { questions: [{ question: { toString: 1 }, options: [] }] },
+        canAlwaysAllow: false,
+      },
+    ]);
+    mock.timers.tick(APPROVAL_GUARD_MS);
+    one(pinned.el, '[data-action="deny"]').click();
+    assert.deepEqual(decisions, ['s1/req-1/{"decision":"deny"}']);
+  });
+
+  it('answers with the radio picked after text was typed in Other', () => {
+    const setupResult = setup(ask([{ label: 'A' }, { label: 'B' }]));
+    const radios = all(setupResult.pinned.el, 'input[type="radio"]');
+    typeOther(one(setupResult.pinned.el, 'input[placeholder]'), 'mine');
+    choose(radios[1]);
+    submitAnswers(setupResult);
+    assert.deepEqual(setupResult.decisions, [
+      's1/req-1/{"decision":"allow","answers":{"Which?":"B"}}',
+    ]);
+  });
+
+  it('answers with the text typed in Other after a radio was picked', () => {
+    const setupResult = setup(ask([{ label: 'A' }, { label: 'B' }]));
+    const radios = all(setupResult.pinned.el, 'input[type="radio"]');
+    choose(radios[0]);
+    typeOther(one(setupResult.pinned.el, 'input[placeholder]'), 'mine');
+    assert.equal(radios[0].checked, false);
+    submitAnswers(setupResult);
+    assert.deepEqual(setupResult.decisions, [
+      's1/req-1/{"decision":"allow","answers":{"Which?":"mine"}}',
+    ]);
+  });
+
+  it('adds the text of Other to the checked boxes of a multiple choice', () => {
+    const setupResult = setup(ask([{ label: 'A' }, { label: 'B' }], true));
+    choose(all(setupResult.pinned.el, 'input[type="checkbox"]')[0]);
+    typeOther(one(setupResult.pinned.el, 'input[placeholder]'), 'more');
+    submitAnswers(setupResult);
+    assert.deepEqual(setupResult.decisions, [
+      's1/req-1/{"decision":"allow","answers":{"Which?":"A, more"}}',
+    ]);
   });
 });

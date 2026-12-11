@@ -1,16 +1,5 @@
 import { pastedFiles } from '../lib/attachment-types.js';
-
-const EDITABLE_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
-
-/**
- * @param {EventTarget|null} target
- * @returns {boolean}
- */
-function isEditable(target) {
-  return (
-    target instanceof HTMLElement && (target.isContentEditable || EDITABLE_TAGS.has(target.tagName))
-  );
-}
+import { isEditable } from './dom.js';
 
 /**
  * @param {DragEvent} event

@@ -5,7 +5,8 @@ const FILE_TOOLS = ['Read', 'Edit', 'Write', 'NotebookEdit'];
 const WRITE_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
 
 // Either one mints a login link, which hands over the token by another road. `make` is left out
-// on purpose: a rule on it would break every project that has a Makefile.
+// on purpose: a rule on it would break every project that has a Makefile. Text globs also miss a
+// command that changes directory first (`cd bin && node pitwall.js url`): a known gap.
 const COMMAND_RULES = ['Bash(*pitwall.sh*)', 'Bash(*bin/pitwall.js*)'];
 
 /** @param {string} path */

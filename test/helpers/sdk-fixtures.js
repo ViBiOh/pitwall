@@ -104,13 +104,14 @@ export function toolResult({
   });
 }
 
-/** @param {{subtype?: string, costUsd?: number, queued?: number, errors?: string[], isError?: boolean}} [options] */
+/** @param {{subtype?: string, costUsd?: number, queued?: number, errors?: string[], isError?: boolean, text?: string}} [options] */
 export function result({
   subtype = 'success',
   costUsd = 0.01,
   queued,
   errors,
   isError = false,
+  text,
 } = {}) {
   return asMessage({
     type: 'result',
@@ -123,6 +124,7 @@ export function result({
     total_cost_usd: costUsd,
     ...(queued !== undefined && { queued_turn_count: queued }),
     ...(errors && { errors }),
+    ...(text !== undefined && { result: text }),
   });
 }
 

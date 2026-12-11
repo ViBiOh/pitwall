@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { diffSummaries } from '../../src/web/js/lib/attention.js';
+import { diffSummaries, stillNeedsNotice } from '../../src/web/js/lib/attention.js';
 import { summary } from './helpers/events.js';
 
 /** @typedef {import('../../src/protocol.js').SessionSummary} SessionSummary */
@@ -108,4 +108,52 @@ describe('diffSummaries', () => {
       ],
     );
   });
+});
+
+describe('stillNeedsNotice', () => {
+  /** @type {Record<string, [{attention: string[], sessions: SessionSummary[]}, string, string|undefined, boolean]>} */
+  const cases = {
+    'an approval still pending': [
+      { attention: ['s1'], sessions: [summary({ pending: 1 })] },
+      's1',
+      'permission',
+      true,
+    ],
+    'an approval handled elsewhere': [
+      { attention: ['s1'], sessions: [summary({ pending: 0 })] },
+      's1',
+      'permission',
+      false,
+    ],
+    'an approval of a session that is gone': [
+      { attention: ['s1'], sessions: [] },
+      's1',
+      'permission',
+      false,
+    ],
+    'a finished turn not seen yet': [
+      { attention: ['s1'], sessions: [summary({ pending: 0 })] },
+      's1',
+      'done',
+      true,
+    ],
+    'a failure not seen yet': [{ attention: ['s1'], sessions: [] }, 's1', 'failed', true],
+    'a session seen since': [
+      { attention: [], sessions: [summary({ pending: 1 })] },
+      's1',
+      'permission',
+      false,
+    ],
+    'a notice without a kind, not seen yet': [
+      { attention: ['s1'], sessions: [] },
+      's1',
+      undefined,
+      true,
+    ],
+  };
+  for (const [name, [state, sessionId, kind, expected]] of Object.entries(cases)) {
+    it(name, () => {
+      assert.equal(stillNeedsNotice(state, sessionId, kind), expected);
+    });
+  }
 });

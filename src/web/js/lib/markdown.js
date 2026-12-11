@@ -1,6 +1,7 @@
 import {
   DECIMAL_RADIX,
   MAX_HEADING_LEVEL,
+  MARKDOWN_MAX_COLUMNS,
   MARKDOWN_MAX_DEPTH,
   MARKDOWN_MAX_INDENT,
   MARKDOWN_MIN_FENCE_MARKS,
@@ -32,7 +33,7 @@ import { safeHref } from './format.js';
  *   | {type: 'hr'}} Block
  */
 
-/** @typedef {{memo: Map<string, {from: number, end: number}>, left: number}} ScanState */
+/** @typedef {{memo: Map<string, {from: number, end: number}>, left: number, meter: WorkMeter|null}} ScanState */
 
 const QUOTE = /^ {0,3}> ?/;
 const LIST_MARKER = /^( *)([-*+]|\d{1,9}[.)])[ \t]+(.*)$/;
@@ -46,21 +47,13 @@ const BARE_URL = new RegExp(`https?://[^\\s<]{1,${MARKDOWN_MAX_URL}}`, 'y');
 
 /** @typedef {{work: number, budget: number, spans: number}} WorkMeter */
 
-/** @type {WorkMeter|null} */
-let activeMeter = null;
-
 /**
  * @param {string} src
  * @param {WorkMeter} [meter] receives the characters scanned and the budget they were drawn from
  * @returns {Block[]}
  */
 export function parseMarkdown(src, meter) {
-  activeMeter = meter ?? null;
-  try {
-    return parseBlocks(src.replace(/\r\n?/g, '\n').split('\n'), 0);
-  } finally {
-    activeMeter = null;
-  }
+  return parseBlocks(src.replace(/\r\n?/g, '\n').split('\n'), 0, meter ?? null);
 }
 
 /**
@@ -223,9 +216,10 @@ function startsBlock(line) {
 /**
  * @param {string[]} lines
  * @param {number} depth
+ * @param {WorkMeter|null} meter
  * @returns {Block[]}
  */
-function parseBlocks(lines, depth) {
+function parseBlocks(lines, depth, meter) {
   /** @type {Block[]} */
   const blocks = [];
   if (depth > MARKDOWN_MAX_DEPTH) {
@@ -249,7 +243,11 @@ function parseBlocks(lines, depth) {
 
     const heading = parseHeading(line);
     if (heading) {
-      blocks.push({ type: 'heading', level: heading.level, children: parseInline(heading.text) });
+      blocks.push({
+        type: 'heading',
+        level: heading.level,
+        children: parseInline(heading.text, meter),
+      });
       i++;
       continue;
     }
@@ -266,19 +264,19 @@ function parseBlocks(lines, depth) {
         inner.push(lines[i].replace(QUOTE, ''));
         i++;
       }
-      blocks.push({ type: 'blockquote', children: parseBlocks(inner, depth + 1) });
+      blocks.push({ type: 'blockquote', children: parseBlocks(inner, depth + 1, meter) });
       continue;
     }
 
     if (LIST_MARKER.test(line)) {
-      const parsed = parseList(lines, i, depth);
+      const parsed = parseList(lines, i, depth, meter);
       blocks.push(parsed.block);
       i = parsed.next;
       continue;
     }
 
     if (line.includes('|') && i + 1 < lines.length && isAlignRow(lines[i + 1])) {
-      const table = parseTable(lines, i);
+      const table = parseTable(lines, i, meter);
       if (table) {
         blocks.push(table.block);
         i = table.next;
@@ -292,7 +290,7 @@ function parseBlocks(lines, depth) {
       paragraph.push(lines[i]);
       i++;
     }
-    blocks.push({ type: 'paragraph', children: parseInline(paragraph.join('\n').trim()) });
+    blocks.push({ type: 'paragraph', children: parseInline(paragraph.join('\n').trim(), meter) });
   }
   return blocks;
 }
@@ -301,9 +299,10 @@ function parseBlocks(lines, depth) {
  * @param {string[]} lines
  * @param {number} start
  * @param {number} depth
+ * @param {WorkMeter|null} meter
  * @returns {{block: Block, next: number}}
  */
-function parseList(lines, start, depth) {
+function parseList(lines, start, depth, meter) {
   const first = /** @type {RegExpExecArray} */ (LIST_MARKER.exec(lines[start]));
   const baseIndent = first[1].length;
   const ordered = /\d/.test(first[2]);
@@ -311,6 +310,8 @@ function parseList(lines, start, depth) {
   /** @type {ListItem[]} */
   const items = [];
   let i = start;
+  let blankRunEnd = -1;
+  let ahead = -1;
   while (i < lines.length) {
     const marker = LIST_MARKER.exec(lines[i]);
     if (
@@ -327,9 +328,12 @@ function parseList(lines, start, depth) {
       const next = lines[i];
       const indent = next.length - next.trimStart().length;
       if (next.trim() === '') {
-        let ahead = i + 1;
-        while (ahead < lines.length && lines[ahead].trim() === '') {
-          ahead++;
+        if (blankRunEnd <= i) {
+          ahead = i + 1;
+          while (ahead < lines.length && lines[ahead].trim() === '') {
+            ahead++;
+          }
+          blankRunEnd = ahead;
         }
         const after = lines[ahead];
         if (after === undefined || after.length - after.trimStart().length < baseIndent + 2) {
@@ -350,7 +354,7 @@ function parseList(lines, start, depth) {
       checked = task[1] !== ' ';
       content[0] = content[0].slice(task[0].length);
     }
-    items.push({ checked, children: parseBlocks(content, depth + 1) });
+    items.push({ checked, children: parseBlocks(content, depth + 1, meter) });
     while (i < lines.length && lines[i].trim() === '' && LIST_MARKER.test(lines[i + 1] ?? '')) {
       i++;
     }
@@ -395,12 +399,13 @@ function splitRow(row) {
 /**
  * @param {string[]} lines
  * @param {number} start
+ * @param {WorkMeter|null} meter
  * @returns {{block: Block, next: number}|null}
  */
-function parseTable(lines, start) {
+function parseTable(lines, start, meter) {
   const head = splitRow(lines[start]);
   const alignCells = splitRow(lines[start + 1]);
-  if (head.length !== alignCells.length) {
+  if (head.length !== alignCells.length || head.length > MARKDOWN_MAX_COLUMNS) {
     return null;
   }
   /** @type {Align[]} */
@@ -420,33 +425,34 @@ function parseTable(lines, start) {
   while (i < lines.length && lines[i].trim() !== '' && lines[i].includes('|')) {
     const cells = splitRow(lines[i]);
     cells.length = head.length;
-    rows.push(Array.from(cells, (cell) => parseInline(cell ?? '')));
+    rows.push(Array.from(cells, (cell) => parseInline(cell ?? '', meter)));
     i++;
   }
   return {
-    block: { type: 'table', align, head: head.map((cell) => parseInline(cell)), rows },
+    block: { type: 'table', align, head: head.map((cell) => parseInline(cell, meter)), rows },
     next: i,
   };
 }
 
 /**
  * @param {string} src
+ * @param {WorkMeter|null} meter
  * @param {number} [depth]
  * @param {boolean} [inLink]
  * @returns {Inline[]}
  */
-function parseInline(src, depth = 0, inLink = false) {
+function parseInline(src, meter, depth = 0, inLink = false) {
   if (depth > MARKDOWN_MAX_DEPTH) {
     return [{ type: 'text', value: src }];
   }
   const budget = MARKDOWN_WORK_PER_CHAR * src.length + MARKDOWN_WORK_BASE;
   /** @type {ScanState} */
-  const state = { memo: new Map(), left: budget };
+  const state = { memo: new Map(), left: budget, meter };
   const nodes = scanInline(src, depth, inLink, state);
-  if (activeMeter !== null) {
-    activeMeter.work += budget - state.left;
-    activeMeter.budget += budget;
-    activeMeter.spans += 1;
+  if (meter !== null) {
+    meter.work += budget - state.left;
+    meter.budget += budget;
+    meter.spans += 1;
   }
   return nodes;
 }
@@ -544,7 +550,12 @@ function scanInline(src, depth, inLink, state) {
     if (close === -1) {
       return false;
     }
-    const children = parseInline(src.slice(i + delim.length, close), depth + 1, inLink);
+    const children = parseInline(
+      src.slice(i + delim.length, close),
+      state.meter,
+      depth + 1,
+      inLink,
+    );
     emit({ type, children }, close + delim.length);
     return true;
   }
@@ -609,7 +620,11 @@ function scanInline(src, depth, inLink, state) {
           continue;
         } else {
           emit(
-            { type: 'link', href, children: parseInline(parsed.label, depth + 1, true) },
+            {
+              type: 'link',
+              href,
+              children: parseInline(parsed.label, state.meter, depth + 1, true),
+            },
             parsed.end,
           );
           continue;
@@ -942,6 +957,7 @@ function splitCodeSpans(text) {
   const state = {
     memo: new Map(),
     left: MARKDOWN_WORK_PER_CHAR * text.length + MARKDOWN_WORK_BASE,
+    meter: null,
   };
   let plain = 0;
   let i = text.indexOf('`');

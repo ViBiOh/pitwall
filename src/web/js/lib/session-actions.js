@@ -39,6 +39,14 @@ function promptOf(text, attachments, shell) {
 }
 
 /**
+ * @param {string} target `new` for the draft, a session id otherwise
+ * @returns {{view: 'draft'}|{view: 'session', id: string}}
+ */
+function routeOf(target) {
+  return target === 'new' ? { view: 'draft' } : { view: 'session', id: target };
+}
+
+/**
  * Sending to the screen's session, starting a new one, or resuming a past one, whichever it is.
  * @param {object} deps
  * @param {Pick<ReturnType<typeof import('../net/api.js').createApi>, 'send'|'createSession'>} deps.api
@@ -52,12 +60,12 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
     /**
      * @param {string} text
      * @param {Attachment[]} attachments
-     * @param {{shell?: boolean}} [options] shell: text is a `!` command, without the `!`
+     * @param {{shell?: boolean, target?: string}} [options] shell: text is a `!` command, without the `!`; target: `new` or the session id the message was written for, the screen's when absent
      * @returns {Promise<boolean>} whether the message went out
      */
-    async send(text, attachments, { shell = false } = {}) {
+    async send(text, attachments, { shell = false, target } = {}) {
       const state = getState();
-      const { route } = state;
+      const route = target === undefined ? state.route : routeOf(target);
       try {
         if (route.view === 'session' && state.sessions.some((item) => item.id === route.id)) {
           await api.send(route.id, text, attachments, shell);

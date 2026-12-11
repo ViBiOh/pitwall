@@ -8,7 +8,7 @@ import {
 import { revealInvisible, safeHref } from '../lib/format.js';
 import { openCwd } from '../lib/selectors.js';
 import { describeTool } from '../lib/tool-summary.js';
-import { make, reconcile } from './dom.js';
+import { isEditable, make, reconcile } from './dom.js';
 import { renderMd } from './md.js';
 import { ALLOW_KEYS, ALT } from './platform.js';
 import { detailView, flagViews } from './tool-card.js';
@@ -29,17 +29,6 @@ import { detailView, flagViews } from './tool-card.js';
 /** @type {Record<PermissionRequest['kind'], string>} */
 const DENY_LABELS = { tool: 'Deny', question: 'Deny', plan: 'Keep planning', link: 'Decline' };
 let questionCounter = 0;
-
-/**
- * @param {Element|null} node
- * @returns {boolean} whether stealing focus from it would interrupt typing
- */
-function isEditing(node) {
-  return (
-    node instanceof HTMLElement &&
-    (node.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(node.tagName))
-  );
-}
 
 /**
  * @param {string} keys
@@ -95,6 +84,163 @@ function actionButton(label, action, variant, shortcut = null, rules = []) {
         : null,
     )
   );
+}
+
+/**
+ * @typedef {object} CardParts what each kind of request fills in
+ * @property {PermissionRequest} request
+ * @property {HTMLElement} body
+ * @property {HTMLElement} actions
+ * @property {HTMLElement} feedback
+ * @property {HTMLButtonElement} deny
+ * @property {HTMLButtonElement[]} approvals buttons that grant the request, disabled when it is too large to review
+ * @property {{blocked: boolean}} review
+ * @property {string[]} rules
+ * @property {import('../lib/tool-summary.js').ToolDescription|null} tool
+ * @property {(decision: DecisionBody, afterStart?: () => void) => Promise<void>} submit
+ * @property {(build: () => DecisionBody|null) => () => void} allowHandler
+ */
+
+/**
+ * @param {CardParts} parts
+ */
+function addFeedbackField({ actions, feedback, submit }) {
+  const reveal = make('button', { type: 'button', class: 'link-button' }, 'Deny with feedback…');
+  const input = /** @type {HTMLInputElement} */ (
+    make('input', {
+      type: 'text',
+      placeholder: 'Tell Claude what to do instead',
+      'aria-label': 'Feedback for Claude',
+      maxlength: MAX_FEEDBACK_CHARS,
+      autocomplete: 'off',
+    })
+  );
+  input.addEventListener('keydown', (event) => {
+    if (
+      event.key === 'Enter' &&
+      !event.repeat &&
+      !event.isComposing &&
+      event.keyCode !== IME_KEY_CODE
+    ) {
+      event.preventDefault();
+      const message = input.value.trim();
+      submit(message === '' ? { decision: 'deny' } : { decision: 'deny', message });
+    }
+  });
+  reveal.addEventListener('click', () => {
+    feedback.hidden = false;
+    input.focus();
+  });
+  feedback.append(input);
+  actions.append(reveal);
+}
+
+/**
+ * @param {CardParts} parts
+ */
+function addToolOrPlan(parts) {
+  const { request, body, actions, deny, approvals, review, rules, tool, allowHandler } = parts;
+  if (tool) {
+    const view = detailView(tool, null);
+    body.append(...view.nodes);
+    review.blocked ||= !view.complete;
+  } else {
+    body.append(renderMd(typeof request.input.plan === 'string' ? request.input.plan : ''));
+  }
+  const quick = !request.defaultToNo && !review.blocked;
+  const allow = actionButton(
+    request.kind === 'plan' ? 'Approve plan' : 'Allow once',
+    'allow',
+    'primary',
+    quick ? ALLOW_KEYS : null,
+  );
+  allow.addEventListener(
+    'click',
+    allowHandler(() => ({ decision: 'allow' })),
+  );
+  approvals.push(allow);
+  actions.append(deny, allow);
+  if (rules.length > 0) {
+    const always = actionButton(
+      request.kind === 'plan' ? 'Approve and always allow' : 'Always allow for this session',
+      'allowSession',
+      'secondary',
+      quick && rules.length === 1 ? `${ALT}S` : null,
+      rules,
+    );
+    always.addEventListener(
+      'click',
+      allowHandler(() => ({ decision: 'allow', scope: 'session' })),
+    );
+    approvals.push(always);
+    actions.append(always);
+  }
+  if (request.kind === 'tool') {
+    addFeedbackField(parts);
+  }
+}
+
+/**
+ * @param {CardParts} parts
+ */
+function addLink({ request, body, actions, deny, submit }) {
+  body.append(
+    make('p', null, revealInvisible(request.message ?? '')),
+    make('code', { class: 'tool-path' }, revealInvisible(request.url ?? '')),
+  );
+  const open = actionButton(
+    'Open sign-in page',
+    'allow',
+    'primary',
+    request.defaultToNo ? null : ALLOW_KEYS,
+  );
+  open.addEventListener('click', () => {
+    const href = request.url ? safeHref(request.url) : null;
+    if (href !== null) {
+      submit({ decision: 'allow' }, () => window.open(href, '_blank', 'noopener,noreferrer'));
+    }
+  });
+  actions.append(deny, open);
+}
+
+/**
+ * @param {CardParts} parts
+ */
+function addQuestions({ request, body, actions, deny, approvals, review, allowHandler }) {
+  const questions = Array.isArray(request.input.questions) ? request.input.questions : [];
+  const collectors = questions.map((question) => buildQuestion(question, () => refresh()));
+  for (const collector of collectors) {
+    body.append(collector.element);
+  }
+  const submitButton = actionButton(
+    'Submit answers',
+    'allow',
+    'primary',
+    request.defaultToNo || review.blocked ? null : ALLOW_KEYS,
+  );
+  const refresh = () => {
+    submitButton.disabled =
+      review.blocked || collectors.some((collector) => collector.answer() === null);
+  };
+  refresh();
+  submitButton.addEventListener(
+    'click',
+    allowHandler(() => {
+      /** @type {Record<string, string>} */
+      const answers = {};
+      for (const collector of collectors) {
+        const value = collector.answer();
+        if (value === null) {
+          return null;
+        }
+        answers[collector.question] = value;
+      }
+      return { decision: 'allow', answers };
+    }),
+  );
+  approvals.push(submitButton);
+  deny.querySelector('.btn-label')?.replaceChildren('Skip');
+  actions.append(deny, submitButton);
 }
 
 /**
@@ -154,28 +300,39 @@ function buildCard(request, deps) {
     feedback,
   );
 
-  const buttons = () => [...card.querySelectorAll('button')];
-  let blocked = deps.truncated;
+  const review = { blocked: deps.truncated };
+  /** @type {HTMLButtonElement[]} */
+  const approvals = [];
+  let submitting = false;
 
   /**
    * @param {DecisionBody} decision
    * @param {() => void} [afterStart] runs in the same tick as the click, once the decision request is on its way
    */
   async function submit(decision, afterStart) {
-    if (deps.isGuarded()) {
+    if (submitting || deps.isGuarded()) {
       return;
     }
-    for (const button of buttons()) {
-      button.disabled = true;
+    submitting = true;
+    const buttons = [...card.querySelectorAll('button')];
+    const inputs = [...card.querySelectorAll('input')];
+    const focused = inputs.find((input) => input === document.activeElement);
+    for (const control of [...buttons, ...inputs]) {
+      control.disabled = true;
     }
     error.hidden = true;
     const pending = deps.decide(request.requestId, decision);
     afterStart?.();
     const accepted = await pending;
     if (!accepted) {
-      for (const button of buttons()) {
-        button.disabled = blocked && approvals.includes(button);
+      submitting = false;
+      for (const button of buttons) {
+        button.disabled = review.blocked && approvals.includes(button);
       }
+      for (const input of inputs) {
+        input.disabled = false;
+      }
+      focused?.focus();
       error.textContent = 'That did not go through. Try again.';
       error.hidden = false;
     }
@@ -192,130 +349,29 @@ function buildCard(request, deps) {
     }
   };
 
-  /** @type {HTMLButtonElement[]} */
-  const approvals = [];
-
+  /** @type {CardParts} */
+  const parts = {
+    request,
+    body,
+    actions,
+    feedback,
+    deny,
+    approvals,
+    review,
+    rules,
+    tool,
+    submit,
+    allowHandler,
+  };
   if (request.kind === 'tool' || request.kind === 'plan') {
-    if (tool) {
-      const view = detailView(tool, null);
-      body.append(...view.nodes);
-      blocked ||= !view.complete;
-    } else {
-      body.append(renderMd(typeof request.input.plan === 'string' ? request.input.plan : ''));
-    }
-    const quick = !request.defaultToNo && !blocked;
-    const allow = actionButton(
-      request.kind === 'plan' ? 'Approve plan' : 'Allow once',
-      'allow',
-      'primary',
-      quick ? ALLOW_KEYS : null,
-    );
-    allow.addEventListener(
-      'click',
-      allowHandler(() => ({ decision: 'allow' })),
-    );
-    approvals.push(allow);
-    actions.append(deny, allow);
-    if (rules.length > 0) {
-      const always = actionButton(
-        request.kind === 'plan' ? 'Approve and always allow' : 'Always allow for this session',
-        'allowSession',
-        'secondary',
-        quick && rules.length === 1 ? `${ALT}S` : null,
-        rules,
-      );
-      always.addEventListener(
-        'click',
-        allowHandler(() => ({ decision: 'allow', scope: 'session' })),
-      );
-      approvals.push(always);
-      actions.append(always);
-    }
-    if (request.kind === 'tool') {
-      const reveal = make(
-        'button',
-        { type: 'button', class: 'link-button' },
-        'Deny with feedback…',
-      );
-      const input = /** @type {HTMLInputElement} */ (
-        make('input', {
-          type: 'text',
-          placeholder: 'Tell Claude what to do instead',
-          'aria-label': 'Feedback for Claude',
-          maxlength: MAX_FEEDBACK_CHARS,
-          autocomplete: 'off',
-        })
-      );
-      input.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' && !event.isComposing && event.keyCode !== IME_KEY_CODE) {
-          event.preventDefault();
-          const message = input.value.trim();
-          submit(message === '' ? { decision: 'deny' } : { decision: 'deny', message });
-        }
-      });
-      reveal.addEventListener('click', () => {
-        feedback.hidden = false;
-        input.focus();
-      });
-      feedback.append(input);
-      actions.append(reveal);
-    }
+    addToolOrPlan(parts);
   } else if (request.kind === 'link') {
-    body.append(
-      make('p', null, revealInvisible(request.message ?? '')),
-      make('code', { class: 'tool-path' }, revealInvisible(request.url ?? '')),
-    );
-    const open = actionButton(
-      'Open sign-in page',
-      'allow',
-      'primary',
-      request.defaultToNo ? null : ALLOW_KEYS,
-    );
-    open.addEventListener('click', () => {
-      const href = request.url ? safeHref(request.url) : null;
-      if (href !== null) {
-        submit({ decision: 'allow' }, () => window.open(href, '_blank', 'noopener,noreferrer'));
-      }
-    });
-    actions.append(deny, open);
+    addLink(parts);
   } else {
-    const questions = Array.isArray(request.input.questions) ? request.input.questions : [];
-    const collectors = questions.map((question) => buildQuestion(question, () => refresh()));
-    for (const collector of collectors) {
-      body.append(collector.element);
-    }
-    const submitButton = actionButton(
-      'Submit answers',
-      'allow',
-      'primary',
-      request.defaultToNo || blocked ? null : ALLOW_KEYS,
-    );
-    const refresh = () => {
-      submitButton.disabled =
-        blocked || collectors.some((collector) => collector.answer() === null);
-    };
-    refresh();
-    submitButton.addEventListener(
-      'click',
-      allowHandler(() => {
-        /** @type {Record<string, string>} */
-        const answers = {};
-        for (const collector of collectors) {
-          const value = collector.answer();
-          if (value === null) {
-            return null;
-          }
-          answers[collector.question] = value;
-        }
-        return { decision: 'allow', answers };
-      }),
-    );
-    approvals.push(submitButton);
-    deny.querySelector('.btn-label')?.replaceChildren('Skip');
-    actions.append(deny, submitButton);
+    addQuestions(parts);
   }
 
-  if (blocked) {
+  if (review.blocked) {
     warning.hidden = false;
     warning.textContent =
       'This request is too large to review here, so it cannot be approved from the browser. Deny it, or handle it in the terminal.';
@@ -323,18 +379,66 @@ function buildCard(request, deps) {
       button.disabled = true;
     }
   }
-  card.dataset.blocked = String(blocked);
+  card.dataset.blocked = String(review.blocked);
   card.dataset.rules = String(rules.length);
 
-  if (request.defaultToNo || blocked) {
+  if (request.defaultToNo || review.blocked) {
     setTimeout(() => {
-      if (isEditing(document.activeElement)) {
+      if (isEditable(document.activeElement)) {
         announce.textContent = `${title}. Needs your decision before it can go ahead.`;
       } else {
         deny.focus();
       }
     }, 0);
   }
+  return card;
+}
+
+/**
+ * Stands in for a card whose request could not be shown, so the session is never left waiting on
+ * an approval nobody can give.
+ * @param {PermissionRequest} request
+ * @param {CardDeps} deps
+ * @returns {HTMLElement}
+ */
+function buildFallbackCard(request, deps) {
+  const error = make(
+    'p',
+    { class: 'perm-error', role: 'alert' },
+    'That did not go through. Try again.',
+  );
+  error.hidden = true;
+  const deny = actionButton(DENY_LABELS[request.kind], 'deny', 'secondary', `${ALT}D`);
+  deny.addEventListener('click', async () => {
+    if (deps.isGuarded()) {
+      return;
+    }
+    deny.disabled = true;
+    error.hidden = true;
+    if (!(await deps.decide(request.requestId, { decision: 'deny' }))) {
+      deny.disabled = false;
+      error.hidden = false;
+    }
+  });
+  const card = make(
+    'section',
+    {
+      class: `perm-card perm-${request.kind}`,
+      role: 'group',
+      'aria-label': 'Request that cannot be shown',
+      'data-request-id': request.requestId,
+    },
+    make('h3', null, 'This request cannot be shown'),
+    make(
+      'p',
+      { class: 'muted' },
+      'Claude is waiting on a decision. Deny it, or handle it in the terminal.',
+    ),
+    error,
+    make('div', { class: 'perm-actions' }, deny),
+  );
+  card.dataset.blocked = 'true';
+  card.dataset.rules = '0';
   return card;
 }
 
@@ -349,7 +453,9 @@ function buildQuestion(raw, onChange) {
   const question = String(data.question ?? '');
   const multi = data.multiSelect === true;
   /** @type {{label?: unknown, description?: unknown, preview?: unknown}[]} */
-  const options = Array.isArray(data.options) ? data.options : [];
+  const options = (Array.isArray(data.options) ? data.options : []).filter(
+    (option) => typeof option === 'object' && option !== null,
+  );
   const group = `question-${questionCounter++}`;
   const other = /** @type {HTMLInputElement} */ (
     make('input', {
@@ -360,10 +466,17 @@ function buildQuestion(raw, onChange) {
       autocomplete: 'off',
     })
   );
-  other.addEventListener('input', onChange);
 
   /** @type {HTMLInputElement[]} */
   const inputs = [];
+  other.addEventListener('input', () => {
+    if (!multi && other.value.trim() !== '') {
+      for (const input of inputs) {
+        input.checked = false;
+      }
+    }
+    onChange();
+  });
   const tiles = options.map((option) => {
     const input = /** @type {HTMLInputElement} */ (
       make('input', {
@@ -372,7 +485,12 @@ function buildQuestion(raw, onChange) {
         value: String(option.label ?? ''),
       })
     );
-    input.addEventListener('change', onChange);
+    input.addEventListener('change', () => {
+      if (!multi && input.checked) {
+        other.value = '';
+      }
+      onChange();
+    });
     inputs.push(input);
     return make(
       'label',
@@ -478,12 +596,19 @@ export function createPinned({ decide }) {
         () => 1,
         (requestId) => {
           const entry = /** @type {PermissionEntry} */ (entries.get(requestId));
-          return buildCard(entry.request, {
+          const deps = {
             cwd: openCwd(state) ?? state.info?.defaultCwd ?? '',
             truncated: entry.truncated,
             isGuarded,
-            decide: (requestId, body) => decide(sessionId, requestId, body),
-          });
+            decide: (/** @type {string} */ requestId, /** @type {DecisionBody} */ body) =>
+              decide(sessionId, requestId, body),
+          };
+          try {
+            return buildCard(entry.request, deps);
+          } catch (err) {
+            console.error('permission card failed', err instanceof Error ? err.message : '');
+            return buildFallbackCard(entry.request, deps);
+          }
         },
       );
     },

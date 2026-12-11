@@ -1,6 +1,5 @@
 import {
   CONTEXT_FULL_PERCENT,
-  CONTEXT_WARN_PERCENT,
   ICON_LARGE,
   ICON_SMALL,
   ICON_XLARGE,
@@ -13,7 +12,6 @@ import {
   contextLevel,
   cost,
   oneLine,
-  resumeCommand,
   revealInvisible,
 } from '../lib/format.js';
 import { mcpSummary } from '../lib/mcp.js';
@@ -21,7 +19,19 @@ import { effortChoices, modelChoices } from '../lib/models.js';
 import { projectLabels, projectName } from '../lib/projects.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
 import { currentTheme, productName } from '../lib/theme.js';
-import { isBusy, knownDirectories, newSessionCwd, openCwd, openSummary } from '../lib/selectors.js';
+import {
+  contextUsage,
+  isBusy,
+  isLive,
+  knownDirectories,
+  mcpServers,
+  newSessionCwd,
+  offersCompact,
+  openCwd,
+  openSummary,
+  popoverAvailable,
+  terminalCommand,
+} from '../lib/selectors.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
 import { KEYS, withShortcut } from './platform.js';
@@ -324,6 +334,10 @@ export function createHeader({
   function setShown(name, shown) {
     const entry = popovers.find((candidate) => candidate.name === name);
     if (entry && entry.shown !== shown) {
+      // Runs before the panel hides, while it still holds the focus
+      if (!shown && entry.panel.contains(document.activeElement)) {
+        entry.button.focus();
+      }
       entry.shown = shown;
       entry.button.setAttribute('aria-expanded', String(shown));
     }
@@ -370,7 +384,7 @@ export function createHeader({
       const { route } = state;
       const summary = openSummary(state);
       sessionId = route.view === 'session' ? route.id : '';
-      live = summary !== undefined && summary.status !== 'failed';
+      live = isLive(state);
       draft = route.view === 'draft';
 
       let heading = productName(currentTheme(state));
@@ -408,26 +422,24 @@ export function createHeader({
       setChildren(backgroundLabelNode, backgroundLabel(taskCount));
       shownTasks = route.view === 'session' ? (state.tasks[route.id] ?? []) : [];
       const wasOutsideListening = popovers.some((entry) => entry.shown);
-      const open = state.ui.popover === 'tasks' && taskCount > 0;
+      const open = state.ui.popover === 'tasks' && popoverAvailable(state, 'tasks');
       setShown('tasks', open);
       popover.update(shownTasks, open, Date.now());
       syncElapsedTimer(open);
 
-      const servers = route.view === 'session' && live ? (state.mcp[route.id] ?? []) : [];
+      const servers = mcpServers(state);
       const mcpState = mcpSummary(servers);
       const showMcp = servers.length > 0;
       const mcpShown = state.ui.popover === 'mcp' && showMcp;
       setShown('mcp', mcpShown);
-      const transcriptId = summary?.sdkSessionId ?? (route.view === 'session' ? route.id : '');
-      const command = cwd === null ? '' : (resumeCommand(cwd, transcriptId) ?? '');
+      const command = terminalCommand(state);
       const terminalShown = state.ui.popover === 'terminal' && command !== '';
       setShown('terminal', terminalShown);
       terminal.hidden = command === '';
       terminalPopover.update(command, live, terminalShown);
 
-      const usage = live ? (summary?.context ?? null) : null;
-      const offerCompact =
-        usage !== null && !usage.autoCompact && usage.percentage >= CONTEXT_WARN_PERCENT;
+      const usage = contextUsage(state);
+      const offerCompact = offersCompact(usage);
       const compactShown = state.ui.popover === 'compact' && offerCompact;
       setShown('compact', compactShown);
       compactButton.hidden = !offerCompact;

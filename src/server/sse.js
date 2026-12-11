@@ -29,13 +29,16 @@ export function createSseWriter(
   });
   res.flushHeaders();
 
+  let draining = 0;
+
   /** @param {string} chunk */
   function write(chunk) {
     if (res.destroyed) {
       return;
     }
     res.write(chunk);
-    if (res.writableLength > maxBuffered) {
+    // While a drain wait is in flight the buffer holds its large chunk; the drain timeout bounds it.
+    if (draining === 0 && res.writableLength > maxBuffered) {
       res.destroy();
     }
   }
@@ -55,6 +58,7 @@ export function createSseWriter(
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), drainTimeoutMs);
+    draining += 1;
     try {
       await Promise.race([
         once(res, 'drain', { signal: controller.signal }),
@@ -63,6 +67,7 @@ export function createSseWriter(
     } catch {
       res.destroy();
     } finally {
+      draining -= 1;
       clearTimeout(timer);
       controller.abort();
     }

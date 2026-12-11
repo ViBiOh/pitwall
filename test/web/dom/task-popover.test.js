@@ -73,7 +73,7 @@ describe('task popover', () => {
     assert.equal(focused(), popover.el);
     const outside = globalThis.document.body;
     outside.focus();
-    popover.update([task()], true, NOW + 1000);
+    popover.update([task()], true, NOW);
     assert.equal(focused(), outside);
   });
 
@@ -91,6 +91,13 @@ describe('task popover', () => {
     popover.update([task({ taskId: 'a' })], true, NOW + 60_000);
     assert.equal(rows()[0], row);
     assert.match(one(popover.el, '.task-elapsed').textContent, /1m/);
+  });
+
+  it('leaves the elapsed text node alone while the text is unchanged', () => {
+    popover.update([task({ taskId: 'a' })], true, NOW);
+    const text = one(popover.el, '.task-elapsed').childNodes[0];
+    popover.update([task({ taskId: 'a' })], true, NOW);
+    assert.equal(one(popover.el, '.task-elapsed').childNodes[0], text);
   });
 
   it('stops a task and keeps its button disabled until the task leaves the list', async () => {

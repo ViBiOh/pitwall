@@ -49,6 +49,35 @@ export function createFeed({
   let flushQueued = false;
   let pastKey = '';
 
+  /** @type {{error: unknown}|null} */
+  let failure = null;
+
+  /**
+   * Dispatches the entries together, or one by one when the batch throws before the state moved,
+   * so a malformed event costs only itself.
+   * @param {(entries: any[]) => Action} toAction
+   * @param {any[]} entries
+   */
+  function dispatchEntries(toAction, entries) {
+    const before = getState();
+    try {
+      dispatch(toAction(entries));
+      return;
+    } catch (error) {
+      failure ??= { error };
+      if (getState() !== before || entries.length === 1) {
+        return;
+      }
+    }
+    for (const entry of entries) {
+      try {
+        dispatch(toAction([entry]));
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+  }
+
   /**
    * @param {QueuedEvent[]} events
    * @param {QueuedTrace[]} traces
@@ -56,20 +85,26 @@ export function createFeed({
   function dispatchSegment(events, traces) {
     for (const sessionId of new Set(traces.map((item) => item.sessionId))) {
       const entries = traces.filter((item) => item.sessionId === sessionId);
-      dispatch({ type: 'stream/trace', sessionId, entries: entries.map((item) => item.entry) });
+      dispatchEntries(
+        (list) => ({ type: 'stream/trace', sessionId, entries: list.map((item) => item.entry) }),
+        entries,
+      );
     }
     for (const sessionId of new Set(events.map((item) => item.sessionId))) {
       const entries = events
         .filter((item) => item.sessionId === sessionId)
         .map(({ event, frameId }) => ({ event, frameId }));
-      dispatch({ type: 'stream/events', sessionId, entries });
+      dispatchEntries((list) => ({ type: 'stream/events', sessionId, entries: list }), entries);
     }
   }
 
+  // Rethrows the first failure once every queued item had its turn: the schedule callback reports
+  // it as uncaught, and a flush run by a frame reaches the stream's error handler.
   function flush() {
     flushQueued = false;
     const batch = queue;
     queue = [];
+    failure = null;
     /** @type {QueuedEvent[]} */
     let events = [];
     /** @type {QueuedTrace[]} */
@@ -79,7 +114,11 @@ export function createFeed({
         dispatchSegment(events, traces);
         events = [];
         traces = [];
-        dispatch({ type: 'stream/reset', sessionId: item.sessionId, data: item.data });
+        try {
+          dispatch({ type: 'stream/reset', sessionId: item.sessionId, data: item.data });
+        } catch (error) {
+          failure ??= { error };
+        }
       } else if (item.kind === 'event') {
         events.push(item);
       } else {
@@ -87,6 +126,9 @@ export function createFeed({
       }
     }
     dispatchSegment(events, traces);
+    if (failure !== null) {
+      throw failure.error;
+    }
   }
 
   /** @param {QueuedEvent|QueuedTrace|QueuedReset} item */
@@ -154,8 +196,14 @@ export function createFeed({
         return;
       }
       const followed = followedSession();
+      /** @type {{error: unknown}|null} */
+      let flushFailure = null;
       if (frame.event !== 'event' && frame.event !== 'trace' && frame.event !== 'reset') {
-        flush();
+        try {
+          flush();
+        } catch (error) {
+          flushFailure = { error };
+        }
       }
       switch (frame.event) {
         case 'hello':
@@ -205,6 +253,9 @@ export function createFeed({
           dispatch({ type: 'stream/gone', sessionId: data.sessionId });
           afterGone();
           break;
+      }
+      if (flushFailure !== null) {
+        throw flushFailure.error;
       }
     },
   };

@@ -1412,6 +1412,23 @@ test('an unexpected handler failure is a generic 500 and is logged', async (t) =
   assert.ok(logLines.some((line) => line.startsWith('error ') && line.includes('secret detail')));
 });
 
+test('a 500 is logged without the token or the values of secret variables', async (t) => {
+  const password = 'pg-pass-4f9a1c7e';
+  const { call, agent, logLines, token } = await start(t, {
+    app: { env: { DB_PASSWORD: password } },
+  });
+  agent.listSessions = async () => {
+    throw new Error(`cannot reach db with ${password} and ${token}`);
+  };
+  assert.equal((await call({ path: '/api/history' })).status, 500);
+  const logged = logLines.join('\n');
+  assert.equal(logged.includes(password), false);
+  assert.equal(logged.includes(token), false);
+  assert.ok(
+    logLines.some((line) => line.includes('cannot reach db with [redacted] and [redacted]')),
+  );
+});
+
 test('a client that aborts mid-body is not logged as an error', async (t) => {
   const { socketPath, token, logLines } = await start(t);
   const socket = connect(socketPath);

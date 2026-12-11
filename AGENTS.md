@@ -46,7 +46,7 @@ make help | init | config | doctor | start | stop | restart | status | url | log
 - **Overlays are listed in one place**, `openOverlays` in `js/lib/selectors.js`, in Escape priority order (dialog, activity focus, picker, switcher, help, header popover, drawer). `ui/app.js` derives `modal`, `overlayOpen`, the `close` command and `closeOverlays` from it, with a `closers` table keyed by overlay name. A new dialog goes in `openOverlays`, `hasModal` when it covers the page, and `closers`; a new header popover is one more `ui.popover` name and one more `popovers` entry in `ui/header.js`.
 - **`src/web/js/vendor/prism.js` is generated** by `scripts/vendor-prism.sh` (pinned version and language list): rerun the script, never edit the file. eslint, prettier and the HTML sink scan of `test/web/files.test.js` skip it. Only `Prism.tokenize` is used; the file sets `Prism.manual` before the core so its automatic highlighting, which assigns `innerHTML`, never runs (Trusted Types would refuse it anyway), and a test checks that guard.
 - Socket paths are limited to 103 bytes (macOS) or 107 (Linux), which matters for temp dirs in tests and for state dir names.
-- On macOS, a few tests fail independent of the Node version (the chunked 413 test in `app.test.js`, the 107 byte socket and `readStartTime` tests, and the `doctor` script tests that crash bash 3.2 in `byte_length`). Run with `TMPDIR=/tmp` to keep socket paths short.
+- On macOS, a few tests fail independent of the Node version (the chunked 413 test in `app.test.js`, the 107 byte socket and `readStartTime` tests). Run with `TMPDIR=/tmp` to keep socket paths short.
 - `.env`, `*.log`, tokens, pid files and `instances/` are gitignored. `package-lock.json` is prettier-ignored.
 
 ## Conventions

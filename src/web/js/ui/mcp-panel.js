@@ -1,4 +1,4 @@
-import { ICON_SMALL, TASK_TICK_MS } from '../constants.js';
+import { ICON_SMALL, MCP_TICK_MS } from '../constants.js';
 import { hostOf, revealInvisible, safeHref } from '../lib/format.js';
 import { statusLabel, statusTone } from '../lib/mcp.js';
 import { IDLE, flowKey, nextFlow } from '../lib/mcp-flow.js';
@@ -56,6 +56,8 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish }) {
   /** @type {Map<string, HTMLInputElement>} */
   const addresses = new Map();
   let shownFor = '';
+  /** @type {{name: string, action: string, pressed: Element}|null} the button to give the focus back after a redraw */
+  let wanted = null;
 
   /** @param {string} name */
   const flowOf = (name) => flows.get(name) ?? IDLE;
@@ -96,13 +98,22 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish }) {
    * @param {string} name
    * @param {string} kind
    * @param {Promise<Outcome>} call
-   * @returns {Promise<Outcome>}
+   * @returns {Promise<Outcome|null>} null when another session came on screen meanwhile
    */
   async function work(name, kind, call) {
+    const owner = shownFor;
     busy.set(name, kind);
     problems.delete(name);
+    const pressed = document.activeElement;
+    wanted =
+      pressed instanceof HTMLElement && pressed.dataset.action !== undefined
+        ? { name, action: pressed.dataset.action, pressed }
+        : null;
     draw();
     const outcome = await call;
+    if (owner !== shownFor) {
+      return null;
+    }
     busy.delete(name);
     if (!outcome.ok) {
       problems.set(name, outcome.message);
@@ -112,8 +123,9 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish }) {
 
   /** @param {string} name */
   async function reconnect(name) {
-    await work(name, 'reconnect', onReconnect(name));
-    draw();
+    if ((await work(name, 'reconnect', onReconnect(name))) !== null) {
+      draw();
+    }
   }
 
   /**
@@ -121,14 +133,18 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish }) {
    * @param {boolean} enabled
    */
   async function enable(name, enabled) {
-    await work(name, 'enable', onEnable(name, enabled));
-    draw();
+    if ((await work(name, 'enable', onEnable(name, enabled))) !== null) {
+      draw();
+    }
   }
 
   /** @param {string} name */
   async function signIn(name) {
     advance(name, { type: 'start' });
     const outcome = await work(name, 'signin', onSignIn(name));
+    if (outcome === null) {
+      return;
+    }
     if (outcome.ok) {
       advance(name, { type: 'started', result: outcome.result });
     } else {
@@ -147,6 +163,9 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish }) {
     }
     advance(name, { type: 'submit' });
     const outcome = await work(name, 'finish', onFinish(name, address));
+    if (outcome === null) {
+      return;
+    }
     if (input) {
       input.value = '';
     }
@@ -428,6 +447,34 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish }) {
     if (focused !== undefined) {
       addresses.get(focused)?.focus();
     }
+    restoreButtonFocus();
+  }
+
+  // A pressed button is replaced by the redraw and the next one is disabled while the call runs,
+  // so the focus waits for it to come back
+  function restoreButtonFocus() {
+    if (wanted === null) {
+      return;
+    }
+    const active = document.activeElement;
+    const { name, action, pressed } = wanted;
+    if (active !== null && active !== document.body && active !== pressed) {
+      wanted = null;
+      return;
+    }
+    const row = Array.from(list.querySelectorAll('li')).find(
+      (item) => item.dataset.server === name,
+    );
+    const target = Array.from(row?.querySelectorAll('button') ?? []).find(
+      (candidate) => candidate.dataset.action === action,
+    );
+    if (target && !target.disabled) {
+      target.focus();
+    }
+    // One last try once the call is over: a button that stays disabled must not pull the focus later
+    if (!busy.has(name)) {
+      wanted = null;
+    }
   }
 
   /** @type {ReturnType<typeof setInterval>|null} */
@@ -452,6 +499,7 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish }) {
         busy = new Map();
         problems = new Map();
         addresses.clear();
+        wanted = null;
         servers = [];
         resetReconcile(list);
       }
@@ -470,7 +518,7 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish }) {
             advance(server.name, { type: 'expire', now: Date.now() });
           }
           draw();
-        }, TASK_TICK_MS);
+        }, MCP_TICK_MS);
       } else if (!open && ticker !== null) {
         clearInterval(ticker);
         ticker = null;

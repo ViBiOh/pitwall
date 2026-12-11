@@ -3,6 +3,7 @@ import { basename, isAbsolute } from 'node:path';
 import {
   DEFAULT_SHELL,
   SHELL_DRAIN_MS,
+  SHELL_LEFTOVER_PROBE_MS,
   SHELL_KILL_GRACE_MS,
   SHELL_NAMES,
   SHELL_OUTPUT_CUT_LOOKBACK_BYTES,
@@ -24,7 +25,7 @@ import { buildShellEnv } from './env.js';
  * @property {number} durationMs
  */
 /** @typedef {{promise: Promise<ShellResult>, kill: () => void}} ShellRun */
-/** @typedef {{run: (command: string) => ShellRun}} ShellRunner */
+/** @typedef {{run: (command: string) => ShellRun, close: () => void}} ShellRunner */
 /** @typedef {typeof createShellRunner} CreateShellRunner */
 
 // Built from the code points: a regular expression literal with control characters is linted
@@ -213,7 +214,8 @@ function createCollector(maxBytes) {
  * Runs `!` commands for one session: as the user, in the session directory, outside Claude Code.
  * The shell gets a process group of its own and no terminal, so a password prompt fails instead
  * of reading from the terminal of the server, and a timeout or a cancel reaches every process it
- * started.
+ * started. A job a command left running in the background outlives the command but not the
+ * session: close stops every group still alive.
  * @param {object} deps
  * @param {Record<string, string | undefined>} deps.env the environment of the session's Claude Code
  * @param {string} deps.cwd
@@ -221,10 +223,11 @@ function createCollector(maxBytes) {
  * @param {number} [deps.timeoutMs]
  * @param {number} [deps.killGraceMs]
  * @param {number} [deps.drainMs]
+ * @param {number} [deps.probeMs] how often the groups left running are checked for members
  * @param {number} [deps.maxBytes] per stream
  * @param {() => number} [deps.now]
  * @param {typeof spawn} [deps.spawnChild]
- * @param {(pid: number, signal: NodeJS.Signals) => void} [deps.killProcess]
+ * @param {(pid: number, signal: NodeJS.Signals | 0) => void} [deps.killProcess]
  * @returns {ShellRunner}
  */
 export function createShellRunner({
@@ -234,6 +237,7 @@ export function createShellRunner({
   timeoutMs = SHELL_TIMEOUT_MS,
   killGraceMs = SHELL_KILL_GRACE_MS,
   drainMs = SHELL_DRAIN_MS,
+  probeMs = SHELL_LEFTOVER_PROBE_MS,
   maxBytes = SHELL_OUTPUT_MAX_BYTES,
   now = Date.now,
   spawnChild = spawn,
@@ -241,8 +245,66 @@ export function createShellRunner({
 }) {
   const shell = pickShell(env);
   const shellEnv = buildShellEnv(env);
+  /** @type {Set<number>} process groups of finished commands that still have members */
+  const leftovers = new Set();
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let probe = null;
+
+  /**
+   * @param {number} group
+   * @param {NodeJS.Signals | 0} signal
+   * @returns {boolean} false when the group is gone
+   */
+  function signalLeftover(group, signal) {
+    try {
+      killProcess(-group, signal);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function forgetEmptyGroups() {
+    for (const group of leftovers) {
+      if (!signalLeftover(group, 0)) {
+        leftovers.delete(group);
+      }
+    }
+    if (leftovers.size === 0 && probe !== null) {
+      clearInterval(probe);
+      probe = null;
+    }
+  }
+
+  /** @param {number} group */
+  function keepLeftover(group) {
+    if (!signalLeftover(group, 0)) {
+      return;
+    }
+    leftovers.add(group);
+    if (probe === null) {
+      probe = setInterval(forgetEmptyGroups, probeMs);
+      probe.unref();
+    }
+  }
 
   return {
+    close() {
+      forgetEmptyGroups();
+      const groups = [...leftovers];
+      leftovers.clear();
+      for (const group of groups) {
+        signalLeftover(group, 'SIGTERM');
+      }
+      if (groups.length > 0) {
+        setTimeout(() => {
+          for (const group of groups) {
+            signalLeftover(group, 'SIGKILL');
+          }
+        }, killGraceMs).unref();
+      }
+    },
+
     run(command) {
       const startedAt = now();
       const stdout = createCollector(maxBytes);
@@ -290,6 +352,8 @@ export function createShellRunner({
         // What a stopped shell left behind in its group goes too
         if (stopping) {
           signalGroup('SIGKILL');
+        } else if (child?.pid !== undefined) {
+          keepLeftover(child.pid);
         }
         child?.stdout.destroy();
         child?.stderr.destroy();

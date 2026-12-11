@@ -4,6 +4,8 @@ import { make } from './dom.js';
 
 export function createTerminalPopover() {
   let command = '';
+  /** @type {boolean|null} */
+  let shownLive = null;
   const code = make('code');
   const note = make('p', { class: 'popover-note muted' });
   const root = make(
@@ -38,6 +40,10 @@ export function createTerminalPopover() {
       if (!open) {
         return;
       }
+      if (!wasHidden && nextCommand === command && live === shownLive) {
+        return;
+      }
+      shownLive = live;
       command = nextCommand;
       code.replaceChildren(...highlighted(nextCommand, 'bash'));
       note.textContent = live

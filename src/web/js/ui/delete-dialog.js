@@ -52,9 +52,11 @@ export function createDeleteDialog({ onCancel, onConfirm, fallbackFocus }) {
   let sessionId = '';
   let busy = false;
   let force = false;
+  let ticket = 0;
 
   /** @param {Extract<Dialog, {kind: 'delete'}>} dialog */
   function open(dialog) {
+    ticket += 1;
     sessionId = dialog.id;
     busy = false;
     force = false;
@@ -79,7 +81,11 @@ export function createDeleteDialog({ onCancel, onConfirm, fallbackFocus }) {
     confirm.disabled = true;
     error.hidden = true;
     form.setAttribute('aria-busy', 'true');
+    const mine = ticket;
     const complaint = await onConfirm(sessionId, force);
+    if (mine !== ticket) {
+      return;
+    }
     busy = false;
     confirm.disabled = false;
     form.removeAttribute('aria-busy');

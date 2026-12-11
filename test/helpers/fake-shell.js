@@ -29,6 +29,8 @@ export function createFakeShell() {
   const runs = [];
   /** @type {Parameters<import('../../src/server/shell.js').CreateShellRunner>[0][]} */
   const created = [];
+  // Runners closed, which is how a session stops what its commands left in the background
+  const closed = { count: 0 };
 
   /** @type {import('../../src/server/shell.js').CreateShellRunner} */
   const createShell = (options) => {
@@ -56,7 +58,10 @@ export function createFakeShell() {
           },
         };
       },
+      close() {
+        closed.count += 1;
+      },
     };
   };
-  return { createShell, runs, created };
+  return { createShell, runs, created, closed };
 }

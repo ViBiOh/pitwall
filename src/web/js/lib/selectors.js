@@ -1,7 +1,10 @@
+import { CONTEXT_WARN_PERCENT } from '../constants.js';
+import { resumeCommand } from './format.js';
 import { modelLabel } from './models.js';
 import { groupByProject, knownProjects, startDirectory } from './projects.js';
 
 /** @typedef {import('./store.js').AppState} AppState */
+/** @typedef {import('../../../protocol.js').McpServerView} McpServerView */
 /** @typedef {'dialog'|'activity'|'picker'|'switcher'|'help'|import('./store.js').Popover|'drawer'} Overlay */
 
 const MODAL_OVERLAYS = new Set(['dialog', 'picker', 'switcher', 'help']);
@@ -50,10 +53,82 @@ export function openOverlays(state, activityFocused) {
     [ui.pickerOpen, 'picker'],
     [ui.switcherOpen, 'switcher'],
     [ui.helpOpen, 'help'],
-    [ui.popover !== null, ui.popover ?? 'tasks'],
+    [ui.popover !== null && popoverAvailable(state, ui.popover), ui.popover ?? 'tasks'],
     [ui.drawerOpen, 'drawer'],
   ];
   return candidates.filter(([open]) => open).map(([, name]) => name);
+}
+
+/**
+ * @param {AppState} state
+ * @returns {boolean} the session on screen is live, not one that failed to start
+ */
+export function isLive(state) {
+  const summary = openSummary(state);
+  return summary !== undefined && summary.status !== 'failed';
+}
+
+/**
+ * @param {AppState} state
+ * @returns {McpServerView[]} the servers of the live session on screen
+ */
+export function mcpServers(state) {
+  const { route } = state;
+  return route.view === 'session' && isLive(state) ? (state.mcp[route.id] ?? []) : [];
+}
+
+/**
+ * @param {AppState} state
+ * @returns {import('../../../protocol.js').ContextUsage|null} the context of the live session on screen
+ */
+export function contextUsage(state) {
+  return isLive(state) ? (openSummary(state)?.context ?? null) : null;
+}
+
+/**
+ * @param {import('../../../protocol.js').ContextUsage|null} usage
+ * @returns {boolean} the context is filling up and the session cannot compact itself
+ */
+export function offersCompact(usage) {
+  return usage !== null && !usage.autoCompact && usage.percentage >= CONTEXT_WARN_PERCENT;
+}
+
+/**
+ * @param {AppState} state
+ * @returns {string} the command that resumes the session on screen in a terminal, empty when none
+ */
+export function terminalCommand(state) {
+  const { route } = state;
+  let cwd = null;
+  if (route.view === 'draft') {
+    cwd = newSessionCwd(state);
+  } else if (route.view === 'session') {
+    cwd = openCwd(state);
+  }
+  if (cwd === null) {
+    return '';
+  }
+  const transcriptId =
+    openSummary(state)?.sdkSessionId ?? (route.view === 'session' ? route.id : '');
+  return resumeCommand(cwd, transcriptId) ?? '';
+}
+
+/**
+ * @param {AppState} state
+ * @param {import('./store.js').Popover} name
+ * @returns {boolean} the header has a panel to show for it
+ */
+export function popoverAvailable(state, name) {
+  switch (name) {
+    case 'tasks':
+      return (openSummary(state)?.backgroundTasks ?? 0) > 0;
+    case 'mcp':
+      return mcpServers(state).length > 0;
+    case 'terminal':
+      return terminalCommand(state) !== '';
+    case 'compact':
+      return offersCompact(contextUsage(state));
+  }
 }
 
 /**

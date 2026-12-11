@@ -1,4 +1,5 @@
 import { MODE_HINTS, MODE_LABELS } from '../lib/format.js';
+import { createPendingPick } from '../lib/pending-pick.js';
 import { make } from './dom.js';
 
 /** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
@@ -12,20 +13,15 @@ export function createModeSelect({ onChange }) {
     make('select', { class: 'mode-select', 'aria-label': 'Permission mode' })
   );
   let optionsKey = '';
-  /** @type {string} */
-  let confirmed = '';
-  /** @type {string|null} */
-  let picked = null;
+  const pick = createPendingPick();
 
   select.addEventListener('change', async () => {
     const choice = select.value;
-    picked = choice;
+    const ticket = pick.begin(choice);
     const outcome = await onChange(/** @type {PermissionMode} */ (choice));
-    if (outcome === null) {
-      picked = null;
-      select.value = confirmed;
-    } else {
-      picked = outcome.mode;
+    const restored = pick.settle(ticket, outcome?.mode ?? null);
+    if (restored !== null) {
+      select.value = restored;
     }
   });
 
@@ -46,12 +42,7 @@ export function createModeSelect({ onChange }) {
         );
       }
       const reported = value ?? '';
-      // The pick stays on screen until the server's own report catches up with it or moves elsewhere.
-      if (picked !== null && (reported === picked || reported !== confirmed)) {
-        picked = null;
-      }
-      confirmed = reported;
-      select.value = picked ?? reported;
+      select.value = pick.show(reported);
       const shown = select.value;
       select.title =
         shown === '' ? '' : `${MODE_LABELS[shown] ?? shown}: ${MODE_HINTS[shown] ?? ''}`;

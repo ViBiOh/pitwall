@@ -61,6 +61,12 @@ beforeEach(() => {
   feed = createFeed({
     getState: () => state,
     dispatch: (action) => {
+      if (
+        action.type === 'stream/events' &&
+        action.entries.some((entry) => /** @type {any} */ (entry.event).type === 'boom')
+      ) {
+        throw new Error('malformed event');
+      }
       actions.push(action);
       log.push(`dispatch ${action.type}`);
     },
@@ -98,6 +104,33 @@ describe('feed batching', () => {
       first.entries.map((/** @type {any} */ entry) => entry.frameId),
       ['1', '2'],
     );
+  });
+
+  it('loses only the malformed event of a batch and reports the error', () => {
+    feed.handleFrame(frame('event', event('text_delta', { text: 'a' }), '1'));
+    feed.handleFrame(frame('event', { type: 'boom' }, '2'));
+    feed.handleFrame(frame('event', event('text_delta', { text: 'c' }), '3'));
+    assert.throws(() => scheduled[0](), /malformed event/);
+    const delivered = actions.flatMap((action) =>
+      action.type === 'stream/events' ? action.entries.map((entry) => entry.frameId) : [],
+    );
+    assert.deepEqual(delivered, ['1', '3']);
+  });
+
+  it('still handles the frame that flushes a malformed event, then reports', () => {
+    feed.handleFrame(frame('event', { type: 'boom' }, '1'));
+    assert.throws(
+      () => feed.handleFrame(frame('tasks', { sessionId: 's1', tasks: [] })),
+      /malformed event/,
+    );
+    assert.deepEqual(types(), ['stream/tasks', 'stream/replayed']);
+  });
+
+  it('does not report an old failure on the next flush', () => {
+    feed.handleFrame(frame('event', { type: 'boom' }, '1'));
+    assert.throws(() => scheduled[0](), /malformed event/);
+    feed.handleFrame(frame('event', event('text_delta', { text: 'a' }), '2'));
+    assert.doesNotThrow(() => scheduled[1]());
   });
 
   it('schedules again after a flush', () => {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  MARKDOWN_MAX_COLUMNS,
   MARKDOWN_MAX_SPAN,
   MARKDOWN_WORK_BASE,
   MARKDOWN_WORK_PER_CHAR,
@@ -398,6 +399,38 @@ describe('markdown structure', () => {
       }
     },
   );
+
+  it('renders a table wider than the cap as a paragraph, not as padded cells', () => {
+    const width = MARKDOWN_MAX_COLUMNS + 1;
+    const header = `|${'a|'.repeat(width)}`;
+    const align = `|${'-|'.repeat(width)}`;
+    const blocks = parseMarkdown([header, align, ...Array(2_000).fill('|')].join('\n'));
+    assert.equal(blocks.length, 1);
+    assert.equal(blocks[0].type, 'paragraph');
+    const fits = MARKDOWN_MAX_COLUMNS;
+    const table = parseMarkdown(`|${'a|'.repeat(fits)}\n|${'-|'.repeat(fits)}\n|x|`)[0];
+    assert.equal(table.type, 'table');
+  });
+
+  it('parses blank lines inside a list item in linear time', { timeout: 10_000 }, () => {
+    const blocks = parseMarkdown(`- a\n${'\n'.repeat(40_000)}  b`);
+    assert.equal(blocks[0].type, 'list');
+    const done = parseMarkdown(`- a\n${'\n'.repeat(40_000)}b`);
+    assert.deepEqual(
+      done.map((block) => block.type),
+      ['list', 'paragraph'],
+    );
+  });
+
+  it('does not leak a meter into later parses', () => {
+    const first = { work: 0, budget: 0, spans: 0 };
+    parseMarkdown('*a *b', first);
+    parseMarkdown('plain');
+    assert.ok(first.spans > 0);
+    const after = { ...first };
+    parseMarkdown('*c *d');
+    assert.deepEqual(first, after);
+  });
 
   it('bounds recursion on deeply nested input', () => {
     assert.doesNotThrow(() => parseMarkdown('> '.repeat(500) + 'x'));

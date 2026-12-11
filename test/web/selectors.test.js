@@ -273,12 +273,19 @@ describe('shownTranscript', () => {
 
 describe('openOverlays', () => {
   /** @param {Partial<AppState['ui']>} fields */
-  const withUi = (fields) => state({ ui: { ...initialState.ui, ...fields } });
+  const withUi = (fields) =>
+    state({
+      route: { view: 'session', id: 's1' },
+      sessions: [summary({ id: 's1', backgroundTasks: 1 })],
+      mcp: { s1: [{ name: 'docs', status: 'connected', toolCount: 1 }] },
+      ui: { ...initialState.ui, ...fields },
+    });
   /** @type {Record<string, [Partial<AppState['ui']>, boolean, string[]]>} */
   const cases = {
     nothing: [{}, false, []],
     'the activity panel focused': [{}, true, ['activity']],
     'a popover': [{ popover: 'mcp' }, false, ['mcp']],
+    'a popover whose panel is hidden': [{ popover: 'compact' }, false, []],
     'escape order': [
       {
         drawerOpen: true,

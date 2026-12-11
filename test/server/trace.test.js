@@ -81,6 +81,10 @@ test('system messages are summarized without content', () => {
       { subtype: 'permission_denied', tool_name: 'Bash', message: 'nope' },
       [['tool', 'Bash', 'denied by unknown']],
     ],
+    'permission denied without a tool name': [
+      { subtype: 'permission_denied', message: 'nope' },
+      [['tool', 'unknown', 'denied by unknown']],
+    ],
     'task notification': [
       { subtype: 'task_notification', task_id: 't1', status: 'completed' },
       [['sdk', 'system/task_notification', 't1 completed']],

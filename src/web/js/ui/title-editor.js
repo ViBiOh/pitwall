@@ -71,14 +71,15 @@ export function createTitleEditor({ onStart, onSave, onCancel }) {
     }
   });
   input.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !event.isComposing) {
       event.preventDefault();
       event.stopPropagation();
       onCancel();
     }
   });
   input.addEventListener('blur', () => {
-    if (editing && !saving) {
+    // Switching windows blurs the field too, and the typed title must survive coming back
+    if (editing && !saving && document.hasFocus()) {
       onCancel();
     }
   });
