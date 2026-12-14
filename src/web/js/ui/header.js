@@ -131,7 +131,6 @@ export function createHeader({
   });
   const project = make('span', { class: 'topbar-project', hidden: true });
   const branch = make('span', { class: 'topbar-project topbar-branch', hidden: true });
-  const branchWarning = make('span', { class: 'topbar-branch-warning', hidden: true });
   const pill = make('span', { class: 'pill', hidden: true });
   const queuedPill = make('span', { class: 'pill pill-queued', hidden: true });
   const backgroundLabelNode = make('span', { class: 'pill-label' });
@@ -239,7 +238,8 @@ export function createHeader({
   let activityOpen = false;
   let bellKey = '';
   let projectKey = '';
-  let branchKey = '';
+  /** @type {string | null} */
+  let shownBranch = null;
   /** @type {ReturnType<typeof setInterval>|null} */
   let elapsedTimer = null;
   /** @type {import('../../../protocol.js').BackgroundTask[]} */
@@ -292,7 +292,7 @@ export function createHeader({
       'div',
       { class: 'topbar-heading' },
       titleEditor.el,
-      make('div', { class: 'topbar-meta' }, project, branch, branchWarning),
+      make('div', { class: 'topbar-meta' }, project, branch),
     ),
     pill,
     queuedPill,
@@ -463,23 +463,17 @@ export function createHeader({
         setChildren(project, cwd === null ? null : [icon('folder', ICON_SMALL), label]);
       }
 
-      const current = live ? (summary?.gitBranch ?? null) : null;
-      const recorded = live ? (summary?.resumedFromBranch ?? null) : null;
-      const moved = current !== null && recorded !== null && recorded !== current;
-      const nextBranchKey = `${current}|${moved ? recorded : ''}`;
-      if (nextBranchKey !== branchKey) {
-        branchKey = nextBranchKey;
-        branch.hidden = current === null;
-        branch.title = current ?? '';
+      const gitBranch = live ? (summary?.gitBranch ?? null) : null;
+      if (gitBranch !== shownBranch) {
+        shownBranch = gitBranch;
+        branch.hidden = gitBranch === null;
+        branch.title = gitBranch ?? '';
         setChildren(
           branch,
-          current === null ? null : [icon('branch', ICON_SMALL), oneLine(revealInvisible(current))],
+          gitBranch === null
+            ? null
+            : [icon('branch', ICON_SMALL), oneLine(revealInvisible(gitBranch))],
         );
-        branchWarning.hidden = !moved;
-        branchWarning.title = moved
-          ? `This session last ran on ${recorded}, the folder is now on ${current}`
-          : '';
-        setChildren(branchWarning, moved ? `was on ${oneLine(revealInvisible(recorded))}` : null);
       }
 
       const failed = summary?.status === 'failed';

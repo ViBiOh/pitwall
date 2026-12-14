@@ -589,61 +589,31 @@ describe('rename', () => {
 
 describe('branch', () => {
   const branch = () => one(header.el, '.topbar-branch');
-  const warning = () => one(header.el, '.topbar-branch-warning');
 
-  /** @type {Record<string, {fields: Partial<import('../../../src/protocol.js').SessionSummary>, shown: string | null, warned: string | null}>} */
+  /** @type {Record<string, {fields: Partial<import('../../../src/protocol.js').SessionSummary>, shown: string | null}>} */
   const cases = {
-    'no repository': { fields: {}, shown: null, warned: null },
-    'a new session': { fields: { gitBranch: 'main' }, shown: 'main', warned: null },
-    'resumed on the same branch': {
-      fields: { gitBranch: 'main', resumedFromBranch: 'main' },
-      shown: 'main',
-      warned: null,
-    },
-    'resumed on another branch': {
-      fields: { gitBranch: 'main', resumedFromBranch: 'feat/x' },
-      shown: 'main',
-      warned: 'was on feat/x',
-    },
-    'resumed before the first read': {
-      fields: { resumedFromBranch: 'feat/x' },
-      shown: null,
-      warned: null,
-    },
-    'a failed session': {
-      fields: { gitBranch: 'main', resumedFromBranch: 'feat/x', status: 'failed' },
-      shown: null,
-      warned: null,
-    },
+    'no repository': { fields: {}, shown: null },
+    'a branch': { fields: { gitBranch: 'main' }, shown: 'main' },
+    'a failed session': { fields: { gitBranch: 'main', status: 'failed' }, shown: null },
   };
-  for (const [name, { fields, shown, warned }] of Object.entries(cases)) {
+  for (const [name, { fields, shown }] of Object.entries(cases)) {
     it(`shows ${name}`, () => {
       header.update(
         run([{ type: 'stream/sessions', sessions: [summary(fields)] }], sessionState()),
       );
-      assert.deepEqual(
-        [
-          branch().hidden ? null : branch().textContent,
-          warning().hidden ? null : warning().textContent,
-        ],
-        [shown, warned],
-      );
+      assert.equal(branch().hidden ? null : branch().textContent, shown);
     });
   }
 
-  it('names both branches in the warning tooltip', () => {
-    header.update(
-      run(
-        [
-          {
-            type: 'stream/sessions',
-            sessions: [summary({ gitBranch: 'main', resumedFromBranch: 'feat/x' })],
-          },
-        ],
-        sessionState(),
-      ),
-    );
-    assert.equal(warning().title, 'This session last ran on feat/x, the folder is now on main');
+  it('follows the branch when it changes, and hides it when it goes', () => {
+    const shown = [];
+    for (const gitBranch of ['main', 'feat/x', null]) {
+      header.update(
+        run([{ type: 'stream/sessions', sessions: [summary({ gitBranch })] }], sessionState()),
+      );
+      shown.push(branch().hidden ? null : [branch().textContent, branch().title]);
+    }
+    assert.deepEqual(shown, [['main', 'main'], ['feat/x', 'feat/x'], null]);
   });
 });
 describe('open in Claude Code', () => {

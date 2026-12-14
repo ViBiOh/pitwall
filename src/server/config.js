@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import {
   APP_DIR_NAME,
   DEFAULT_URL_PORT,
+  EFFORT_LEVELS,
   ENV_NAME_RE,
   INSTANCE_NAME_RE,
   INSTANCES_DIR_NAME,
@@ -33,6 +34,7 @@ export const USAGE = `Usage: pitwall [options]
   --url-port <n>           laptop port shown in the URL (default: 33044, or --port)
   --permission-mode <m>    default for new sessions (default: permissions.defaultMode from the Claude Code settings, else auto)
   --allow-bypass           make bypassPermissions available
+  --effort <level>         default for new sessions (default: effortLevel from the Claude Code settings, else medium)
   --rotate-token           generate a new access token
   --env-deny <names>       comma separated variables that Claude Code never gets (repeatable)
   --no-host-browser        never open MCP sign in pages with the host's browser opener ($BROWSER, xdg-open, open)
@@ -61,6 +63,7 @@ export const USAGE = `Usage: pitwall [options]
  * @property {import('../protocol.js').PermissionMode | null} permissionMode   explicit --permission-mode only
  * @property {import('../protocol.js').PermissionMode[]} permissionModes
  * @property {boolean} allowBypass
+ * @property {import('../protocol.js').EffortLevel | null} effort   explicit --effort only
  * @property {boolean} rotateToken
  * @property {boolean} hostBrowser       MCP sign in pages open with the host's browser opener
  * @property {boolean | null} remote      --location, else true when started over SSH, else unknown
@@ -70,7 +73,7 @@ export const USAGE = `Usage: pitwall [options]
  * @property {boolean} debug
  */
 /**
- * @typedef {Omit<Config, 'permissionMode' | 'projects'> & {permissionMode: import('../protocol.js').PermissionMode, effort: import('../protocol.js').EffortLevel, favorites: import('./favorites.js').Favorite[]}} AppConfig
+ * @typedef {Omit<Config, 'permissionMode' | 'effort' | 'projects'> & {permissionMode: import('../protocol.js').PermissionMode, effort: import('../protocol.js').EffortLevel, favorites: import('./favorites.js').Favorite[]}} AppConfig
  */
 /** @typedef {{command: 'run' | 'url' | 'logfile' | 'status', config: Config} | {command: 'help'} | {command: 'version'} | {command: 'error', message: string, usage: boolean}} Parsed */
 
@@ -89,6 +92,7 @@ const OPTIONS = /** @type {const} */ ({
   'url-port': { type: 'string' },
   'permission-mode': { type: 'string' },
   'allow-bypass': { type: 'boolean' },
+  effort: { type: 'string' },
   'rotate-token': { type: 'boolean' },
   'no-host-browser': { type: 'boolean' },
   location: { type: 'string' },
@@ -284,6 +288,10 @@ function buildConfig(values, env) {
   if (permissionMode === 'bypassPermissions' && !allowBypass) {
     throw new Error('--permission-mode bypassPermissions requires --allow-bypass');
   }
+  const effort = values.effort ?? null;
+  if (effort !== null && !EFFORT_LEVELS.includes(effort)) {
+    throw new Error(`--effort must be one of ${EFFORT_LEVELS.join(', ')}`);
+  }
   const root = realDirectory(values.root ?? homeDir(env), '--root');
   const host = printable(hostname());
   return {
@@ -303,6 +311,7 @@ function buildConfig(values, env) {
     permissionMode,
     permissionModes: PERMISSION_MODES.filter((mode) => allowBypass || mode !== 'bypassPermissions'),
     allowBypass,
+    effort,
     rotateToken: !!values['rotate-token'],
     hostBrowser: !values['no-host-browser'],
     remote: parseRemote(values.location, env),

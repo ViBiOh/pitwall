@@ -79,7 +79,6 @@ export class LiveSession {
   #readBranch;
   /** @type {string | null} */
   #gitBranch = null;
-  #resumedFromBranch;
   #scrub;
   #agent;
   #query;
@@ -133,7 +132,6 @@ export class LiveSession {
    * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens an MCP sign in page on the host
    * @param {PermissionMode} deps.permissionMode
    * @param {boolean} deps.resume
-   * @param {string | null} deps.resumedFromBranch branch the transcript recorded last, null for a new session
    * @param {(cwd: string) => Promise<string | null>} deps.readBranch
    * @param {import('./shell.js').CreateShellRunner} deps.createShell
    * @param {string | null} deps.title
@@ -159,7 +157,6 @@ export class LiveSession {
     openUrl = null,
     permissionMode,
     resume,
-    resumedFromBranch,
     readBranch,
     createShell,
     title,
@@ -206,7 +203,6 @@ export class LiveSession {
     this.#effort = effort;
     this.#costUsd = costUsd;
     this.#readBranch = readBranch;
-    this.#resumedFromBranch = resumedFromBranch;
     this.#title = title ?? 'New session';
     this.#titled = title !== null;
     this.#prefillTrimmed = prefill?.trimmed ?? false;
@@ -325,7 +321,6 @@ export class LiveSession {
       model: this.#model,
       effort: this.#effort,
       gitBranch: this.#gitBranch,
-      resumedFromBranch: this.#resumedFromBranch,
       createdAt: this.createdAt,
       lastActivityAt: this.#lastActivityAt,
       lastTurnEndAt: this.#lastTurnEndAt,

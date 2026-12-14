@@ -1362,10 +1362,7 @@ test('the branch of the session directory is read at start and after every turn'
   });
   const session = await manager.create({});
   await settle();
-  assert.deepEqual(
-    [summaryOf(session).gitBranch, summaryOf(session).resumedFromBranch],
-    ['main', null],
-  );
+  assert.equal(summaryOf(session).gitBranch, 'main');
   queries[0].emit(result());
   await settle();
   assert.equal(summaryOf(session).gitBranch, 'main');
@@ -1373,38 +1370,6 @@ test('the branch of the session directory is read at start and after every turn'
   await settle();
   assert.equal(summaryOf(session).gitBranch, 'feat/x');
   assert.deepEqual(reads, [WORK_DIR, WORK_DIR, WORK_DIR]);
-});
-
-test('a resumed session keeps the branch its transcript recorded', async () => {
-  const pastId = '22222222-2222-4222-8222-222222222222';
-  /** @type {Record<string, {recorded?: string, expected: string | null}>} */
-  const cases = {
-    'a recorded branch': { recorded: 'feat/x', expected: 'feat/x' },
-    'no recorded branch': { expected: null },
-  };
-  for (const [name, { recorded, expected }] of Object.entries(cases)) {
-    const { manager } = setup({
-      readBranch: async () => 'main',
-      agentOptions: {
-        past: [
-          {
-            sessionId: pastId,
-            summary: 'old',
-            lastModified: 1,
-            cwd: WORK_DIR,
-            ...(recorded && { gitBranch: recorded }),
-          },
-        ],
-      },
-    });
-    const session = await manager.create({ resume: pastId });
-    await settle();
-    assert.deepEqual(
-      [summaryOf(session).gitBranch, summaryOf(session).resumedFromBranch],
-      ['main', expected],
-      name,
-    );
-  }
 });
 
 test('a branch read that lands after a newer one is dropped', async () => {

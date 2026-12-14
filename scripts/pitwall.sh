@@ -2,7 +2,7 @@
 # shellcheck disable=SC2153  # the settings are assigned by name in load_config
 set -euo pipefail
 
-CONFIG_KEYS=(DIR ROOT PROJECTS MODE NAME SESSION ARGS ENV_DENY)
+CONFIG_KEYS=(DIR ROOT PROJECTS MODE EFFORT NAME SESSION ARGS ENV_DENY)
 SETTING_NAMES=("${CONFIG_KEYS[@]}" NODE WAIT LAST FOLLOW)
 CHECK=''
 LENIENT=''
@@ -90,6 +90,7 @@ then the defaults. Variables of your shell are never read:
   PROJECTS  favorite directories, separated by spaces
             (DIR, ROOT and PROJECTS take absolute paths or ~/paths, never relative ones)
   MODE      default permission mode
+  EFFORT    default effort level
   NAME      server name shown in the UI
   SESSION   run another server: own tmux server, socket, token and log
             (1 to 32 letters, digits, dashes or underscores, not "default"; default: pitwall)
@@ -424,6 +425,9 @@ build_server_args() {
   fi
   if [[ -n "$MODE" ]]; then
     SERVER_ARGS+=("--permission-mode=$MODE")
+  fi
+  if [[ -n "$EFFORT" ]]; then
+    SERVER_ARGS+=("--effort=$EFFORT")
   fi
   if [[ -n "$NAME" ]]; then
     SERVER_ARGS+=("--name=$NAME")
@@ -1564,6 +1568,7 @@ option_setting() {
     --root) echo ROOT ;;
     --projects) echo PROJECTS ;;
     --mode) echo MODE ;;
+    --effort) echo EFFORT ;;
     --name) echo NAME ;;
     --session) echo SESSION ;;
     --args) echo ARGS ;;

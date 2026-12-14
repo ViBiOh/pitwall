@@ -235,7 +235,6 @@ export function createSessionManager({
         let title = null;
         let prefill = null;
         let sessionCwd = null;
-        let resumedFromBranch = null;
         if (resume) {
           const past = await history.getPast(resume);
           if (!past) {
@@ -243,7 +242,6 @@ export function createSessionManager({
           }
           title = past.title;
           sessionCwd = past.cwd;
-          resumedFromBranch = past.gitBranch;
           prefill = await history.loadHistoryEvents(resume, past.cwd);
         } else {
           sessionCwd = await root.resolve(cwd ?? config.cwd);
@@ -276,7 +274,6 @@ export function createSessionManager({
           openUrl,
           permissionMode: permissionMode ?? config.permissionMode,
           resume: resume !== undefined,
-          resumedFromBranch,
           readBranch,
           createShell,
           title,

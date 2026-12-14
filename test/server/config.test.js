@@ -55,6 +55,7 @@ test('defaults', async (t) => {
     permissionMode: null,
     permissionModes: ['default', 'acceptEdits', 'plan', 'auto', 'dontAsk'],
     allowBypass: false,
+    effort: null,
     rotateToken: false,
     hostBrowser: true,
     remote: null,
@@ -253,6 +254,7 @@ test('usage errors', async (t) => {
     'two positionals': ['url', 'extra'],
     'unknown mode': ['--permission-mode', 'yolo'],
     'bypass default without flag': ['--permission-mode', 'bypassPermissions'],
+    'unknown effort': ['--effort', 'turbo'],
     'flag without value': ['--root'],
     'unknown location': ['--location', 'moon'],
   };
@@ -280,6 +282,8 @@ test('flags map onto the config', async (t) => {
     '--debug',
     '--permission-mode',
     'plan',
+    '--effort',
+    'xhigh',
     '--no-host-browser',
     '--no-restore',
   ]);
@@ -290,10 +294,11 @@ test('flags map onto the config', async (t) => {
       config.claudePath,
       config.debug,
       config.permissionMode,
+      config.effort,
       config.hostBrowser,
       config.restore,
     ],
-    ['/tmp/x.sock', true, '/bin/c', true, 'plan', false, false],
+    ['/tmp/x.sock', true, '/bin/c', true, 'plan', 'xhigh', false, false],
   );
 });
 

@@ -195,7 +195,7 @@ async function run(flags, version, { env, stdout, stderr, signals, exit, webRoot
  * @param {Omit<Deps, 'stderr'> & {log: import('./log.js').Logger}} deps
  */
 async function serve(flags, version, { env, stdout, signals, exit, webRoot, log, agent }) {
-  const { projects, permissionMode, ...rest } = flags;
+  const { projects, permissionMode, effort, ...rest } = flags;
   const sdk = agent ?? (await import('./sdk.js')).createSdkAgent();
   /** @type {AppConfig} */
   const config = {
@@ -207,7 +207,7 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
       agent: sdk,
       log,
     }),
-    effort: await resolveDefaultEffort({ cwd: flags.cwd, agent: sdk, log }),
+    effort: await resolveDefaultEffort({ flag: effort, cwd: flags.cwd, agent: sdk, log }),
     favorites: await loadFavorites({
       flags: projects,
       env,

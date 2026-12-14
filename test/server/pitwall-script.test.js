@@ -118,6 +118,7 @@ const SETTING_NAMES = [
   'ROOT',
   'PROJECTS',
   'MODE',
+  'EFFORT',
   'NAME',
   'SESSION',
   'ARGS',
@@ -281,6 +282,7 @@ const SETTINGS = {
       'ROOT=/srv/code',
       'PROJECTS=/p/a /p/b',
       'MODE=plan',
+      'EFFORT=xhigh',
       'NAME=devbox',
       'SESSION=work',
       'ARGS=--url-port 33045 --debug',
@@ -290,6 +292,7 @@ const SETTINGS = {
       '--cwd=/srv/code/app',
       '--root=/srv/code',
       '--permission-mode=plan',
+      '--effort=xhigh',
       '--name=devbox',
       '--instance=work',
       '--env-deny=AWS_SECRET_ACCESS_KEY,GITHUB_TOKEN',
@@ -444,7 +447,7 @@ test(
 const ENV_FILE_ERRORS = {
   'an unknown key': [
     'FOO=1',
-    /^\.env line 1: unknown key FOO; the keys are DIR ROOT PROJECTS MODE NAME SESSION ARGS ENV_DENY\n$/,
+    /^\.env line 1: unknown key FOO; the keys are DIR ROOT PROJECTS MODE EFFORT NAME SESSION ARGS ENV_DENY\n$/,
   ],
   'a lowercase key': ['\n\ndir=/x', /^\.env line 3: unknown key dir;/],
   'a shell style export': ['export DIR=/x', /^\.env line 1: unknown key export\\ DIR;/],
@@ -1429,6 +1432,8 @@ const OPTIONS = {
       '/p/a /p/b',
       '--mode',
       'plan',
+      '--effort',
+      'max',
       '--name=devbox',
       '--session=work',
       '--args',
@@ -1439,6 +1444,7 @@ const OPTIONS = {
       '--cwd=/srv/code/app',
       '--root=/srv/code',
       '--permission-mode=plan',
+      '--effort=max',
       '--name=devbox',
       '--instance=work',
       '--env-deny=AWS_SECRET_ACCESS_KEY,GITHUB_TOKEN',
@@ -2126,7 +2132,7 @@ const CONFIG_REFUSALS = {
     before: 'FOO=1\n',
     input: '',
     stderr:
-      '.env line 1: unknown key FOO; the keys are DIR ROOT PROJECTS MODE NAME SESSION ARGS ENV_DENY\n',
+      '.env line 1: unknown key FOO; the keys are DIR ROOT PROJECTS MODE EFFORT NAME SESSION ARGS ENV_DENY\n',
   },
   'a .env that is a symbolic link': {
     before: 'ROOT=/x\n',
@@ -2160,6 +2166,7 @@ test('.env.example documents every key and parses once uncommented', { skip }, a
     'ROOT',
     'PROJECTS',
     'MODE',
+    'EFFORT',
     'NAME',
     'SESSION',
     'ARGS',
@@ -2650,7 +2657,7 @@ const DOCTOR_CASES = {
   'a .env with an unknown key': {
     envFile: 'FOO=1',
     lines: {
-      envFile: `✗ .env line 1: unknown key FOO; the keys are DIR ROOT PROJECTS MODE NAME SESSION ARGS ENV_DENY; fix: correct that in ${ENV_FILE}`,
+      envFile: `✗ .env line 1: unknown key FOO; the keys are DIR ROOT PROJECTS MODE EFFORT NAME SESSION ARGS ENV_DENY; fix: correct that in ${ENV_FILE}`,
     },
   },
   'a .env that is a directory': {

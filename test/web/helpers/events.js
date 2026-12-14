@@ -63,7 +63,6 @@ export function summary(overrides = {}) {
     model: null,
     effort: 'medium',
     gitBranch: null,
-    resumedFromBranch: null,
     createdAt: 1,
     lastActivityAt: 1,
     lastTurnEndAt: 1,

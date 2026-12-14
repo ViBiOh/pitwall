@@ -42,7 +42,6 @@
  * @property {string|null} model        the model the session started with, as ANTHROPIC_MODEL, the settings or the create request name it, else 'default'; then what system/init reported, then the ModelOption value last picked
  * @property {EffortLevel} effort  the level the session started with: the create request's, else defaultEffort; then what system/init reported when it does, then the level last picked
  * @property {string|null} gitBranch    branch of the session directory, a short commit id when detached, null outside a repository or before the first read
- * @property {string|null} resumedFromBranch   branch the transcript recorded last, null for a new session or when none was recorded
  * @property {ContextUsage|null} context   measured after every turn and model change, null before the first measure
  * @property {number} createdAt
  * @property {number} lastActivityAt     updated on send, turn end and permission events only
