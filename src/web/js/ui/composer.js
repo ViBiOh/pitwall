@@ -121,7 +121,14 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     { class: 'composer-box' },
     menu.el,
     tray.el,
-    textarea,
+    shellBadge,
+    make(
+      'div',
+      { class: 'composer-line' },
+      make('div', { class: 'composer-tools' }, attach, picker),
+      textarea,
+      make('div', { class: 'composer-tools' }, stop, send),
+    ),
     make(
       'div',
       { class: 'drop-hint', 'aria-hidden': 'true' },
@@ -129,22 +136,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       'Drop images or files to attach',
     ),
   );
-  const form = make(
-    'form',
-    { class: 'composer' },
-    warning,
-    box,
-    make(
-      'div',
-      { class: 'composer-row' },
-      attach,
-      picker,
-      shellBadge,
-      make('span', { class: 'spacer' }),
-      stop,
-      send,
-    ),
-  );
+  const form = make('form', { class: 'composer' }, warning, box);
 
   let draftKey = '';
   /** @type {import('../lib/attachment-types.js').AttachmentLimits|null} */
