@@ -371,7 +371,7 @@ export function createSidebar({
           statusDot(session, unread),
           make(
             'span',
-            { class: 'row-title' },
+            { class: 'row-title', title: revealInvisible(session.title) },
             revealInvisible(session.title),
             // An idle unread card says so through its dot; the others only show it in bold
             unread && session.status !== 'idle'
@@ -497,7 +497,11 @@ export function createSidebar({
         make(
           'span',
           { class: 'card-head' },
-          make('span', { class: 'row-title' }, revealInvisible(item.title)),
+          make(
+            'span',
+            { class: 'row-title', title: revealInvisible(item.title) },
+            revealInvisible(item.title),
+          ),
           make('span', { class: 'row-meta' }, relativeTime(item.lastModified, now)),
         ),
         ...pastDetails(item),

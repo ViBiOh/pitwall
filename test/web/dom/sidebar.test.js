@@ -472,6 +472,20 @@ describe('session cards', () => {
     }
   });
 
+  it('gives the full title of each card as a tooltip, invisible characters revealed', () => {
+    const cases = {
+      'live card': { sessionId: 's1', title: 'A long live title', wanted: 'A long live title' },
+      'past card': { sessionId: 'p3', title: 'Hidden\u200Bmark', wanted: 'Hidden⟨U+200B⟩mark' },
+    };
+    for (const [name, { sessionId, title, wanted }] of Object.entries(cases)) {
+      sidebar.update(
+        stateWithSessions([{ ...LIVE, title }], [pastSession({ id: 'p3', title })]),
+        0,
+      );
+      assert.equal(one(rowOf(sessionId), '.row-title').getAttribute('title'), wanted, name);
+    }
+  });
+
   it('falls back to the reported model when Claude Code has not listed its models', () => {
     showCards();
     assert.ok(details('s1')[0].startsWith('claude-opus-5-5'));
