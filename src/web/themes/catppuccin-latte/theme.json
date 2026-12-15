@@ -48,7 +48,7 @@
     "--mascot-url": "url('/themes/catppuccin-latte/cat-cup.svg')",
     "--mascot-home-width": "48px",
     "--mascot-home-height": "44px",
-    "--catppuccin-rainbow": "linear-gradient(90deg, #d20f39, #fe640b, #df8e1d, #40a02b, #179299, #04a5e5, #1e66f5, #8839ef)",
+    "--catppuccin-gradient": "linear-gradient(90deg, #8839ef, #ea76cb, #fe640b)",
     "::selection": {
       "background": "rgb(124 127 147 / 0.25)",
       "color": "var(--text)"
@@ -95,7 +95,7 @@
     },
     ".topbar": {
       "border-bottom": "2px solid transparent",
-      "border-image": "var(--catppuccin-rainbow) 1"
+      "border-image": "var(--catppuccin-gradient) 1"
     },
     ".session-card[aria-current='page']": {
       "box-shadow": "inset 3px 0 0 var(--accent)"
@@ -112,10 +112,10 @@
       "background": "transparent"
     },
     ".context-meter[data-level='ok']::-webkit-progress-value": {
-      "background": "var(--catppuccin-rainbow)"
+      "background": "var(--catppuccin-gradient)"
     },
     ".context-meter[data-level='ok']::-moz-progress-bar": {
-      "background": "var(--catppuccin-rainbow)"
+      "background": "var(--catppuccin-gradient)"
     },
     ".choice-icon-model, .choice-icon-effort, .choice-icon-mode": {
       "mask": "none"

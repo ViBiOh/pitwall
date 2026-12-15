@@ -49,7 +49,7 @@
     "--mascot-url": "url('/themes/catppuccin-mocha/cat-cup.svg')",
     "--mascot-home-width": "48px",
     "--mascot-home-height": "44px",
-    "--catppuccin-rainbow": "linear-gradient(90deg, #f38ba8, #fab387, #f9e2af, #a6e3a1, #94e2d5, #89dceb, #89b4fa, #cba6f7)",
+    "--catppuccin-gradient": "linear-gradient(90deg, #cba6f7, #f5c2e7, #fab387)",
     "::selection": {
       "background": "rgb(147 153 178 / 0.3)",
       "color": "var(--text)"
@@ -96,7 +96,7 @@
     },
     ".topbar": {
       "border-bottom": "2px solid transparent",
-      "border-image": "var(--catppuccin-rainbow) 1"
+      "border-image": "var(--catppuccin-gradient) 1"
     },
     ".session-card[aria-current='page']": {
       "box-shadow": "inset 3px 0 0 var(--accent)"
@@ -113,10 +113,10 @@
       "background": "transparent"
     },
     ".context-meter[data-level='ok']::-webkit-progress-value": {
-      "background": "var(--catppuccin-rainbow)"
+      "background": "var(--catppuccin-gradient)"
     },
     ".context-meter[data-level='ok']::-moz-progress-bar": {
-      "background": "var(--catppuccin-rainbow)"
+      "background": "var(--catppuccin-gradient)"
     },
     ".choice-icon-model, .choice-icon-effort, .choice-icon-mode": {
       "mask": "none"
