@@ -1,6 +1,6 @@
 import { SWITCHER_MAX_ENTRIES } from '../constants.js';
 import { groupByProject } from './projects.js';
-import { serverProjects } from './selectors.js';
+import { listedSessions, serverProjects } from './selectors.js';
 
 /** @typedef {import('./store.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').SessionStatus} SessionStatus */
@@ -22,7 +22,7 @@ import { serverProjects } from './selectors.js';
  */
 export function switcherEntries(state, query) {
   const groups = groupByProject({
-    sessions: state.sessions,
+    sessions: listedSessions(state),
     past: state.past.items,
     known: serverProjects(state),
     filter: null,

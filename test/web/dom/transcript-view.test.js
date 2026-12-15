@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { event, resetCounter, summary } from '../helpers/events.js';
 import { all, installDom, one } from './dom.js';
-import { run, sessionState } from './state.js';
+import { run, sessionState, unstartedState } from './state.js';
 import { transcriptFromEvents } from '../../../src/web/js/lib/transcript.js';
 
 installDom();
@@ -141,9 +141,18 @@ describe('transcript view screens', () => {
     });
   }
 
-  it('shows a prompt for the new session draft', () => {
-    view.update(run([{ type: 'route/changed', route: { view: 'draft' } }], sessionState()));
+  it('shows a prompt for a session nothing was sent to, until it fails', () => {
+    view.update(unstartedState());
     assert.match(working().textContent, /Start a new session below/);
+    view.update(
+      unstartedState([
+        {
+          type: 'stream/sessions',
+          sessions: [summary({ id: 'n1', started: false, status: 'failed' })],
+        },
+      ]),
+    );
+    assert.doesNotMatch(working().textContent, /Start a new session below/);
   });
 
   it('shows loading for a past session that is not loaded yet', () => {

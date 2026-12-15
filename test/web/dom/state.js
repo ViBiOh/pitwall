@@ -90,13 +90,19 @@ export function sessionState(extra = []) {
 
 /**
  * @param {import('../../../src/web/js/lib/store.js').Action[]} [extra]
- * @returns {AppState} the new session draft is open while session s1 stays live
+ * @returns {AppState} session n1, which nothing was sent to, is open while session s1 stays live
  */
-export function draftState(extra = []) {
+export function unstartedState(extra = []) {
   return run([
     { type: 'info/loaded', info: INFO, preferredMode: null },
-    { type: 'stream/sessions', sessions: [summary()] },
-    { type: 'route/changed', route: { view: 'draft' } },
+    {
+      type: 'stream/sessions',
+      sessions: [
+        summary(),
+        summary({ id: 'n1', title: 'New session', started: false, model: 'default' }),
+      ],
+    },
+    { type: 'route/changed', route: { view: 'session', id: 'n1' } },
     ...extra,
   ]);
 }

@@ -593,12 +593,12 @@ export function createTranscriptView({ actions }) {
       renderHome(state);
       return;
     }
-    if (route.view === 'draft') {
-      mode = 'draft';
+    const summary = openSummary(state);
+    if (summary?.started === false && summary.status !== 'failed') {
+      mode = 'unstarted';
       showPlain('message', 'Start a new session below.');
       return;
     }
-    const summary = openSummary(state);
     const shown = shownTranscript(state, route.id);
     if (shown) {
       renderTranscript(state, shown.transcript, summary, `${shown.source}:${route.id}`, force);

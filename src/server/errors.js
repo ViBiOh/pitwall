@@ -12,6 +12,7 @@ const STATUS_BY_CODE = new Map(
     ['session_busy', HTTP_STATUS.CONFLICT],
     ['recently_active', HTTP_STATUS.CONFLICT],
     ['already_live', HTTP_STATUS.CONFLICT],
+    ['session_started', HTTP_STATUS.CONFLICT],
     ['mode_rejected', HTTP_STATUS.CONFLICT],
     ['model_rejected', HTTP_STATUS.CONFLICT],
     ['effort_rejected', HTTP_STATUS.CONFLICT],

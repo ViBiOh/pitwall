@@ -43,8 +43,8 @@ import { createTranscriptView } from './transcript-view.js';
 /** @typedef {{recent: boolean, message: string}} DeleteFailure recent: the session was active in the last two minutes, so only a forced delete goes through */
 /**
  * @typedef {object} Actions
- * @property {() => void} newSession    a draft in the directory of the open or last used project
- * @property {(path: string) => Promise<string|null>} startIn  a draft in a directory the server accepts, else its complaint
+ * @property {() => void} newSession    a session in the directory of the open or last used project
+ * @property {(path: string) => Promise<string|null>} startIn  a session in a directory the server accepts, else its complaint
  * @property {(cwd: string|null) => void} setFilter
  * @property {(show: boolean) => void} setShowArchived
  * @property {(item: PastSession, archived: boolean, force?: boolean) => void} archiveSession  archiving offers an undo
@@ -62,7 +62,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {() => void} loadMore
  * @property {(sessionId: string) => void} retryHistory
  * @property {() => void} retryStream    reconnect after the server refused another stream
- * @property {(text: string, attachments: Attachment[], options: {shell: boolean, target?: string}) => Promise<boolean>} send shell: text is a `!` command, without the `!`; target: the session id, or 'new' for the draft, it was written for
+ * @property {(text: string, attachments: Attachment[], options: {shell: boolean, target?: string}) => Promise<boolean>} send shell: text is a `!` command, without the `!`; target: the session id it was written for
  * @property {(message: string) => void} notify
  * @property {() => void} interrupt
  * @property {(sessionId: string, taskId: string) => Promise<boolean>} stopTask  false when it failed, already told
@@ -70,8 +70,6 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(mode: PermissionMode) => void} setDraftMode
  * @property {(sessionId: string, model: string) => Promise<{model: string}|null>} setModel  the model now in effect, null when the change failed
  * @property {(sessionId: string, effort: EffortLevel) => Promise<{effort: EffortLevel}|null>} setEffort  the level now in effect, null when the change failed
- * @property {(model: string) => void} setDraftModel
- * @property {(effort: EffortLevel) => void} setDraftEffort
  * @property {(sessionId: string, requestId: string, body: DecisionBody) => Promise<boolean>} decide
  * @property {(sessionId: string) => void} resume
  * @property {(sessionId: string, upToMessageId: string) => Promise<void>} fork  copies the session up to that message, then resumes and opens the copy
@@ -138,8 +136,6 @@ export function createApp({ store, actions, root }) {
     onDraftMode: actions.setDraftMode,
     onModel: actions.setModel,
     onEffort: actions.setEffort,
-    onDraftModel: actions.setDraftModel,
-    onDraftEffort: actions.setDraftEffort,
     onResume: actions.resume,
     onClose: actions.closeSession,
     onBell: actions.toggleNotify,

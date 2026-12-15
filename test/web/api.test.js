@@ -82,12 +82,6 @@ describe('createApi', () => {
       url: '/api/sessions/abc/model',
       body: { model: 'sonnet' },
     },
-    models: {
-      call: (api) => api.models(),
-      method: 'GET',
-      url: '/api/models',
-      body: undefined,
-    },
     setEffort: {
       call: (api) => api.setEffort('abc', 'xhigh'),
       method: 'POST',
@@ -213,6 +207,11 @@ describe('createApi', () => {
       call: (api) => api.deleteSession('abc', true),
       method: 'DELETE',
       url: '/api/history/abc?force=true',
+    },
+    closeUnstarted: {
+      call: (api) => api.closeUnstarted('abc'),
+      method: 'DELETE',
+      url: '/api/sessions/abc?unstarted=true',
     },
     reconnectMcp: {
       call: (api) => api.reconnectMcp('abc', 'my server/1'),

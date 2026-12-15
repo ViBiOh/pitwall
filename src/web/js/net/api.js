@@ -227,8 +227,6 @@ export function createApi({
      * @returns {Promise<SetModelBody>}
      */
     setModel: (sessionId, model) => request('POST', `${session(sessionId)}/model`, { model }),
-    /** @returns {Promise<import('../../../protocol.js').ModelsResult>} */
-    models: () => request('GET', '/api/models'),
     /**
      * @param {string} sessionId
      * @param {EffortLevel} effort
@@ -249,6 +247,11 @@ export function createApi({
     skills: (sessionId) => request('GET', `${session(sessionId)}/skills`),
     /** @param {string} sessionId */
     close: (sessionId) => request('DELETE', session(sessionId)),
+    /**
+     * Refused with 409 session_started once something was sent to the session.
+     * @param {string} sessionId
+     */
+    closeUnstarted: (sessionId) => request('DELETE', `${session(sessionId)}?unstarted=true`),
     /**
      * @param {number} offset
      * @param {number} limit

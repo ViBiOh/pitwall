@@ -4,6 +4,7 @@ import {
   parseArchive,
   parseCallback,
   parseCleanup,
+  parseCloseQuery,
   parseCreateSession,
   parseDecision,
   parseEmpty,
@@ -107,12 +108,6 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
   const routes = [
     [
       'GET',
-      '/api/models',
-      () => ({ status: HTTP_STATUS.OK, body: { models: manager.offeredModels() } }),
-      MAX_BODY_BYTES,
-    ],
-    [
-      'GET',
       '/api/info',
       async () => ({
         status: HTTP_STATUS.OK,
@@ -130,9 +125,7 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
       'POST',
       '/api/sessions',
       async ({ body }) => {
-        const request = parseCreateSession(body, permissionModes);
-        manager.assertOffered(request);
-        const session = await manager.create(request);
+        const session = await manager.create(parseCreateSession(body, permissionModes));
         return { status: HTTP_STATUS.CREATED, body: { session: session.summary() } };
       },
       MAX_ATTACHMENT_BODY_BYTES,
@@ -285,8 +278,8 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
     [
       'DELETE',
       '/api/sessions/:id',
-      ({ params }) => {
-        if (!manager.close(params.id)) {
+      ({ params, query }) => {
+        if (!manager.close(params.id, { unstarted: parseCloseQuery(query) })) {
           throw new DomainError('not_found', 'No such live session');
         }
         return { status: HTTP_STATUS.NO_CONTENT };

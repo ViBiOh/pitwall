@@ -8,7 +8,13 @@ import {
   revealInvisible,
 } from '../lib/format.js';
 import { dotKind, foldedStatus, projectName, projectOptions } from '../lib/projects.js';
-import { modelName, openCwd, serverProjects, sidebarGroups } from '../lib/selectors.js';
+import {
+  listedSessions,
+  modelName,
+  openCwd,
+  serverProjects,
+  sidebarGroups,
+} from '../lib/selectors.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
 import { hostLocation, hostTitle } from '../lib/host.js';
 import { currentTheme, productName, themeChoices } from '../lib/theme.js';
@@ -691,7 +697,7 @@ export function createSidebar({
   /** @param {AppState} state */
   function updateFilter(state) {
     const options = projectOptions({
-      sessions: state.sessions,
+      sessions: listedSessions(state),
       past: state.past.items,
       known: serverProjects(state),
     });

@@ -24,6 +24,7 @@ await mkdir(WORK_DIR);
  * @param {(entries: import('../../src/server/live-list.js').LiveEntry[]) => void} [options.onLive]
  * @param {import('../../src/server/shell.js').CreateShellRunner} [options.createShell] a fake by default, so no test spawns a shell by accident
  * @param {number} [options.restoreSettleMs]
+ * @param {number} [options.unstartedIdleMs]
  */
 export function setupManager({
   config = {},
@@ -33,6 +34,7 @@ export function setupManager({
   onLive,
   createShell,
   restoreSettleMs = 0,
+  unstartedIdleMs,
 } = {}) {
   const fake = createFakeAgent(agentOptions);
   const shell = createFakeShell();
@@ -66,6 +68,7 @@ export function setupManager({
     createShell: createShell ?? shell.createShell,
     onLive,
     restoreSettleMs,
+    unstartedIdleMs,
   });
   return { ...fake, manager, history, root, lines, now, shell };
 }

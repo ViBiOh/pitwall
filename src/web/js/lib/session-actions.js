@@ -1,5 +1,4 @@
 import { attachmentFields } from './attachment-types.js';
-import { newSessionCwd } from './selectors.js';
 import { ApiError } from '../net/api.js';
 
 /** @typedef {import('./store.js').AppState} AppState */
@@ -12,17 +11,6 @@ import { ApiError } from '../net/api.js';
  */
 function modeOf(state) {
   return state.draftMode === null ? {} : { permissionMode: state.draftMode };
-}
-
-/**
- * @param {AppState} state
- * @returns {{model?: string, effort?: import('../../../protocol.js').EffortLevel}} nothing picked leaves the defaults
- */
-function picksOf(state) {
-  return {
-    ...(state.draftModel !== null && { model: state.draftModel }),
-    ...(state.draftEffort !== null && { effort: state.draftEffort }),
-  };
 }
 
 /**
@@ -39,15 +27,7 @@ function promptOf(text, attachments, shell) {
 }
 
 /**
- * @param {string} target `new` for the draft, a session id otherwise
- * @returns {{view: 'draft'}|{view: 'session', id: string}}
- */
-function routeOf(target) {
-  return target === 'new' ? { view: 'draft' } : { view: 'session', id: target };
-}
-
-/**
- * Sending to the screen's session, starting a new one, or resuming a past one, whichever it is.
+ * Starting a new session, sending to the screen's session, or resuming a past one.
  * @param {object} deps
  * @param {Pick<ReturnType<typeof import('../net/api.js').createApi>, 'send'|'createSession'>} deps.api
  * @param {() => AppState} deps.getState
@@ -60,23 +40,16 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
     /**
      * @param {string} text
      * @param {Attachment[]} attachments
-     * @param {{shell?: boolean, target?: string}} [options] shell: text is a `!` command, without the `!`; target: `new` or the session id the message was written for, the screen's when absent
+     * @param {{shell?: boolean, target?: string}} [options] shell: text is a `!` command, without the `!`; target: the session id the message was written for, the screen's when absent
      * @returns {Promise<boolean>} whether the message went out
      */
     async send(text, attachments, { shell = false, target } = {}) {
       const state = getState();
-      const route = target === undefined ? state.route : routeOf(target);
+      /** @type {import('./store.js').Route} */
+      const route = target === undefined ? state.route : { view: 'session', id: target };
       try {
         if (route.view === 'session' && state.sessions.some((item) => item.id === route.id)) {
           await api.send(route.id, text, attachments, shell);
-        } else if (route.view === 'draft') {
-          const created = await api.createSession({
-            ...modeOf(state),
-            ...picksOf(state),
-            cwd: newSessionCwd(state),
-            ...promptOf(text, attachments, shell),
-          });
-          adopt(created.session);
         } else if (route.view === 'session') {
           try {
             const resumed = await api.createSession({
@@ -101,6 +74,15 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
         fail(err);
         return false;
       }
+    },
+    /**
+     * Nothing is sent, so the model, effort and skills of the session can be read and set first.
+     * @param {string} cwd
+     * @throws {unknown} what the server answered when it refused
+     */
+    async start(cwd) {
+      const { session } = await api.createSession({ ...modeOf(getState()), cwd });
+      adopt(session);
     },
     /**
      * @param {string} sessionId

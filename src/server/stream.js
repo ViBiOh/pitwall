@@ -191,6 +191,7 @@ export function createStreamHandler({ manager, version, bootId }) {
       } else if (session) {
         const lastEventId = req.headers['last-event-id'];
         cleanups.push(
+          manager.watch(session.id),
           ...follow(session, typeof lastEventId === 'string' ? lastEventId : undefined, writer, {
             trace,
             onOverflow: () => stream.close(),

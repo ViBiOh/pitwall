@@ -413,19 +413,44 @@ test('a refused mode is a 409 mode_rejected', async () => {
   assert.equal(summaryOf(session).permissionMode, 'default');
 });
 
-test('a resumed session loads the models and measures the context before any message', async () => {
+test('a session loads its models and measures the context once, before any message', async () => {
   const pastId = '11111111-1111-4111-8111-111111111111';
-  const { manager, queries } = setup({
-    agentOptions: { past: [{ sessionId: pastId, summary: 'old', lastModified: 1, cwd: WORK_DIR }] },
-  });
-  const session = await manager.create({ resume: pastId });
-  await settle();
-  assert.equal(queries[0].calls.supportedModels, 1);
-  assert.equal(queries[0].calls.contextUsage, 1);
-  assert.equal(summaryOf(session).context?.percentage, 12);
-  queries[0].emit(init());
-  await settle();
-  assert.equal(queries[0].calls.supportedModels, 1);
+  /** @type {Record<string, {resume?: string, prompt?: string}>} */
+  const cases = {
+    'a new session with nothing sent': {},
+    'a new session with a prompt': { prompt: 'go' },
+    'a resumed session': { resume: pastId },
+  };
+  for (const [name, request] of Object.entries(cases)) {
+    const { manager, queries } = setup({
+      agentOptions: {
+        past: [{ sessionId: pastId, summary: 'old', lastModified: 1, cwd: WORK_DIR }],
+      },
+    });
+    const session = await manager.create(request);
+    await settle();
+    assert.deepEqual(
+      session.models.map((option) => [option.value, option.resolved, option.name]),
+      [
+        ['default', 'claude-opus-5-5', 'Default'],
+        ['sonnet', 'claude-sonnet-5-5', 'Sonnet'],
+      ],
+      name,
+    );
+    assert.deepEqual(
+      summaryOf(session).context,
+      { percentage: 12, totalTokens: 24_800, maxTokens: 200_000, autoCompact: true },
+      name,
+    );
+
+    queries[0].emit(init(), init());
+    await settle();
+    assert.deepEqual(
+      [queries[0].calls.supportedModels, queries[0].calls.contextUsage],
+      [1, 1],
+      name,
+    );
+  }
 });
 
 test('the cost spent before a restart shows until Claude Code reports the total it carries on from', async () => {
@@ -438,36 +463,30 @@ test('the cost spent before a restart shows until Claude Code reports the total 
 });
 
 test('a restored model is saved for the next restart before the model list applies it', async () => {
-  const { manager } = setup();
+  const { manager } = setup({ agentOptions: { models: new Error('no list yet') } });
   const session = await manager.create({ model: 'opus' });
+  await settle();
   assert.equal(session.liveEntry().model, 'opus');
 });
 
-test('the first init loads the models once and measures the context', async () => {
-  const { manager, queries } = setup();
+test('a model list that fails at start is asked again at init', async () => {
+  const { manager, queries } = setup({ agentOptions: { models: new Error('not ready') } });
   const session = await manager.create({});
   /** @type {import('../../src/protocol.js').ModelOption[][]} */
   const reported = [];
   session.onModels((models) => reported.push(models));
-  assert.deepEqual([session.models, summaryOf(session).context], [[], null]);
+  await settle();
+  assert.equal(session.models.length, 0);
 
+  queries[0].models = [{ value: 'default', displayName: 'Default', description: '' }];
   queries[0].emit(init(), init());
   await settle();
   assert.deepEqual(
-    session.models.map((option) => [option.value, option.resolved, option.name]),
-    [
-      ['default', 'claude-opus-5-5', 'Default'],
-      ['sonnet', 'claude-sonnet-5-5', 'Sonnet'],
-    ],
+    session.models.map((option) => option.value),
+    ['default'],
   );
   assert.deepEqual(reported, [session.models]);
-  assert.deepEqual(summaryOf(session).context, {
-    percentage: 12,
-    totalTokens: 24_800,
-    maxTokens: 200_000,
-    autoCompact: true,
-  });
-  assert.deepEqual([queries[0].calls.supportedModels, queries[0].calls.contextUsage], [1, 1]);
+  assert.equal(queries[0].calls.supportedModels, 2);
 });
 
 test('every turn end measures the context again', async () => {
@@ -485,17 +504,16 @@ test('every turn end measures the context again', async () => {
 test('a failed measure or model list keeps what was known and lands in the trace', async () => {
   const { manager, queries } = setup();
   const session = await manager.create({ prompt: 'go' });
-  queries[0].emit(init());
   await settle();
   queries[0].contextUsage = new Error('busy');
   queries[0].emit(result());
   await settle();
   assert.equal(summaryOf(session).context?.percentage, 12);
 
-  const other = await manager.create({});
-  queries[1].models = new Error('no list');
-  queries[1].contextUsage = { percentage: 'x' };
-  queries[1].emit(init());
+  const unlisted = setup({
+    agentOptions: { models: new Error('no list'), contextUsage: { percentage: 'x' } },
+  });
+  const other = await unlisted.manager.create({});
   await settle();
   assert.deepEqual([other.models, summaryOf(other).context], [[], null]);
   assert.deepEqual(
@@ -528,8 +546,8 @@ test('the sessions to resume after a restart follow every change, but not the st
   /** @type {import('../../src/server/live-list.js').LiveEntry[][]} */
   const saved = [];
   const { manager, queries } = setupManager({ onLive: (entries) => saved.push(entries) });
-  const kept = await manager.create({});
-  const failing = await manager.create({});
+  const kept = await manager.create({ prompt: 'one' });
+  const failing = await manager.create({ prompt: 'two' });
   assert.deepEqual(
     saved
       .at(-1)
@@ -554,6 +572,40 @@ test('the sessions to resume after a restart follow every change, but not the st
   const before = saved.length;
   manager.closeAll();
   assert.equal(saved.length, before);
+});
+
+test('a session starts once something is sent, and only then is resumed after a restart', async () => {
+  const pastId = '11111111-1111-4111-8111-111111111111';
+  /** @type {Record<string, {request: {prompt?: string, shell?: boolean, resume?: string}, act?: (session: import('../../src/server/session.js').LiveSession) => void, started: boolean}>} */
+  const cases = {
+    'nothing sent': { request: {}, started: false },
+    'a message sent later': { request: {}, act: (session) => session.send('hello'), started: true },
+    'a command sent later': {
+      request: {},
+      act: (session) => session.send('ls', [], { shell: true }),
+      started: true,
+    },
+    'a prompt': { request: { prompt: 'go' }, started: true },
+    'a resume': { request: { resume: pastId }, started: true },
+  };
+  for (const [name, { request, act, started }] of Object.entries(cases)) {
+    /** @type {import('../../src/server/live-list.js').LiveEntry[][]} */
+    const saved = [];
+    const { manager } = setupManager({
+      agentOptions: {
+        past: [{ sessionId: pastId, summary: 'old', lastModified: 1, cwd: WORK_DIR }],
+      },
+      onLive: (entries) => saved.push(entries),
+    });
+    const session = await manager.create(request);
+    act?.(session);
+    await settle();
+    assert.deepEqual(
+      [session.started, summaryOf(session).started, saved.at(-1)?.length],
+      [started, started, started ? 1 : 0],
+      name,
+    );
+  }
 });
 
 test('setModel switches to an offered model and measures the new window', async () => {
@@ -645,17 +697,6 @@ test('before init, the model is the one Claude Code starts on, and init replaces
       name,
     );
   }
-});
-
-test('a model to start on goes to Claude Code and shows before init', async () => {
-  const { manager, queries, settingsCalls } = setup();
-  const session = await manager.create({ startModel: 'sonnet', effort: 'high' });
-  await settle();
-  assert.deepEqual(
-    [queries[0].options.model, queries[0].options.effort, summaryOf(session).model],
-    ['sonnet', 'high', 'sonnet'],
-  );
-  assert.equal(settingsCalls.length, 0);
 });
 
 test('the effort comes from the start, then from init when it reports one', async () => {
@@ -1404,11 +1445,8 @@ test('a message that cannot be handled is traced and the session carries on', as
 });
 
 test('a malformed model list or context usage is traced, not thrown', async () => {
-  const { manager, queries } = setup();
+  const { manager } = setup({ agentOptions: { models: {}, contextUsage: null } });
   const session = await manager.create({});
-  queries[0].models = /** @type {any} */ ({});
-  queries[0].contextUsage = /** @type {any} */ (null);
-  queries[0].emit(init());
   await settle();
   const titles = session.trace.all().map((entry) => entry.title);
   assert.ok(titles.includes('model list failed'));

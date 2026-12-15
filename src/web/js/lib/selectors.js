@@ -99,18 +99,15 @@ export function offersCompact(usage) {
  */
 export function terminalCommand(state) {
   const { route } = state;
-  let cwd = null;
-  if (route.view === 'draft') {
-    cwd = newSessionCwd(state);
-  } else if (route.view === 'session') {
-    cwd = openCwd(state);
-  }
-  if (cwd === null) {
+  if (route.view !== 'session') {
     return '';
   }
-  const transcriptId =
-    openSummary(state)?.sdkSessionId ?? (route.view === 'session' ? route.id : '');
-  return resumeCommand(cwd, transcriptId) ?? '';
+  const cwd = openCwd(state);
+  const summary = openSummary(state);
+  if (cwd === null || summary?.started === false) {
+    return '';
+  }
+  return resumeCommand(cwd, summary?.sdkSessionId ?? route.id) ?? '';
 }
 
 /**
@@ -219,12 +216,66 @@ export function openCwd(state) {
 }
 
 /**
+ * A session nothing was sent to stays out of the lists: leaving it closes it.
+ * @param {AppState} state
+ * @returns {import('../../../protocol.js').SessionSummary[]}
+ */
+export function listedSessions(state) {
+  return state.sessions.filter((session) => session.started);
+}
+
+/**
+ * @param {AppState} state
+ * @param {import('./store.js').Route} next
+ * @returns {string|null} the session nothing was sent to that the route leaves, which leaving closes
+ */
+export function leftUnstarted(state, next) {
+  const { route } = state;
+  if (route.view !== 'session' || (next.view === 'session' && next.id === route.id)) {
+    return null;
+  }
+  return state.sessions.some((session) => session.id === route.id && !session.started)
+    ? route.id
+    : null;
+}
+
+/**
+ * @param {AppState} state
+ * @param {import('./store.js').Route} next
+ * @returns {string|null} the session nothing was sent to that the route opens, coming from elsewhere
+ */
+export function enteredUnstarted(state, next) {
+  const { route } = state;
+  if (next.view !== 'session' || (route.view === 'session' && route.id === next.id)) {
+    return null;
+  }
+  return state.sessions.some((session) => session.id === next.id && !session.started)
+    ? next.id
+    : null;
+}
+
+/**
+ * A session nothing was sent to has no transcript, so once it is gone there is nothing to show.
+ * @param {AppState} state
+ * @param {Set<string>} unstarted the sessions nothing was sent to in the list before
+ * @returns {boolean} the session on screen was one of them and is gone
+ */
+export function goneUnstarted(state, unstarted) {
+  const { route } = state;
+  return (
+    route.view === 'session' &&
+    unstarted.has(route.id) &&
+    !state.sessions.some((session) => session.id === route.id)
+  );
+}
+
+/**
  * @param {AppState} state
  * @returns {import('./projects.js').ProjectGroup[]} what the sidebar lists, in the order it lists it
  */
 export function sidebarGroups(state) {
   return groupByProject({
-    sessions: state.sessions,
+    sessions: listedSessions(state),
     past: state.past.items,
     known: serverProjects(state),
     filter: state.projectFilter,
@@ -263,7 +314,7 @@ export function serverProjects(state) {
 export function knownDirectories(state) {
   const { info } = state;
   const projects = knownProjects({
-    sessions: state.sessions,
+    sessions: listedSessions(state),
     past: state.past.items,
     known: info?.projects ?? [],
   });
@@ -282,15 +333,12 @@ export function knownDirectories(state) {
  */
 export function newSessionCwd(state) {
   const { info } = state;
-  return (
-    state.draftCwd ??
-    startDirectory({
-      current: openCwd(state),
-      last: state.lastCwd,
-      fallback: info?.favorites?.[0]?.path ?? info?.defaultCwd ?? '',
-      known: knownDirectories(state),
-    })
-  );
+  return startDirectory({
+    current: openCwd(state),
+    last: state.lastCwd,
+    fallback: info?.favorites?.[0]?.path ?? info?.defaultCwd ?? '',
+    known: knownDirectories(state),
+  });
 }
 
 /**

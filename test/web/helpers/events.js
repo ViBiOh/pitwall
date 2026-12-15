@@ -58,6 +58,7 @@ export function summary(overrides = {}) {
     sdkSessionId: null,
     cwd: '/work',
     title: 'Fix the bug',
+    started: true,
     status: 'idle',
     permissionMode: 'default',
     model: null,

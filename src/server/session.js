@@ -74,6 +74,7 @@ export class LiveSession {
   /** @type {ModelOption[]} */
   #models = [];
   #modelsRequested = false;
+  #started;
   #contextTicket = 0;
   #branchTicket = 0;
   #readBranch;
@@ -139,7 +140,6 @@ export class LiveSession {
    * @param {string | null} deps.prompt
    * @param {Attachment[]} deps.attachments
    * @param {boolean} [deps.shell] the prompt is a `!` command
-   * @param {string | null} [deps.startModel] an offered model value the session starts on
    * @param {string | null} [deps.model] picked once Claude Code offers it, as after a restart
    * @param {EffortLevel} deps.effort
    * @param {number | null} [deps.costUsd] spent before a restart, shown until the first result: a resumed Claude Code carries on from the total its transcript saved
@@ -164,7 +164,6 @@ export class LiveSession {
     prompt,
     attachments,
     shell = false,
-    startModel = null,
     model = null,
     effort,
     costUsd = null,
@@ -198,13 +197,13 @@ export class LiveSession {
     this.#now = now;
     this.#onChange = onChange;
     this.#mode = permissionMode;
-    this.#model = startModel;
     this.#wantedModel = model;
     this.#effort = effort;
     this.#costUsd = costUsd;
     this.#readBranch = readBranch;
     this.#title = title ?? 'New session';
     this.#titled = title !== null;
+    this.#started = resume;
     this.#prefillTrimmed = prefill?.trimmed ?? false;
     this.createdAt = now();
     this.#lastActivityAt = this.createdAt;
@@ -231,7 +230,6 @@ export class LiveSession {
         includeHookEvents: true,
         agentProgressSummaries: true,
         permissionMode,
-        ...(startModel !== null && { model: startModel }),
         effort,
         disallowedTools: buildDenyRules(config),
         sandbox: { filesystem: { denyRead: buildSandboxDenyRead(config) } },
@@ -258,11 +256,11 @@ export class LiveSession {
     }
     if (resume) {
       this.#log.append({ type: 'notice', level: 'info', text: 'Resumed session' });
-      // Claude Code reports system/init only with the first message, and a resumed session may get none for a while
-      this.#modelsRequested = true;
-      void this.#loadModels();
-      void this.#measureContext();
     }
+    // Claude Code reports system/init only with the first message, which may not come for a while
+    this.#modelsRequested = true;
+    void this.#loadModels();
+    void this.#measureContext();
     try {
       if (prompt || attachments.length > 0) {
         this.send(prompt ?? '', attachments, { shell });
@@ -274,9 +272,7 @@ export class LiveSession {
     }
     void this.#pump(log);
     void this.#refreshBranch();
-    if (startModel === null) {
-      void this.#readStartModel(env);
-    }
+    void this.#readStartModel(env);
   }
 
   get log() {
@@ -285,6 +281,10 @@ export class LiveSession {
 
   get failed() {
     return this.#failed;
+  }
+
+  get started() {
+    return this.#started;
   }
 
   assertLive() {
@@ -316,6 +316,7 @@ export class LiveSession {
       sdkSessionId: this.#sdkSessionId,
       cwd: this.cwd,
       title: this.#title,
+      started: this.#started,
       status: this.#status(),
       permissionMode: this.#mode,
       model: this.#model,
@@ -385,6 +386,7 @@ export class LiveSession {
     }
     this.#outbox.assertRoom(text, attachments);
     const uuid = randomUUID();
+    this.#started = true;
     if (!this.#titled) {
       const title = toTitle(shell ? `!${text}` : text);
       if (title !== '') {

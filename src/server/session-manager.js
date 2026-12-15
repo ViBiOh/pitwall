@@ -4,6 +4,7 @@ import {
   RESTORE_SETTLE_MS,
   SHORT_ID_CHARS,
   SUMMARY_COALESCE_MS,
+  UNSTARTED_IDLE_MS,
 } from './constants.js';
 import { DomainError } from './errors.js';
 import { readGitBranch } from './git-branch.js';
@@ -33,6 +34,7 @@ import { createShellRunner } from './shell.js';
  * @param {import('./shell.js').CreateShellRunner} [deps.createShell] runs the `!` commands of a session
  * @param {(entries: import('./live-list.js').LiveEntry[]) => void} [deps.onLive] told of the sessions to resume after a restart
  * @param {number} [deps.restoreSettleMs] the wait after the first restored session, before the others
+ * @param {number} [deps.unstartedIdleMs] how long a session nothing was sent to lives without a stream following it
  */
 export function createSessionManager({
   agent,
@@ -48,6 +50,7 @@ export function createSessionManager({
   createShell = createShellRunner,
   onLive = () => {},
   restoreSettleMs = RESTORE_SETTLE_MS,
+  unstartedIdleMs = UNSTARTED_IDLE_MS,
 }) {
   /** @type {Map<string, LiveSession>} */
   const sessions = new Map();
@@ -59,8 +62,10 @@ export function createSessionManager({
   const locked = new Set();
   let closed = false;
   let historyRevision = 0;
-  /** @type {import('../protocol.js').ModelOption[]} what a new session can start on, before it runs */
-  let offered = [];
+  /** @type {Map<string, number>} streams following each session */
+  const watchers = new Map();
+  /** @type {Map<string, ReturnType<typeof setTimeout>>} */
+  const idleTimers = new Map();
   /** @type {ReturnType<typeof setTimeout> | null} */
   let timer = null;
   /** @type {(() => void) | null} ends the wait of a restore early */
@@ -90,15 +95,39 @@ export function createSessionManager({
   }
 
   // Stopping the server closes every session, and that must not empty the list. A restored session
-  // that failed stays until it is closed: a sign in or network glitch at start is often transient
+  // that failed stays until it is closed: a sign in or network glitch at start is often transient.
+  // One nothing was sent to has no transcript to resume
   function saveLive() {
     if (!closed) {
       onLive(
         [...sessions.values()]
-          .filter((session) => !session.failed || restoredIds.has(session.id))
+          .filter((session) => session.started && (!session.failed || restoredIds.has(session.id)))
           .map((session) => session.liveEntry()),
       );
     }
+  }
+
+  /** @param {string} sessionId */
+  function stopIdleTimer(sessionId) {
+    clearTimeout(idleTimers.get(sessionId));
+    idleTimers.delete(sessionId);
+  }
+
+  // A tab closed on a new session never closes it, so a session nothing was sent to goes once no stream has followed it for a while
+  /** @param {string} sessionId */
+  function startIdleTimer(sessionId) {
+    stopIdleTimer(sessionId);
+    idleTimers.set(
+      sessionId,
+      setTimeout(() => {
+        idleTimers.delete(sessionId);
+        const session = sessions.get(sessionId);
+        if (session && !session.started && !watchers.has(sessionId)) {
+          log.info(`session ${sessionId.slice(0, SHORT_ID_CHARS)} closed: nothing sent to it`);
+          remove(sessionId);
+        }
+      }, unstartedIdleMs).unref(),
+    );
   }
 
   function changed() {
@@ -180,6 +209,7 @@ export function createSessionManager({
 
   /** @param {string} sessionId */
   function remove(sessionId) {
+    stopIdleTimer(sessionId);
     sessions.get(sessionId)?.close();
     sessions.delete(sessionId);
     history.invalidateProjects();
@@ -194,27 +224,33 @@ export function createSessionManager({
 
     ids: () => new Set(sessions.keys()),
 
-    offeredModels: () => offered,
-
     /**
-     * What a person picks for a new session; a restored session keeps what it had, offered or not.
-     * Without a model, the level must suit the default one, the model a session starts on.
-     * @param {{startModel?: string, effort?: EffortLevel}} picks
+     * A stream following a session keeps it alive while nothing has been sent to it.
+     * @param {string} sessionId
+     * @returns {() => void} ends the watch
      */
-    assertOffered({ startModel, effort }) {
-      if (startModel === undefined && effort === undefined) {
-        return;
-      }
-      const option = offered.find((candidate) => candidate.value === (startModel ?? 'default'));
-      if (startModel !== undefined && option === undefined) {
-        throw new DomainError('bad_request', 'Claude Code does not offer that model here');
-      }
-      if (effort !== undefined && option !== undefined && !option.efforts.includes(effort)) {
-        throw new DomainError('bad_request', 'That model does not take that effort');
-      }
+    watch(sessionId) {
+      watchers.set(sessionId, (watchers.get(sessionId) ?? 0) + 1);
+      stopIdleTimer(sessionId);
+      let watching = true;
+      return () => {
+        if (!watching) {
+          return;
+        }
+        watching = false;
+        const count = (watchers.get(sessionId) ?? 1) - 1;
+        if (count > 0) {
+          watchers.set(sessionId, count);
+          return;
+        }
+        watchers.delete(sessionId);
+        if (sessions.get(sessionId)?.started === false && !closed) {
+          startIdleTimer(sessionId);
+        }
+      };
     },
 
-    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, startModel?: string | null, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  startModel is a value of offeredModels the session starts on, model is picked once Claude Code offers it, costUsd was spent before a restart, shown until the first turn ends; shell makes the prompt a `!` command */
+    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  model is picked once Claude Code offers it, costUsd was spent before a restart, shown until the first turn ends; shell makes the prompt a `!` command */
     async create({
       permissionMode,
       resume,
@@ -223,7 +259,6 @@ export function createSessionManager({
       files = [],
       shell = false,
       cwd,
-      startModel = null,
       model = null,
       effort = null,
       costUsd = null,
@@ -281,19 +316,18 @@ export function createSessionManager({
           prompt: prompt ?? null,
           attachments: [...images, ...files],
           shell,
-          startModel,
           model,
           effort: effort ?? config.effort,
           costUsd,
-        });
-        session.onModels((models) => {
-          offered = models;
         });
         // Removed once the new session exists, so a constructor that throws keeps the old entry
         if (replaced) {
           remove(replaced.id);
         }
         sessions.set(sessionId, session);
+        if (!session.started && !watchers.has(sessionId)) {
+          startIdleTimer(sessionId);
+        }
         history.invalidateProjects();
         log.info(
           `session ${sessionId.slice(0, SHORT_ID_CHARS)} created (mode=${session.summary().permissionMode})`,
@@ -307,10 +341,17 @@ export function createSessionManager({
 
     lock,
 
-    /** @param {string} sessionId */
-    close(sessionId) {
-      if (!sessions.has(sessionId)) {
+    /**
+     * @param {string} sessionId
+     * @param {{unstarted?: boolean}} [options] unstarted: only while nothing was sent to it, which a send racing the close may change
+     */
+    close(sessionId, { unstarted = false } = {}) {
+      const session = sessions.get(sessionId);
+      if (!session) {
         return false;
+      }
+      if (unstarted && session.started) {
+        throw new DomainError('session_started', 'Something was sent to the session');
       }
       restoredIds.delete(sessionId);
       remove(sessionId);

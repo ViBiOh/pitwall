@@ -16,9 +16,12 @@ import { settle, waitFor } from '../helpers/wait.js';
 /** @param {string} sessionId */
 const SESSION_QUERY = (sessionId) => `/api/stream?session=${sessionId}`;
 
-/** @param {import('node:test').TestContext} t */
-async function start(t) {
-  const fake = createFakeAgent();
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {Parameters<typeof createFakeAgent>[0]} [agentOptions]
+ */
+async function start(t, agentOptions) {
+  const fake = createFakeAgent(agentOptions);
   const app = await startTestApp(t, { agent: fake.agent });
   const summary = await app.createSession();
   const { open } = app;
@@ -316,9 +319,13 @@ test('progress is streamed but never logged, and closing the session sends sessi
 });
 
 test('the models are replayed, then pushed once Claude Code lists them', async (t) => {
-  const { session, queries, open } = await start(t);
+  const { session, queries, open } = await start(t, { models: new Error('not ready') });
   const stream = await open({ path: SESSION_QUERY(session.id) });
   assert.deepEqual((await stream.nextEvent('models')).data, { sessionId: session.id, models: [] });
+  queries[0].models = [
+    { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default' },
+    { value: 'sonnet', resolvedModel: 'claude-sonnet-5-5', displayName: 'Sonnet' },
+  ];
   queries[0].emit(init());
   const pushed = await stream.nextEvent('models');
   assert.deepEqual(
@@ -326,6 +333,25 @@ test('the models are replayed, then pushed once Claude Code lists them', async (
     ['default', 'sonnet'],
   );
   assert.equal(pushed.id, undefined);
+});
+
+test('a stream following a session nothing was sent to keeps it open until the stream ends', async (t) => {
+  const fake = createFakeAgent();
+  const app = await startTestApp(t, { agent: fake.agent, unstartedIdleMs: 200 });
+  const liveIds = async () =>
+    (await app.call({ path: '/api/sessions' })).json.sessions.map(
+      (/** @type {{id: string}} */ session) => session.id,
+    );
+  const followed = await app.createSession();
+  const stream = await app.open({ path: SESSION_QUERY(followed.id) });
+  await stream.nextEvent('models');
+
+  const unfollowed = await app.createSession();
+  await waitFor(async () => !(await liveIds()).includes(unfollowed.id), 'the unfollowed close');
+  assert.deepEqual(await liveIds(), [followed.id]);
+
+  stream.close();
+  await waitFor(async () => (await liveIds()).length === 0, 'the followed close');
 });
 
 test('summaries are pushed to every stream when a session changes', async (t) => {

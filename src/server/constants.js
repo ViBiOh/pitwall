@@ -133,6 +133,7 @@ export const PORT_RE = /^\d{1,5}$/;
 export const SHUTDOWN_GRACE_MS = 3_000;
 // The host may sign in in the background on the first resume, so the others wait for it to finish
 export const RESTORE_SETTLE_MS = 5_000;
+export const UNSTARTED_IDLE_MS = 600_000;
 export const HEADERS_TIMEOUT_MS = 10_000;
 export const REQUEST_TIMEOUT_MS = 120_000;
 // sizeof sun_path, which also has to hold the terminating NUL

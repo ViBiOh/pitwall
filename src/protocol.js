@@ -37,10 +37,11 @@
  * @property {string|null} sdkSessionId  from system/init; equals id unless the CLI forked
  * @property {string} cwd                real path of the session directory, inside the server root
  * @property {string} title
+ * @property {boolean} started          false until the first message or `!` command is sent; such a session has no transcript yet, is not resumed after a restart and is closed once no stream has followed it for UNSTARTED_IDLE_MS
  * @property {SessionStatus} status
  * @property {PermissionMode} permissionMode   mode actually in effect as Claude Code reports it
- * @property {string|null} model        the model the session started with, as ANTHROPIC_MODEL, the settings or the create request name it, else 'default'; then what system/init reported, then the ModelOption value last picked
- * @property {EffortLevel} effort  the level the session started with: the create request's, else defaultEffort; then what system/init reported when it does, then the level last picked
+ * @property {string|null} model        the model the session started with, as ANTHROPIC_MODEL or the settings name it, else 'default'; then what system/init reported, then the ModelOption value last picked
+ * @property {EffortLevel} effort  the level the session started with, defaultEffort; then what system/init reported when it does, then the level last picked
  * @property {string|null} gitBranch    branch of the session directory, a short commit id when detached, null outside a repository or before the first read
  * @property {ContextUsage|null} context   measured after every turn and model change, null before the first measure
  * @property {number} createdAt
@@ -73,7 +74,6 @@
  * @property {string} description        clamped to SKILL_TEXT_MAX_CHARS, may be empty
  * @property {string} argumentHint       e.g. "<file>", clamped to SKILL_TEXT_MAX_CHARS, may be empty
  */
-/** @typedef {{models: ModelOption[]}} ModelsResult  GET /api/models, the list the latest session reported since the server started, empty before any did */
 /** @typedef {{skills: Skill[]}} SkillsResult  GET /api/sessions/:id/skills, sorted by name, at most MAX_SKILLS */
 
 /** @typedef {'connected'|'failed'|'needs-auth'|'pending'|'disabled'} McpStatus */
@@ -202,7 +202,7 @@
 /** @typedef {{sessionId: string, entry: TraceEntry}} TraceData  only with ?trace=1; the whole retained ring is replayed oldest first after the models frame on every connect, then live entries */
 
 /** Request and response bodies */
-/** @typedef {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, model?: string, effort?: EffortLevel}} CreateSessionBody  cwd is absolute and not allowed with resume; model is a value of GET /api/models and effort a level of that model, or of the default one without model, defaultEffort when left out; prompt may be blank only with images or files; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images or files */
+/** @typedef {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string}} CreateSessionBody  cwd is absolute and not allowed with resume; without prompt the session starts with nothing sent, so its models and skills can be read and its model, effort and mode set first; prompt may be blank only with images or files; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images or files */
 /** @typedef {{text: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean}} SendMessageBody  1 to MAX_IMAGES images and 1 to MAX_FILES files, or omit; text may be blank only with images or files; shell: true runs text (without the `!`) as a `!` command and needs non-blank text and no images or files */
 /** @typedef {{permissionMode: PermissionMode}} SetModeBody */
 /** @typedef {{model: string}} SetModelBody  a ModelOption value of the session; answers 200 the same shape with the model now in effect */

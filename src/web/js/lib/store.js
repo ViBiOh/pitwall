@@ -16,12 +16,11 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
 /** @typedef {import('../../../protocol.js').BackgroundTask} BackgroundTask */
 /** @typedef {import('../../../protocol.js').McpServerView} McpServerView */
 /** @typedef {import('../../../protocol.js').ModelOption} ModelOption */
-/** @typedef {import('../../../protocol.js').EffortLevel} EffortLevel */
 /** @typedef {import('../../../protocol.js').Skill} Skill */
 /** @typedef {import('../../../protocol.js').TraceEntry} TraceEntry */
 /** @typedef {import('./transcript.js').Transcript} Transcript */
 /** @typedef {Transcript|{error: string}|{loading: true}} HistoryEntry */
-/** @typedef {{view: 'home'} | {view: 'draft'} | {view: 'session', id: string}} Route */
+/** @typedef {{view: 'home'} | {view: 'session', id: string}} Route */
 /** @typedef {{kind: 'delete', id: string, title: string, cwd: string} | {kind: 'cleanup', cwd: string|null} | {kind: 'image', sessionId: string, uuid: string, index: number, label: string}} Dialog */
 /** @typedef {import('../net/stream.js').StreamState} Connection */
 /**
@@ -49,10 +48,6 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  * @property {Record<string, string>} lastEventIds
  * @property {Record<string, string>} drafts
  * @property {PermissionMode|null} draftMode mode for the next session, null before the server info arrives
- * @property {ModelOption[]} draftModels models a new session can start on, as the latest session reported them
- * @property {string|null} draftModel model picked for the new session, null for the default
- * @property {EffortLevel|null} draftEffort level picked for the new session, null for the server's default
- * @property {string|null} draftCwd      directory chosen for the next new session
  * @property {string|null} lastCwd       directory of the session created last
  * @property {string|null} projectFilter sidebar filter, null for every project
  * @property {boolean} showArchived     list archived past sessions too
@@ -92,11 +87,8 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  *   | {type: 'draft/changed', key: string, text: string}
  *   | {type: 'draft/restore', drafts: Record<string, string>}
  *   | {type: 'draft/dropped', keys: string[]}
+ *   | {type: 'draft/moved', from: string, to: string}
  *   | {type: 'draftMode/changed', mode: PermissionMode}
- *   | {type: 'draftModels/loaded', models: ModelOption[]}
- *   | {type: 'draftModel/changed', model: string}
- *   | {type: 'draftEffort/changed', effort: EffortLevel}
- *   | {type: 'draftCwd/changed', cwd: string|null}
  *   | {type: 'lastCwd/changed', cwd: string|null}
  *   | {type: 'filter/changed', cwd: string|null}
  *   | {type: 'archived/changed', show: boolean}
@@ -142,10 +134,6 @@ export const initialState = {
   lastEventIds: {},
   drafts: {},
   draftMode: null,
-  draftModels: [],
-  draftModel: null,
-  draftEffort: null,
-  draftCwd: null,
   lastCwd: null,
   projectFilter: null,
   showArchived: false,
@@ -400,8 +388,6 @@ export function reducer(state, action) {
       return {
         ...state,
         route: action.route,
-        // The picks hold for one new session
-        ...(action.route.view !== 'draft' && { draftModel: null, draftEffort: null }),
         ui: {
           ...state.ui,
           drawerOpen: false,
@@ -459,17 +445,12 @@ export function reducer(state, action) {
         ? state
         : { ...state, drafts: Object.fromEntries(kept) };
     }
+    case 'draft/moved': {
+      const { [action.from]: text, ...others } = state.drafts;
+      return text ? { ...state, drafts: { ...others, [action.to]: text } } : state;
+    }
     case 'draftMode/changed':
       return { ...state, draftMode: action.mode };
-    case 'draftModels/loaded':
-      return { ...state, draftModels: action.models };
-    case 'draftModel/changed':
-      // The level picked for the model before may be one the new model does not take
-      return { ...state, draftModel: action.model, draftEffort: null };
-    case 'draftEffort/changed':
-      return { ...state, draftEffort: action.effort };
-    case 'draftCwd/changed':
-      return { ...state, draftCwd: action.cwd };
     case 'lastCwd/changed':
       return { ...state, lastCwd: action.cwd };
     case 'filter/changed':

@@ -264,7 +264,7 @@ function readShell(raw, textField) {
 /**
  * @param {unknown} body
  * @param {PermissionMode[]} modes
- * @returns {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, startModel?: string, effort?: import('../protocol.js').EffortLevel}} startModel: whether Claude Code offers it is the manager's call
+ * @returns {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string}}
  */
 export function parseCreateSession(body, modes) {
   const raw = readObject(body ?? {}, [
@@ -275,8 +275,6 @@ export function parseCreateSession(body, modes) {
     'files',
     'shell',
     'cwd',
-    'model',
-    'effort',
   ]);
   if (raw.resume !== undefined && raw.cwd !== undefined) {
     throw badRequest('"cwd" cannot be combined with "resume": a resumed session keeps its own');
@@ -297,10 +295,6 @@ export function parseCreateSession(body, modes) {
     ...(images.length > 0 && { images }),
     ...(files.length > 0 && { files }),
     ...(shell && { shell: true }),
-    ...(raw.model !== undefined && {
-      startModel: readText(raw.model, 'model', MODEL_TEXT_MAX_CHARS),
-    }),
-    ...(raw.effort !== undefined && { effort: readEffort(raw.effort) }),
   };
 }
 
@@ -503,16 +497,23 @@ export function parseArchive(body) {
 
 /**
  * @param {URLSearchParams} params
+ * @param {string} name the only parameter allowed, which is true or absent
  * @returns {boolean}
  */
-export function parseForceQuery(params) {
-  assertKnownParams(params, ['force']);
-  const force = params.get('force');
-  if (force !== null && force !== 'true') {
-    throw badRequest('"force" must be true');
+function readFlagQuery(params, name) {
+  assertKnownParams(params, [name]);
+  const value = params.get(name);
+  if (value !== null && value !== 'true') {
+    throw badRequest(`"${name}" must be true`);
   }
-  return force !== null;
+  return value !== null;
 }
+
+/** @param {URLSearchParams} params */
+export const parseForceQuery = (params) => readFlagQuery(params, 'force');
+
+/** @param {URLSearchParams} params */
+export const parseCloseQuery = (params) => readFlagQuery(params, 'unstarted');
 
 /**
  * @param {unknown} body

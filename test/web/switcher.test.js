@@ -60,6 +60,14 @@ describe('switcherEntries', () => {
     });
   }
 
+  it('leaves out a session nothing was sent to', () => {
+    const sessions = [...SESSIONS, summary({ id: 'n1', cwd: '/work/app', started: false })];
+    assert.deepEqual(
+      switcherEntries(stateOf(sessions, PAST), '').map((entry) => entry.id),
+      ['l2', 'l1', 'p1', 'p2'],
+    );
+  });
+
   it('names the project as the sidebar does and keeps the status of a live session', () => {
     const [live, , past] = switcherEntries(stateOf(SESSIONS, PAST), '');
     assert.deepEqual(

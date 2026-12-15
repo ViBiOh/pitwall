@@ -392,14 +392,14 @@ describe('sessions in the app', () => {
           one(root, 'form.picker').dispatchEvent(fakeEvent('submit'));
           await pause();
         },
-        route: { type: 'route/changed', route: { view: 'draft' } },
+        route: { type: 'route/changed', route: { view: 'session', id: 's2' } },
       },
       'new session shortcut over the picker': {
         overlay: 'ui/picker',
         open: async () => {
           app.handle('newSession');
         },
-        route: { type: 'route/changed', route: { view: 'draft' } },
+        route: { type: 'route/changed', route: { view: 'session', id: 's2' } },
       },
     };
 

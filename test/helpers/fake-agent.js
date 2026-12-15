@@ -63,9 +63,10 @@ const createFakeMcp = () => ({
 /**
  * @param {{prompt: AsyncIterable<any>, options: Record<string, any>}} params
  * @param {FakeMcp} mcp
+ * @param {{models?: any, contextUsage?: any}} answers what the query answers from the start, before a test can change it
  * @returns {FakeQuery & AsyncIterable<any> & Record<string, any>}
  */
-function createFakeQuery({ prompt, options }, mcp) {
+function createFakeQuery({ prompt, options }, mcp, answers) {
   /** @type {({message: object} | {error: Error} | {done: true})[]} */
   const buffer = [];
   let wake = () => {};
@@ -112,33 +113,35 @@ function createFakeQuery({ prompt, options }, mcp) {
       close: 0,
     },
     modeResult: /** @type {string | Error | undefined} */ (undefined),
-    models: /** @type {any[] | Error} */ ([
-      {
-        value: 'default',
-        resolvedModel: 'claude-opus-5-5',
-        displayName: 'Default',
-        description: 'Opus 5.5',
-        supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
-      },
-      {
-        value: 'sonnet',
-        resolvedModel: 'claude-sonnet-5-5',
-        displayName: 'Sonnet',
-        description: 'Sonnet 5.5',
-        supportedEffortLevels: ['low', 'medium', 'high'],
-      },
-    ]),
+    models: /** @type {any[] | Error} */ (
+      answers.models ?? [
+        {
+          value: 'default',
+          resolvedModel: 'claude-opus-5-5',
+          displayName: 'Default',
+          description: 'Opus 5.5',
+          supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+        },
+        {
+          value: 'sonnet',
+          resolvedModel: 'claude-sonnet-5-5',
+          displayName: 'Sonnet',
+          description: 'Sonnet 5.5',
+          supportedEffortLevels: ['low', 'medium', 'high'],
+        },
+      ]
+    ),
     modelError: /** @type {Error | undefined} */ (undefined),
     settingsError: /** @type {Error | undefined} */ (undefined),
     commands: /** @type {any[] | Error} */ ([
       { name: 'review', description: 'Review the diff', argumentHint: '[target]' },
       { name: 'compact', description: 'Compact the conversation', argumentHint: '', builtin: true },
     ]),
-    contextUsage: /** @type {Record<string, any> | Error} */ ({
-      percentage: 12.4,
-      totalTokens: 24_800,
-      maxTokens: 200_000,
-    }),
+    contextUsage: /** @type {Record<string, any> | Error} */ (
+      answers.contextUsage === undefined
+        ? { percentage: 12.4, totalTokens: 24_800, maxTokens: 200_000 }
+        : answers.contextUsage
+    ),
     interruptError: /** @type {Error | undefined} */ (undefined),
     stopTaskError: /** @type {Error | undefined} */ (undefined),
     interruptOptions: /** @type {{cancelQueued?: boolean}[]} */ ([]),
@@ -299,6 +302,8 @@ function createFakeQuery({ prompt, options }, mcp) {
  * @param {Error} [options.settingsError] makes resolveSettings reject
  * @param {Set<string>} [options.failDelete] ids whose delete removes the transcript, then rejects
  * @param {Set<string>} [options.refuseDelete] ids whose delete rejects and removes nothing
+ * @param {any} [options.models] what supportedModels answers on every query, the default list when absent
+ * @param {any} [options.contextUsage] what getContextUsage answers on every query, the default usage when absent
  * @returns {{agent: Agent, queries: ReturnType<typeof createFakeQuery>[], mcp: FakeMcp, listCalls: any[], infoCalls: any[], messageCalls: any[], settingsCalls: any[], mutations: {action: string, sessionId: string, options: any}[]}}
  */
 export function createFakeAgent({
@@ -308,6 +313,8 @@ export function createFakeAgent({
   settingsError,
   failDelete = new Set(),
   refuseDelete = new Set(),
+  models,
+  contextUsage,
 } = {}) {
   /** @type {FakeQueryHandle[]} */
   const queries = [];
@@ -342,7 +349,7 @@ export function createFakeAgent({
   const agent = /** @type {Agent} */ (
     /** @type {unknown} */ ({
       query(/** @type {any} */ params) {
-        const fake = createFakeQuery(params, mcp);
+        const fake = createFakeQuery(params, mcp, { models, contextUsage });
         queries.push(fake);
         return fake;
       },

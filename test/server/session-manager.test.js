@@ -261,7 +261,7 @@ test('a restored session that fails stays in the saved list until it is closed',
     ),
     true,
   );
-  const fresh = await manager.create({});
+  const fresh = await manager.create({ prompt: 'hello' });
   const ids = () =>
     saved
       .at(-1)
@@ -330,6 +330,52 @@ test('closeAll closes every query', async () => {
     [1, 1],
   );
   assert.equal(manager.snapshot().sessions.length, 0);
+});
+
+test('a session nothing was sent to is closed once no stream has followed it for a while', async (t) => {
+  t.after(() => mock.timers.reset());
+  mock.timers.enable({ apis: ['setTimeout'] });
+  /** @type {Record<string, {arrange: (manager: ReturnType<typeof setupManager>['manager'], sessionId: string) => void, closed: boolean}>} */
+  const cases = {
+    'never followed': { arrange: () => {}, closed: true },
+    followed: {
+      arrange: (manager, sessionId) => {
+        manager.watch(sessionId);
+      },
+      closed: false,
+    },
+    'followed for long, then left': {
+      arrange: (manager, sessionId) => {
+        const stop = manager.watch(sessionId);
+        mock.timers.tick(5_000);
+        stop();
+      },
+      closed: true,
+    },
+    'left by one of two streams': {
+      arrange: (manager, sessionId) => {
+        manager.watch(sessionId);
+        manager.watch(sessionId)();
+      },
+      closed: false,
+    },
+    'sent to, then left': {
+      arrange: (manager, sessionId) => {
+        manager.get(sessionId)?.send('hello');
+        manager.watch(sessionId)();
+      },
+      closed: false,
+    },
+  };
+  for (const [name, { arrange, closed }] of Object.entries(cases)) {
+    const { manager } = setupManager({ unstartedIdleMs: 1_000 });
+    const { id } = await manager.create({});
+    arrange(manager, id);
+    mock.timers.tick(999);
+    assert.notEqual(manager.get(id), undefined, name);
+    mock.timers.tick(1);
+    assert.equal(manager.get(id) === undefined, closed, name);
+  }
 });
 
 test('summary notifications are coalesced to one per interval', async (t) => {

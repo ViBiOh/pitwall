@@ -447,7 +447,6 @@ test('routes: info and session lifecycle', async (t) => {
     themes: [],
   });
 
-  assert.deepEqual((await call({ path: '/api/models' })).json, { models: [] });
   const created = await call({ method: 'POST', path: '/api/sessions', json: { prompt: 'hello' } });
   assert.equal(created.status, 201);
   const { id: sessionId } = created.json.session;
@@ -917,47 +916,48 @@ test('routes: the skills of a live session', async (t) => {
   assert.equal((await call({ path: `/api/sessions/${UUID}/skills` })).status, 404);
 });
 
-test('a new session starts on a model and effort of the latest list', async (t) => {
+test('a session created without a prompt takes a model and lists its skills before any message', async (t) => {
   const { call, queries } = await start(t);
-  /** @param {unknown} json */
-  const create = (json) => call({ method: 'POST', path: '/api/sessions', json });
-  assert.equal(errorCode(await create({ model: 'sonnet' })), 'bad_request');
-
-  assert.equal((await create({})).status, 201);
-  queries[0].emit(init());
+  const created = await call({ method: 'POST', path: '/api/sessions', json: {} });
+  assert.equal(created.status, 201);
+  const { id: sessionId, started } = created.json.session;
+  assert.equal(started, false);
   await settle();
-  assert.deepEqual(
-    (await call({ path: '/api/models' })).json.models.map(
-      (/** @type {any} */ option) => option.value,
-    ),
-    ['default', 'sonnet'],
-  );
 
-  /** @type {Record<string, {json: unknown, status: number, model?: string, effort?: string}>} */
-  const cases = {
-    'an offered model and a level it takes': {
-      json: { model: 'sonnet', effort: 'high' },
-      status: 201,
-      model: 'sonnet',
-      effort: 'high',
-    },
-    'a level of the default model': { json: { effort: 'max' }, status: 201, effort: 'max' },
-    'a model the list does not offer': { json: { model: 'claude-other' }, status: 400 },
-    'a level the model does not take': { json: { model: 'sonnet', effort: 'max' }, status: 400 },
-  };
-  for (const [name, { json, status, model, effort }] of Object.entries(cases)) {
-    const before = queries.length;
-    const response = await create(json);
-    assert.equal(response.status, status, name);
-    if (status === 201) {
-      const query = queries[before];
-      assert.deepEqual([query.options.model, query.options.effort], [model, effort], name);
-      if (model !== undefined) {
-        assert.equal(response.json.session.model, model, name);
-      }
-      await call({ method: 'DELETE', path: `/api/sessions/${response.json.session.id}` });
-    }
+  const model = await call({
+    method: 'POST',
+    path: `/api/sessions/${sessionId}/model`,
+    json: { model: 'sonnet' },
+  });
+  assert.deepEqual(model.json, { model: 'sonnet' });
+  assert.equal((await call({ path: `/api/sessions/${sessionId}/skills` })).status, 200);
+  assert.equal(queries[0].calls.supportedCommands, 1);
+
+  for (const json of [{ model: 'sonnet' }, { effort: 'high' }]) {
+    const refused = await call({ method: 'POST', path: '/api/sessions', json });
+    assert.equal(errorCode(refused), 'bad_request', JSON.stringify(json));
   }
+});
+
+test('closing a session only while nothing was sent to it spares one that got a message', async (t) => {
+  const { call } = await start(t);
+  /** @param {string} sessionId */
+  const closeUnstarted = (sessionId) =>
+    call({ method: 'DELETE', path: `/api/sessions/${sessionId}?unstarted=true` });
+  const sent = (await call({ method: 'POST', path: '/api/sessions', json: {} })).json.session;
+  await call({ method: 'POST', path: `/api/sessions/${sent.id}/messages`, json: { text: 'hi' } });
+  const refused = await closeUnstarted(sent.id);
+  assert.equal(refused.status, 409);
+  assert.equal(errorCode(refused), 'session_started');
+
+  const unsent = (await call({ method: 'POST', path: '/api/sessions', json: {} })).json.session;
+  assert.equal((await closeUnstarted(unsent.id)).status, 204);
+  assert.deepEqual(
+    (await call({ path: '/api/sessions' })).json.sessions.map(
+      (/** @type {{id: string}} */ session) => session.id,
+    ),
+    [sent.id],
+  );
 });
 
 test('restart: the live sessions are resumed with their mode and effort, unless restore is off', async (t) => {

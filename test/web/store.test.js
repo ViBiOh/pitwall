@@ -161,8 +161,8 @@ describe('store reducer', () => {
 
   it('changes route and closes the drawer', () => {
     const open = run([{ type: 'ui/drawer', open: true }]);
-    const next = run([{ type: 'route/changed', route: { view: 'draft' } }], open);
-    assert.deepEqual([next.route, next.ui.drawerOpen], [{ view: 'draft' }, false]);
+    const next = run([{ type: 'route/changed', route: { view: 'session', id: 's1' } }], open);
+    assert.deepEqual([next.route, next.ui.drawerOpen], [{ view: 'session', id: 's1' }, false]);
   });
 
   it('pages the past list', () => {
@@ -462,6 +462,21 @@ describe('store reducer', () => {
       const before = run([{ type: 'draft/changed', key: 'a', text: '1' }]);
       assert.equal(run([{ type: 'draft/dropped', keys: ['x'] }], before), before);
     });
+
+    it('moves a draft over the one of another key, and keeps the state without text to move', () => {
+      const before = run([
+        { type: 'draft/changed', key: 'n1', text: 'half written' },
+        { type: 'draft/changed', key: 'new', text: 'older' },
+        { type: 'draft/changed', key: 'n2', text: '' },
+      ]);
+      assert.deepEqual(run([{ type: 'draft/moved', from: 'n1', to: 'new' }], before).drafts, {
+        new: 'half written',
+        n2: '',
+      });
+      for (const from of ['n2', 'x']) {
+        assert.equal(run([{ type: 'draft/moved', from, to: 'new' }], before), before, from);
+      }
+    });
   });
 
   describe('archived toggle', () => {
@@ -567,46 +582,13 @@ describe('store reducer', () => {
     });
   });
 
-  describe('draft picks', () => {
-    it('drops the level when the model changes, and both when the draft view closes', () => {
-      const picked = run([
-        { type: 'route/changed', route: { view: 'draft' } },
-        { type: 'draftModel/changed', model: 'sonnet' },
-        { type: 'draftEffort/changed', effort: 'high' },
-      ]);
-      assert.deepEqual([picked.draftModel, picked.draftEffort], ['sonnet', 'high']);
-      const switched = run([{ type: 'draftModel/changed', model: 'opus' }], picked);
-      assert.deepEqual([switched.draftModel, switched.draftEffort], ['opus', null]);
-      const left = run(
-        [
-          { type: 'draftEffort/changed', effort: 'low' },
-          { type: 'route/changed', route: { view: 'home' } },
-        ],
-        switched,
-      );
-      assert.deepEqual([left.draftModel, left.draftEffort], [null, null]);
-    });
-
-    it('keeps the list of models a new session can start on', () => {
-      /** @type {import('../../src/protocol.js').ModelOption[]} */
-      const models = [
-        { value: 'default', resolved: null, name: 'Default', description: '', efforts: [] },
-      ];
-      assert.deepEqual(run([{ type: 'draftModels/loaded', models }]).draftModels, models);
-    });
-  });
-
   describe('directories', () => {
-    it('remembers the draft and last used directories', () => {
+    it('remembers the last used directory', () => {
       const next = run([
-        { type: 'draftCwd/changed', cwd: '/work/a' },
         { type: 'lastCwd/changed', cwd: '/work/b' },
         { type: 'ui/picker', open: true },
       ]);
-      assert.deepEqual(
-        [next.draftCwd, next.lastCwd, next.ui.pickerOpen],
-        ['/work/a', '/work/b', true],
-      );
+      assert.deepEqual([next.lastCwd, next.ui.pickerOpen], ['/work/b', true]);
     });
 
     it('restores the server name for the login screen', () => {

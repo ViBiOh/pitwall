@@ -55,10 +55,20 @@ export async function makeCompressibleWebRoot(t) {
  * @param {() => number} [options.now]
  * @param {string} [options.dir] the project root; a new temporary directory by default
  * @param {import('../../src/server/shell.js').CreateShellRunner} [options.createShell] a fake by default, so no test spawns a shell by accident
+ * @param {number} [options.unstartedIdleMs]
  */
 export async function startTestApp(
   t,
-  { agent, files = new Map(), config = {}, env = {}, now, dir: givenDir, createShell },
+  {
+    agent,
+    files = new Map(),
+    config = {},
+    env = {},
+    now,
+    dir: givenDir,
+    createShell,
+    unstartedIdleMs,
+  },
 ) {
   const shell = createFakeShell();
   const dir = givenDir ?? (await makeTmpDir(t));
@@ -101,6 +111,7 @@ export async function startTestApp(
     log,
     now,
     createShell: createShell ?? shell.createShell,
+    unstartedIdleMs,
   });
   await listenOnSocket(app.server, socketPath);
   t.after(() => app.close());

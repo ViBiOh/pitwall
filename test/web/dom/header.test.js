@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { summary, task } from '../helpers/events.js';
 import { fakeEvent, focused, installDom, one, pause } from './dom.js';
-import { INFO, draftState, run, sessionState } from './state.js';
+import { INFO, run, sessionState, unstartedState } from './state.js';
 
 /** @typedef {import('../../../src/web/js/lib/store.js').AppState} AppState */
 
@@ -52,8 +52,6 @@ beforeEach(() => {
       calls.push(`effort ${sessionId} ${effort}`);
       return { effort };
     },
-    onDraftModel: (model) => calls.push(`draft model ${model}`),
-    onDraftEffort: (effort) => calls.push(`draft effort ${effort}`),
     onResume: () => {},
     onClose: () => {},
     onBell: () => {},
@@ -102,9 +100,9 @@ describe('mode selector', () => {
     assert.equal(select().value, 'default');
   });
 
-  it('sets the mode of the next session from the new session draft', () => {
-    pick(draftState(), 'plan');
-    assert.deepEqual(calls, ['next plan']);
+  it('sets the mode of a session nothing was sent to', () => {
+    pick(unstartedState(), 'plan');
+    assert.deepEqual(calls, ['session n1 plan']);
   });
 
   it('sets the mode of the next session from a session that is no longer live', () => {
@@ -127,7 +125,7 @@ describe('mode selector', () => {
 
   /** @type {Record<string, [string|null, string]>} */
   const starting = {
-    'starts a new session in the remembered mode': ['plan', 'plan'],
+    'offers the remembered mode to the next session': ['plan', 'plan'],
     'falls back to the server default for a mode the server does not offer': [
       'bypassPermissions',
       'auto',
@@ -137,14 +135,17 @@ describe('mode selector', () => {
   for (const [name, [preferred, want]] of Object.entries(starting)) {
     it(name, () => {
       header.update(
-        run([{ type: 'info/loaded', info: INFO, preferredMode: preferred }], draftState()),
+        run([
+          { type: 'info/loaded', info: INFO, preferredMode: preferred },
+          { type: 'route/changed', route: { view: 'session', id: 's9' } },
+        ]),
       );
       assert.equal(select().value, want);
     });
   }
 
   it('offers every mode the server allows, each with a hint', () => {
-    header.update(draftState());
+    header.update(sessionState());
     const options = select().querySelectorAll('option');
     assert.deepEqual(
       options.map((/** @type {any} */ option) => option.value),
@@ -193,10 +194,6 @@ describe('model selector', () => {
     'before Claude Code lists the models': withSession({ model: 'claude-opus-5-5' }, []),
     'before Claude Code reports the model': withSession({ model: null }),
     'for a failed session': withSession({ model: 'claude-opus-5-5', status: 'failed' }),
-    'on the new session draft': run(
-      [{ type: 'route/changed', route: { view: 'draft' } }],
-      withSession({ model: 'claude-opus-5-5' }),
-    ),
   };
   for (const [name, state] of Object.entries(hidden)) {
     it(`is hidden ${name}`, () => {
@@ -224,33 +221,23 @@ describe('select icons', () => {
   });
 });
 
-describe('selectors of a new session', () => {
+describe('selectors of a session nothing was sent to', () => {
   /** @param {import('../../../src/protocol.js').ModelOption[]} models */
-  const draft = (models) =>
-    run(
-      [
-        { type: 'route/changed', route: { view: 'draft' } },
-        { type: 'draftModels/loaded', models },
-      ],
-      draftState(),
-    );
+  const unstarted = (models) =>
+    unstartedState([{ type: 'stream/models', sessionId: 'n1', models }]);
 
-  it('picks the model and effort the new session starts on, from the defaults', () => {
-    header.update(draft(MODELS));
-    assert.deepEqual(
-      [modelSelect().hidden, modelSelect().value, effortSelect().hidden, effortSelect().value],
-      [false, 'default', false, 'high'],
-      'xhigh lowered to the highest level the model takes',
-    );
+  it('set the model and effort before the first message', () => {
+    header.update(unstarted(MODELS));
+    assert.deepEqual([modelSelect().hidden, effortSelect().hidden], [false, false]);
     effortSelect().value = 'max';
     effortSelect().dispatchEvent(fakeEvent('change'));
     modelSelect().value = 'sonnet';
     modelSelect().dispatchEvent(fakeEvent('change'));
-    assert.deepEqual(calls, ['draft effort max', 'draft model sonnet']);
+    assert.deepEqual(calls, ['effort n1 max', 'model n1 sonnet']);
   });
 
-  it('are hidden before any session has listed the models', () => {
-    header.update(draft([]));
+  it('are hidden until Claude Code lists the models', () => {
+    header.update(unstarted([]));
     assert.deepEqual([modelSelect().hidden, effortSelect().hidden], [true, true]);
   });
 });
@@ -689,7 +676,7 @@ describe('open in Claude Code', () => {
   }
 
   it('is hidden, popover included, without a session to open', () => {
-    header.update(run([{ type: 'ui/popover', popover: 'terminal' }], draftState()));
+    header.update(run([{ type: 'ui/popover', popover: 'terminal' }], unstartedState()));
     assert.deepEqual([button().hidden, popover().hidden], [true, true]);
   });
 });

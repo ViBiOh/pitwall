@@ -11,7 +11,14 @@ import { createPastLoader } from './lib/past-loader.js';
 import { createPreferences } from './lib/preferences.js';
 import { FOLDED_KEY, parseFolded } from './lib/projects.js';
 import { parseRoute } from './lib/route.js';
-import { cleanupCap, newSessionCwd, openSummary } from './lib/selectors.js';
+import {
+  cleanupCap,
+  enteredUnstarted,
+  goneUnstarted,
+  leftUnstarted,
+  newSessionCwd,
+  openSummary,
+} from './lib/selectors.js';
 import { createSessionActions } from './lib/session-actions.js';
 import { createStore, initialState, reducer } from './lib/store.js';
 import { createStreamController } from './lib/stream-controller.js';
@@ -37,6 +44,8 @@ import { createThemeEffects } from './ui/theme-effects.js';
 const MODE_KEY = 'pitwall.mode';
 const LAST_CWD_KEY = 'pitwall.lastCwd';
 const NAME_KEY = 'pitwall.name';
+// Where the text of a new session waits while no session holds it
+const NEW_SESSION_DRAFT = 'new';
 const RECENTLY_ACTIVE = 'This session was active in the last 2 minutes, maybe in a terminal.';
 // The reducer also unfolds a project on its own, so the folded list is saved on every change of the store
 let savedFolded = '[]';
@@ -116,14 +125,6 @@ async function loadHistory(sessionId) {
   }
 }
 
-// Read each time the new session view opens: the list follows the sessions that ran since
-function loadDraftModels() {
-  api.models().then(
-    ({ models }) => dispatch({ type: 'draftModels/loaded', models }),
-    (err) => toast(explain(err)),
-  );
-}
-
 function ensureRouteData() {
   const state = store.getState();
   const { route } = state;
@@ -181,9 +182,48 @@ function adoptSession(created) {
     type: 'stream/sessions',
     sessions: [created, ...state.sessions.filter((session) => session.id !== created.id)],
   });
-  dispatch({ type: 'draftCwd/changed', cwd: null });
   rememberDirectory(created.cwd);
   navigate(`#/s/${created.id}`);
+}
+
+/**
+ * Leaving a session nothing was sent to closes it, so the text written there waits for the next
+ * new session.
+ * @param {import('./lib/store.js').Route} next
+ */
+function carryNewDraft(next) {
+  const state = store.getState();
+  const left = leftUnstarted(state, next);
+  const entered = enteredUnstarted(state, next);
+  if (left !== null) {
+    dispatch({ type: 'draft/moved', from: left, to: NEW_SESSION_DRAFT });
+    // A failed close is left to the server, which closes a session no tab follows
+    api.closeUnstarted(left).catch(() => {});
+  }
+  if (entered !== null && !state.drafts[entered]) {
+    dispatch({ type: 'draft/moved', from: NEW_SESSION_DRAFT, to: entered });
+  }
+  if (left !== null || entered !== null) {
+    drafts.save();
+  }
+}
+
+/** @type {Set<string>} */
+let unstartedIds = new Set();
+
+/** @returns {boolean} whether the page left the session on screen, which is gone */
+function leaveGoneUnstarted() {
+  const state = store.getState();
+  const gone = goneUnstarted(state, unstartedIds);
+  unstartedIds = new Set(
+    state.sessions.filter((session) => !session.started).map((session) => session.id),
+  );
+  if (gone && state.route.view === 'session') {
+    dispatch({ type: 'draft/moved', from: state.route.id, to: NEW_SESSION_DRAFT });
+    drafts.save();
+    navigate('#/');
+  }
+  return gone;
 }
 
 /** @param {string} cwd */
@@ -234,6 +274,9 @@ const feed = createFeed({
   announce: (text) => app.announce(text),
   notify: (item) => showNotification(item, () => navigate(`#/s/${item.sessionId}`)),
   afterSessions() {
+    if (leaveGoneUnstarted()) {
+      return;
+    }
     streams.sync();
     ensureRouteData();
   },
@@ -278,19 +321,20 @@ async function mcpCall(sessionId, call) {
 
 /** @type {import('./ui/app.js').Actions} */
 const actions = {
-  newSession() {
-    dispatch({ type: 'draftCwd/changed', cwd: newSessionCwd(store.getState()) });
-    navigate('#/new');
+  async newSession() {
+    try {
+      await sessionActions.start(newSessionCwd(store.getState()));
+    } catch (err) {
+      toast(explain(err));
+    }
   },
   async startIn(path) {
     try {
-      await api.history(0, 1, path);
+      await sessionActions.start(path);
     } catch (err) {
       return explain(err);
     }
-    dispatch({ type: 'draftCwd/changed', cwd: path });
     dispatch({ type: 'ui/picker', open: false });
-    navigate('#/new');
     return null;
   },
   setFilter(cwd) {
@@ -448,12 +492,6 @@ const actions = {
       toast(explain(err));
       return null;
     }
-  },
-  setDraftModel(model) {
-    dispatch({ type: 'draftModel/changed', model });
-  },
-  setDraftEffort(effort) {
-    dispatch({ type: 'draftEffort/changed', effort });
   },
   async setEffort(sessionId, effort) {
     try {
@@ -613,12 +651,10 @@ const connector = createConnector({
 
 function syncRoute() {
   const route = parseRoute(location.hash);
+  carryNewDraft(route);
   dispatch({ type: 'route/changed', route });
   streams.sync();
   ensureRouteData();
-  if (route.view === 'draft') {
-    loadDraftModels();
-  }
 }
 
 function retryRefusedStream() {

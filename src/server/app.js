@@ -53,6 +53,7 @@ function splitUrl(url) {
  * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens MCP sign in pages on the host
  * @param {import('./shell.js').CreateShellRunner} [deps.createShell] runs the `!` commands of a session
  * @param {number} [deps.restoreSettleMs] the wait after the first restored session, before the others
+ * @param {number} [deps.unstartedIdleMs] how long a session nothing was sent to lives without a stream following it
  */
 export function createApp({
   config,
@@ -67,6 +68,7 @@ export function createApp({
   openUrl = null,
   createShell,
   restoreSettleMs,
+  unstartedIdleMs,
 }) {
   const secrets = [token, ...secretValuesOf(env)];
   const scrub = createScrubber(secrets);
@@ -86,6 +88,7 @@ export function createApp({
     createShell,
     onLive: (entries) => live.save(entries),
     restoreSettleMs,
+    unstartedIdleMs,
   });
   const configDir = env.CLAUDE_CONFIG_DIR;
   const cleanup = createCleanup({

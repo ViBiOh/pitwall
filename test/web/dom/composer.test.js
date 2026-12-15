@@ -5,7 +5,7 @@ import { event, summary } from '../helpers/events.js';
 import { waitFor } from '../../helpers/wait.js';
 import { LIMITS } from '../helpers/limits.js';
 import { all, fakeEvent, installDom, one, trackObjectUrls } from './dom.js';
-import { INFO, draftState, run, sessionState } from './state.js';
+import { INFO, run, sessionState, unstartedState } from './state.js';
 
 /** @typedef {import('../../../src/web/js/lib/store.js').AppState} AppState */
 
@@ -149,7 +149,7 @@ describe('composer send', () => {
     await attached(1);
     type('for s1');
     sendButton().click();
-    show(draftState());
+    show(unstartedState());
     await waitFor(() => sent.length === 1, 'a send');
     assert.equal(sent[0].target, 's1');
     assert.equal(sent[0].text, 'for s1');
@@ -165,7 +165,7 @@ describe('composer send', () => {
     type('for s1');
     sendButton().click();
     type('for s1, and a second thought');
-    show(draftState());
+    show(unstartedState());
     await waitFor(() => sent.length === 1, 'a send');
     await waitFor(() => !composer.el.hasAttribute('aria-busy'), 'the send over');
     assert.equal(sent[0].text, 'for s1');
@@ -175,12 +175,12 @@ describe('composer send', () => {
     );
   });
 
-  it('targets the draft key of a new session', async () => {
-    show(draftState());
+  it('targets a session nothing was sent to by its id', async () => {
+    show(unstartedState());
     type('fresh');
     sendButton().click();
     await waitFor(() => sent.length === 1, 'a send');
-    assert.equal(sent[0].target, 'new');
+    assert.equal(sent[0].target, 'n1');
   });
 
   it('disables send for an empty box and enables it for an image alone', async () => {
@@ -317,8 +317,8 @@ describe('shell commands', () => {
   });
 
   it('shows the mark of a saved draft when switching to it', () => {
-    show(sessionState([{ type: 'draft/changed', key: 'new', text: '!make' }]));
-    show(draftState([{ type: 'draft/changed', key: 'new', text: '!make' }]));
+    show(sessionState([{ type: 'draft/changed', key: 'n1', text: '!make' }]));
+    show(unstartedState([{ type: 'draft/changed', key: 'n1', text: '!make' }]));
     assert.equal(badge().hidden, false);
   });
 });
@@ -454,7 +454,7 @@ describe('object URLs', () => {
   it('holds no URL for a draft that is not on screen and brings its images back', async () => {
     paste([png()]);
     await attached(1);
-    show(draftState());
+    show(unstartedState());
     assert.equal(urls.live.size, 0);
     assert.equal(thumbs().length, 0);
     show(sessionState());
@@ -465,7 +465,7 @@ describe('object URLs', () => {
   it('keeps the images of each draft apart', async () => {
     paste([png()]);
     await attached(1);
-    show(draftState());
+    show(unstartedState());
     paste([png('x.png'), png('y.png')]);
     await attached(2);
     show(sessionState());
@@ -483,7 +483,11 @@ describe('object URLs', () => {
   it('drops the images of a session that was closed while another is open', async () => {
     paste([png()]);
     await attached(1);
-    show(draftState([{ type: 'stream/sessions', sessions: [] }]));
+    show(
+      unstartedState([
+        { type: 'stream/sessions', sessions: [summary({ id: 'n1', started: false })] },
+      ]),
+    );
     show(sessionState());
     assert.equal(urls.live.size, 0);
     assert.equal(thumbs().length, 0);
@@ -644,9 +648,18 @@ describe('slash commands', () => {
     await waitFor(() => skillLoads.length === 2, 'a second load');
   });
 
+  it('asks for the skills of a session nothing was sent to', async () => {
+    show(unstartedState());
+    type('/');
+    assert.equal(status().textContent, 'Loading skills…');
+    await waitFor(() => skillLoads.length > 0, 'a load');
+    assert.deepEqual(skillLoads, ['n1']);
+    show(unstartedState([{ type: 'skills/loaded', sessionId: 'n1', skills: SKILLS }]));
+    assert.deepEqual(names(), ['/code-review [target]', '/deploy', '/review']);
+  });
+
   /** @type {Record<string, AppState>} */
   const elsewhere = {
-    'a new session draft': draftState(),
     'a session that failed': run(
       [{ type: 'stream/sessions', sessions: [summary({ status: 'failed' })] }],
       sessionState(),
@@ -754,7 +767,7 @@ describe('earlier messages', () => {
   }
 
   it('has nothing to recall in a new session', () => {
-    show(draftState());
+    show(unstartedState());
     assert.equal(press('ArrowUp'), false);
     assert.equal(textarea().value, '');
   });
@@ -764,7 +777,10 @@ describe('earlier messages', () => {
     press('ArrowUp');
     press('ArrowUp');
     show(
-      run([{ type: 'route/changed', route: { view: 'draft' } }], withPrompts(['first', 'second'])),
+      run(
+        [{ type: 'route/changed', route: { view: 'session', id: 'n1' } }],
+        withPrompts(['first', 'second']),
+      ),
     );
     show(withPrompts(['first', 'second']));
     textarea().value = '';

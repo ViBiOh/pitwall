@@ -469,13 +469,10 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
         attachable = false;
         return;
       }
-      const key = route.view === 'draft' ? 'new' : route.id;
+      const key = route.id;
       const summary = openSummary(state);
-      const isHistory = route.view === 'session' && !summary;
-      const past =
-        route.view === 'session'
-          ? state.past.items.find((item) => item.id === route.id)
-          : undefined;
+      const isHistory = !summary;
+      const past = state.past.items.find((item) => item.id === route.id);
 
       dropGoneSessions(state);
       syncLimits(state);
@@ -484,8 +481,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       const nextSkills = commandsLive ? state.skills[key] : undefined;
       const skillsChanged = nextSkills !== skills;
       skills = nextSkills;
-      transcript =
-        route.view === 'session' ? (shownTranscript(state, route.id)?.transcript ?? null) : null;
+      transcript = shownTranscript(state, route.id)?.transcript ?? null;
       if (key !== draftKey) {
         recall = null;
         attachments.release(draftKey);

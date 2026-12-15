@@ -3,7 +3,7 @@ import { beforeEach, describe, it } from 'node:test';
 
 import { createSessionActions } from '../../src/web/js/lib/session-actions.js';
 import { ApiError } from '../../src/web/js/net/api.js';
-import { draftState, run, sessionState } from './dom/state.js';
+import { run, sessionState } from './dom/state.js';
 import { summary } from './helpers/events.js';
 
 /** @typedef {import('../../src/web/js/lib/store.js').AppState} AppState */
@@ -60,99 +60,43 @@ describe('session actions send', () => {
   });
 
   it('sends to the target it was given, whatever the screen shows now', async () => {
-    state = draftState();
+    state = run([{ type: 'route/changed', route: { view: 'home' } }], sessionState());
     assert.equal(await actions.send('late', [], { target: 's1' }), true);
     assert.deepEqual(log, ['send s1 late 0']);
     assert.deepEqual(created, []);
 
-    state = sessionState();
-    assert.equal(await actions.send('fresh', [], { target: 'new' }), true);
-    assert.deepEqual(
-      created.map(({ resume, prompt }) => ({ resume, prompt })),
-      [{ resume: undefined, prompt: 'fresh' }],
-    );
-
     await actions.send('back', [], { target: PAST_ID });
     assert.deepEqual(
       created.map(({ resume }) => resume),
-      [undefined, PAST_ID],
+      [PAST_ID],
     );
   });
 
-  it('sends a command with the shell flag to a live, a new and a past session', async () => {
+  it('sends a command with the shell flag to a live and a past session', async () => {
     assert.equal(await actions.send('ls', [], { shell: true }), true);
     assert.deepEqual(log, ['send s1 ls 0 shell']);
 
-    state = draftState();
-    await actions.send('pwd', [], { shell: true });
     state = run([{ type: 'route/changed', route: { view: 'session', id: PAST_ID } }], state);
     await actions.send('git log', [], { shell: true });
     assert.deepEqual(
       created.map(({ resume, prompt, shell, images }) => ({ resume, prompt, shell, images })),
-      [
-        { resume: undefined, prompt: 'pwd', shell: true, images: undefined },
-        { resume: PAST_ID, prompt: 'git log', shell: true, images: undefined },
-      ],
+      [{ resume: PAST_ID, prompt: 'git log', shell: true, images: undefined }],
     );
-  });
-
-  it('starts a session from the draft, with the chosen mode and directory', async () => {
-    state = run(
-      [
-        { type: 'draftMode/changed', mode: 'plan' },
-        { type: 'draftCwd/changed', cwd: '/work/app' },
-      ],
-      draftState(),
-    );
-    assert.equal(await actions.send('hi', []), true);
-    assert.deepEqual(created, [{ permissionMode: 'plan', cwd: '/work/app', prompt: 'hi' }]);
-    assert.deepEqual(log, ['adopt new']);
-  });
-
-  it('starts on the model and effort picked for the draft, and leaves out what was not', async () => {
-    /** @type {Record<string, {actions: import('../../src/web/js/lib/store.js').Action[], want: Record<string, string>}>} */
-    const cases = {
-      'both picked': {
-        actions: [
-          { type: 'draftModel/changed', model: 'sonnet' },
-          { type: 'draftEffort/changed', effort: 'high' },
-        ],
-        want: { model: 'sonnet', effort: 'high' },
-      },
-      'nothing picked': { actions: [], want: {} },
-    };
-    for (const [name, { actions: picks, want }] of Object.entries(cases)) {
-      created = [];
-      state = run(picks, draftState());
-      await actions.send('hi', []);
-      const { model, effort } = created[0];
-      assert.deepEqual(
-        { ...(model !== undefined && { model }), ...(effort !== undefined && { effort }) },
-        want,
-        name,
-      );
-    }
-  });
-
-  it('leaves the mode out before the server info arrives', async () => {
-    state = { ...draftState(), draftMode: null };
-    await actions.send('hi', []);
-    assert.equal('permissionMode' in created[0], false);
   });
 
   it('attaches images only when there are some', async () => {
     const image = { mediaType: 'image/png', data: 'AA==' };
     await actions.send('hi', [/** @type {any} */ (image)]);
     assert.deepEqual(log, ['send s1 hi 1']);
-    state = draftState();
+    state = run([{ type: 'route/changed', route: { view: 'session', id: PAST_ID } }], state);
     await actions.send('hi', [/** @type {any} */ (image)]);
     assert.deepEqual(created[0].images, [image]);
     assert.equal('files' in created[0], false);
   });
 
-  it('attaches files to a new session apart from images', async () => {
+  it('attaches files to a resumed session apart from images', async () => {
     const config = { name: 'a.yaml', text: 'a: 1' };
-    state = draftState();
+    state = run([{ type: 'route/changed', route: { view: 'session', id: PAST_ID } }], state);
     await actions.send('', [config]);
     assert.deepEqual(created[0].files, [config]);
     assert.equal('images' in created[0], false);
@@ -195,6 +139,27 @@ describe('session actions send', () => {
   it('does nothing on the home view', async () => {
     state = run([{ type: 'route/changed', route: { view: 'home' } }], sessionState());
     assert.equal(await actions.send('hi', []), false);
+    assert.deepEqual(log, []);
+  });
+});
+
+describe('session actions start', () => {
+  it('starts a session with nothing sent, in the chosen mode and the given directory', async () => {
+    state = run([{ type: 'draftMode/changed', mode: 'plan' }], sessionState());
+    await actions.start('/work/app');
+    assert.deepEqual(created, [{ permissionMode: 'plan', cwd: '/work/app' }]);
+    assert.deepEqual(log, ['adopt new']);
+  });
+
+  it('leaves the mode out before the server info arrives', async () => {
+    state = { ...sessionState(), draftMode: null };
+    await actions.start('/work');
+    assert.deepEqual(created, [{ cwd: '/work' }]);
+  });
+
+  it('throws what the server refused with, and adopts nothing', async () => {
+    createFails = new ApiError(429, 'too_many_sessions', 'full');
+    await assert.rejects(actions.start('/work'), createFails);
     assert.deepEqual(log, []);
   });
 });

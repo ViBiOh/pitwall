@@ -25,6 +25,7 @@ import {
   parseArchive,
   parseCallback,
   parseCleanup,
+  parseCloseQuery,
   parseCreateSession,
   parseDecision,
   parseEmpty,
@@ -125,10 +126,6 @@ test('create session: accepted bodies', () => {
       input: { images: Array.from({ length: MAX_IMAGES }, () => attachment()) },
       expected: { images: Array.from({ length: MAX_IMAGES }, () => attachment()) },
     },
-    'a model and an effort to start on': {
-      input: { model: 'sonnet', effort: 'high' },
-      expected: { startModel: 'sonnet', effort: 'high' },
-    },
   });
 });
 
@@ -162,10 +159,8 @@ test('create session: refused bodies', () => {
       input: { images: Array.from({ length: MAX_IMAGES + 1 }, () => attachment()) },
       error: BAD,
     },
-    'a blank model': { input: { model: ' ' }, error: BAD },
-    'a model that is not text': { input: { model: 5 }, error: BAD },
-    'an unknown effort': { input: { effort: 'turbo' }, error: BAD },
-    'the default effort, which is leaving it out': { input: { effort: null }, error: BAD },
+    'a model, picked once the session runs': { input: { model: 'sonnet' }, error: BAD },
+    'an effort, picked once the session runs': { input: { effort: 'high' }, error: BAD },
   });
 });
 
@@ -633,6 +628,15 @@ test('force query', () => {
     'force true and false': { input: 'force=false&force=true', error: BAD },
     'an unknown parameter': { input: 'force=true&other=1', error: BAD },
     'only an unknown parameter': { input: 'other=1', error: BAD },
+  });
+});
+
+test('close query', () => {
+  check((query) => parseCloseQuery(params(query)), {
+    'no parameters': { input: '', expected: false },
+    'unstarted true': { input: 'unstarted=true', expected: true },
+    'unstarted false': { input: 'unstarted=false', error: BAD },
+    'force, which only a past session takes': { input: 'force=true', error: BAD },
   });
 });
 

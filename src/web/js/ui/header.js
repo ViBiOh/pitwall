@@ -25,7 +25,6 @@ import {
   isLive,
   knownDirectories,
   mcpServers,
-  newSessionCwd,
   offersCompact,
   openCwd,
   openSummary,
@@ -48,28 +47,14 @@ import { createTitleEditor } from './title-editor.js';
 /** @typedef {import('../../../protocol.js').EffortLevel} EffortLevel */
 
 /**
- * A new session starts on the default model and the server's default effort unless they are
- * picked, from the list the latest session reported.
  * @param {AppState} state
  * @param {boolean} live
- * @param {boolean} draft
  * @returns {{models: import('../../../protocol.js').ModelOption[], model: string|null, effort: EffortLevel|null}}
  */
-function picksOf(state, live, draft) {
-  const none = { models: [], model: null, effort: null };
-  if (draft) {
-    if (state.info === null) {
-      return none;
-    }
-    return {
-      models: state.draftModels,
-      model: state.draftModel ?? 'default',
-      effort: state.draftEffort ?? state.info.defaultEffort,
-    };
-  }
+function picksOf(state, live) {
   const summary = openSummary(state);
   if (!live || summary === undefined) {
-    return none;
+    return { models: [], model: null, effort: null };
   }
   return {
     models: state.models[summary.id] ?? [],
@@ -85,8 +70,6 @@ function picksOf(state, live, draft) {
  * @param {(mode: PermissionMode) => void} deps.onDraftMode
  * @param {(id: string, model: string) => Promise<{model: string}|null>} deps.onModel resolves the model in effect, null on failure
  * @param {(id: string, effort: EffortLevel) => Promise<{effort: EffortLevel}|null>} deps.onEffort resolves the level in effect, null on failure
- * @param {(model: string) => void} deps.onDraftModel
- * @param {(effort: EffortLevel) => void} deps.onDraftEffort
  * @param {(id: string) => void} deps.onResume
  * @param {(id: string) => void} deps.onClose
  * @param {() => void} deps.onBell
@@ -105,8 +88,6 @@ export function createHeader({
   onDraftMode,
   onModel,
   onEffort,
-  onDraftModel,
-  onDraftEffort,
   onResume,
   onClose,
   onBell,
@@ -234,7 +215,6 @@ export function createHeader({
 
   let sessionId = '';
   let live = false;
-  let draft = false;
   let activityOpen = false;
   let bellKey = '';
   let projectKey = '';
@@ -257,13 +237,7 @@ export function createHeader({
   const modelSelect = createChoiceSelect({
     name: 'Model',
     className: 'model-select',
-    onChange: async (model) => {
-      if (draft) {
-        onDraftModel(model);
-        return model;
-      }
-      return (await onModel(sessionId, model))?.model ?? null;
-    },
+    onChange: async (model) => (await onModel(sessionId, model))?.model ?? null,
   });
   const effortSelect = createChoiceSelect({
     name: 'Effort',
@@ -271,10 +245,6 @@ export function createHeader({
     onChange: async (value) => {
       // The select only offers the levels the server listed
       const level = /** @type {EffortLevel} */ (value);
-      if (draft) {
-        onDraftEffort(level);
-        return value;
-      }
       return (await onEffort(sessionId, level))?.effort ?? null;
     },
   });
@@ -385,16 +355,12 @@ export function createHeader({
       const summary = openSummary(state);
       sessionId = route.view === 'session' ? route.id : '';
       live = isLive(state);
-      draft = route.view === 'draft';
 
       let heading = productName(currentTheme(state));
       let pillText = '';
       let cwd = null;
       let named = false;
-      if (route.view === 'draft') {
-        heading = 'New session';
-        cwd = newSessionCwd(state);
-      } else if (route.view === 'session') {
+      if (route.view === 'session') {
         const past = state.past.items.find((item) => item.id === route.id);
         const known = summary?.title ?? past?.title;
         named = known !== undefined;
@@ -480,7 +446,7 @@ export function createHeader({
       const liveMode = summary && live ? summary.permissionMode : undefined;
       modeSelect.el.hidden = route.view === 'home' || failed;
       modeSelect.update(state.info?.permissionModes ?? [], liveMode ?? state.draftMode);
-      const { models, model, effort } = picksOf(state, live, draft);
+      const { models, model, effort } = picksOf(state, live);
       modelSelect.el.hidden = models.length === 0 || model === null;
       const efforts =
         model === null || effort === null ? null : effortChoices(models, model, effort);

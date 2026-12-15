@@ -21,7 +21,6 @@ let complaint;
 const state = () =>
   run([
     { type: 'info/loaded', info: INFO, preferredMode: null },
-    { type: 'route/changed', route: { view: 'draft' } },
     { type: 'ui/picker', open: true },
   ]);
 const input = () => one(picker.el, '#picker-path');

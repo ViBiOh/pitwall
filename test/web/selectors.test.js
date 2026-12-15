@@ -3,9 +3,13 @@ import { describe, it } from 'node:test';
 
 import {
   cleanupCap,
+  enteredUnstarted,
+  goneUnstarted,
   hasModal,
   isBusy,
   knownDirectories,
+  leftUnstarted,
+  listedSessions,
   needsNewStream,
   newSessionCwd,
   openCwd,
@@ -60,7 +64,6 @@ describe('openCwd', () => {
   /** @type {Record<string, [Partial<AppState>, string|null]>} */
   const cases = {
     'no session on screen': [{ route: { view: 'home' } }, null],
-    'the draft has no session': [{ route: { view: 'draft' } }, null],
     'a live session': [
       { route: { view: 'session', id: 'a' }, sessions: [summary({ id: 'a', cwd: '/w/live' })] },
       '/w/live',
@@ -157,10 +160,6 @@ describe('knownDirectories', () => {
 describe('newSessionCwd', () => {
   /** @type {Record<string, [Partial<AppState>, string]>} */
   const cases = {
-    'an explicit choice wins': [
-      { draftCwd: '/w/chosen', lastCwd: '/w/recent', route: { view: 'home' } },
-      '/w/chosen',
-    ],
     'the project on screen comes next': [
       {
         route: { view: 'session', id: 'a' },
@@ -218,11 +217,75 @@ describe('cleanupCap', () => {
   });
 });
 
+describe('listedSessions', () => {
+  it('leaves out the sessions nothing was sent to', () => {
+    const sessions = [summary({ id: 'a' }), summary({ id: 'b', started: false })];
+    assert.deepEqual(
+      listedSessions(state({ sessions })).map((session) => session.id),
+      ['a'],
+    );
+  });
+});
+
+describe('leftUnstarted', () => {
+  const sessions = [summary({ id: 'a' }), summary({ id: 'n', started: false })];
+  /** @type {Record<string, [import('../../src/web/js/lib/store.js').Route, import('../../src/web/js/lib/store.js').Route, string|null]>} */
+  const cases = {
+    'leaving one nothing was sent to': [
+      { view: 'session', id: 'n' },
+      { view: 'session', id: 'a' },
+      'n',
+    ],
+    'going home from it': [{ view: 'session', id: 'n' }, { view: 'home' }, 'n'],
+    'staying on it': [{ view: 'session', id: 'n' }, { view: 'session', id: 'n' }, null],
+    'leaving one that started': [{ view: 'session', id: 'a' }, { view: 'home' }, null],
+    'leaving a past session': [{ view: 'session', id: 'p' }, { view: 'home' }, null],
+    'leaving home': [{ view: 'home' }, { view: 'session', id: 'n' }, null],
+  };
+  for (const [name, [route, next, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(leftUnstarted(state({ route, sessions }), next), want));
+  }
+});
+
+describe('enteredUnstarted', () => {
+  const sessions = [summary({ id: 'a' }), summary({ id: 'n', started: false })];
+  /** @type {Record<string, [import('../../src/web/js/lib/store.js').Route, import('../../src/web/js/lib/store.js').Route, string|null]>} */
+  const cases = {
+    'opening one nothing was sent to': [{ view: 'home' }, { view: 'session', id: 'n' }, 'n'],
+    'coming from another session': [
+      { view: 'session', id: 'a' },
+      { view: 'session', id: 'n' },
+      'n',
+    ],
+    'staying on it': [{ view: 'session', id: 'n' }, { view: 'session', id: 'n' }, null],
+    'opening one that started': [{ view: 'home' }, { view: 'session', id: 'a' }, null],
+    'going home': [{ view: 'session', id: 'n' }, { view: 'home' }, null],
+  };
+  for (const [name, [route, next, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(enteredUnstarted(state({ route, sessions }), next), want));
+  }
+});
+
+describe('goneUnstarted', () => {
+  /** @type {Record<string, [Partial<AppState>, boolean]>} */
+  const cases = {
+    'the one on screen, gone': [{ route: { view: 'session', id: 'n' } }, true],
+    'the one on screen, still listed': [
+      { route: { view: 'session', id: 'n' }, sessions: [summary({ id: 'n', started: false })] },
+      false,
+    ],
+    'another one, gone': [{ route: { view: 'session', id: 'a' } }, false],
+    'home on screen': [{ route: { view: 'home' } }, false],
+  };
+  for (const [name, [overrides, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(goneUnstarted(state(overrides), new Set(['n'])), want));
+  }
+});
+
 describe('openSummary', () => {
   /** @type {Record<string, [Partial<AppState>, string|undefined]>} */
   const cases = {
     home: [{ route: { view: 'home' }, sessions: [summary({ id: 'a' })] }, undefined],
-    draft: [{ route: { view: 'draft' }, sessions: [summary({ id: 'a' })] }, undefined],
     'a live session': [
       { route: { view: 'session', id: 'a' }, sessions: [summary({ id: 'a' })] },
       'a',
