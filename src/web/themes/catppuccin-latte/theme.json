@@ -1,0 +1,166 @@
+{
+  "label": "Catppuccin Latte",
+  "productName": "Purrwall",
+  "greeting": "Good morning! One oat latte, extra foam, zero bugs. What shall we build?",
+  "themeColor": "#eff1f5",
+  "wakeWord": "meow",
+  "wakeReplies": [
+    "Mrrp! Morning standup? I'll just sit on your keyboard.",
+    "I approved your PR by walking across the trackpad.",
+    "I chased the cursor for an hour. Then a bug. Same thing.",
+    "Purr. Your code smells like tuna. That's a compliment.",
+    "A light theme? My pupils! Purring anyway.",
+    "I nap 16 hours a day. The other 8, I review your diffs.",
+    "Fresh latte, fresh branch, fresh hairball."
+  ],
+  "style": {
+    "color-scheme": "light",
+    "--bg": "#eff1f5",
+    "--bg-elev": "#ffffff",
+    "--bg-sunken": "#e6e9ef",
+    "--bg-hover": "#dce0e8",
+    "--border": "#ccd0da",
+    "--border-strong": "#bcc0cc",
+    "--text": "#4c4f69",
+    "--text-muted": "#5c5f77",
+    "--text-faint": "#6c6f85",
+    "--accent": "#8839ef",
+    "--accent-text": "#8839ef",
+    "--accent-hover": "color-mix(in srgb, #8839ef 80%, #000)",
+    "--on-accent": "#eff1f5",
+    "--branch": "color-mix(in srgb, #fe640b 70%, #000)",
+    "--ok": "color-mix(in srgb, #40a02b 75%, #000)",
+    "--warn": "color-mix(in srgb, #df8e1d 65%, #000)",
+    "--danger": "#d20f39",
+    "--danger-hover": "color-mix(in srgb, #d20f39 80%, #000)",
+    "--on-danger": "#eff1f5",
+    "--scrim": "rgb(76 79 105 / 0.35)",
+    "--shadow-1": "0 1px 2px rgb(76 79 105 / 0.08)",
+    "--shadow-2": "0 8px 24px rgb(76 79 105 / 0.14)",
+    "--focus-ring": ["0 0 0 2px var(--bg)", "0 0 0 4px #1e66f5"],
+    "--syntax-comment": "#7c7f93",
+    "--syntax-keyword": "#8839ef",
+    "--syntax-number": "var(--branch)",
+    "--syntax-function": "#1e66f5",
+    "--syntax-variable": "color-mix(in srgb, #7287fd 70%, #000)",
+    "--syntax-punctuation": "#7c7f93",
+    "--mascot-content": "''",
+    "--mascot-url": "url('/themes/catppuccin-latte/cat-cup.svg')",
+    "--mascot-home-width": "48px",
+    "--mascot-home-height": "44px",
+    "--catppuccin-rainbow": "linear-gradient(90deg, #d20f39, #fe640b, #df8e1d, #40a02b, #179299, #04a5e5, #1e66f5, #8839ef)",
+    "::selection": {
+      "background": "rgb(124 127 147 / 0.25)",
+      "color": "var(--text)"
+    },
+    "textarea, input": {
+      "caret-color": "#dc8a78"
+    },
+    "body": {
+      "background": [
+        "radial-gradient(ellipse 50% 40% at 15% 0%, rgb(136 57 239 / 0.07), transparent 70%)",
+        "radial-gradient(ellipse 40% 35% at 85% 5%, rgb(234 118 203 / 0.07), transparent 70%)",
+        "radial-gradient(ellipse 60% 40% at 50% 100%, rgb(254 100 11 / 0.05), transparent 70%)",
+        "var(--bg)"
+      ]
+    },
+    "body::after": {
+      "content": "''",
+      "position": "fixed",
+      "inset": "auto 0 18%",
+      "z-index": "-1",
+      "height": "60px",
+      "pointer-events": "none",
+      "opacity": "0.12",
+      "background": "url('/themes/catppuccin-latte/paw-trail.svg') 0 0 / 400px 60px repeat-x"
+    },
+    "@media (prefers-reduced-motion: no-preference)": {
+      "body::after": {
+        "animation": "catppuccin-prowl 24s linear infinite"
+      },
+      ".choice:hover .choice-icon": {
+        "animation": "catppuccin-bap 0.6s ease-in-out"
+      },
+      "&[data-summoned]": {
+        ".wordmark::before, .wordmark-small::before": {
+          "animation": "catppuccin-wiggle calc(var(--wake-ms) / 4) ease-in-out 4"
+        },
+        ".home::after": {
+          "animation": "catppuccin-hop calc(var(--wake-ms) / 4) ease-in-out 4"
+        }
+      },
+      ".wake-emblem": {
+        "animation": "catppuccin-pounce var(--wake-ms) cubic-bezier(0.3, 1.3, 0.5, 1) both"
+      }
+    },
+    ".topbar": {
+      "border-bottom": "2px solid transparent",
+      "border-image": "var(--catppuccin-rainbow) 1"
+    },
+    ".session-card[aria-current='page']": {
+      "box-shadow": "inset 3px 0 0 var(--accent)"
+    },
+    ".context-meter[data-level='ok']": {
+      "appearance": "none",
+      "height": "10px",
+      "border": "1px solid var(--border-strong)",
+      "border-radius": "var(--radius-pill)",
+      "background": "var(--bg-sunken)",
+      "overflow": "hidden"
+    },
+    ".context-meter[data-level='ok']::-webkit-progress-bar": {
+      "background": "transparent"
+    },
+    ".context-meter[data-level='ok']::-webkit-progress-value": {
+      "background": "var(--catppuccin-rainbow)"
+    },
+    ".context-meter[data-level='ok']::-moz-progress-bar": {
+      "background": "var(--catppuccin-rainbow)"
+    },
+    ".choice-icon-model, .choice-icon-effort, .choice-icon-mode": {
+      "mask": "none"
+    },
+    ".choice-icon-model": {
+      "background": "url('/themes/catppuccin-latte/cat-face.svg') center / contain no-repeat"
+    },
+    ".choice-icon-effort": {
+      "background": "url('/themes/catppuccin-latte/mug.svg') center / contain no-repeat"
+    },
+    ".choice-icon-mode": {
+      "background": "url('/themes/catppuccin-latte/paw.svg') center / contain no-repeat"
+    },
+    ".working .pulse-dot, .status-dot.dot-running": {
+      "width": "20px",
+      "height": "16px",
+      "border-radius": "0",
+      "background": "url('/themes/catppuccin-latte/cat-walk.svg') 0 0 / 40px 16px no-repeat",
+      "animation": [
+        "catppuccin-trot 0.32s steps(2) infinite",
+        "catppuccin-bob 0.16s ease-in-out infinite alternate"
+      ]
+    },
+    ".wake-emblem": {
+      "width": "176px",
+      "height": "176px",
+      "background": "url('/themes/catppuccin-latte/wake-cat.svg') center / contain no-repeat",
+      "filter": "drop-shadow(0 0 22px rgb(136 57 239 / 0.35))"
+    },
+    ".wake-reply": {
+      "border": "1px solid var(--accent)",
+      "border-radius": "var(--radius-lg)",
+      "background": "rgb(239 241 245 / 0.95)",
+      "color": "var(--text)",
+      "box-shadow": "0 0 24px rgb(136 57 239 / 0.2)",
+      "font-size": "var(--text-md)"
+    },
+    ".wake-reply::before": {
+      "content": "''",
+      "display": "inline-block",
+      "width": "1em",
+      "height": "1em",
+      "margin-right": "0.5em",
+      "vertical-align": "-0.125em",
+      "background": "url('/themes/catppuccin-latte/paw.svg') center / contain no-repeat"
+    }
+  }
+}
