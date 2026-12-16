@@ -769,11 +769,17 @@ test('--project flags and the projects file become favorites, invalid ones are s
 
 test('the server name and host are published', async (t) => {
   const ctx = await setup(t);
-  const running = await start(t, ctx, ['--name', 'build box']);
+  const running = await start(t, ctx, ['--name', 'build box', '--location', 'remote']);
   const info = await running.info();
   assert.equal(info.name, 'build box');
   assert.equal(typeof info.host, 'string');
   assert.match(ctx.stdout.text(), /^pitwall \S+ · build box\n/);
+  // Browsers fetch the manifest without the token
+  const manifest = await request(running.socketPath, { path: '/manifest.webmanifest' });
+  assert.equal(manifest.status, 200);
+  assert.equal(manifest.headers['content-type'], 'application/manifest+json');
+  assert.equal(manifest.json.name, 'pitwall · build box');
+  assert.equal(manifest.json.icons[0].src, '/icon-remote.svg');
   await running.stop();
 });
 

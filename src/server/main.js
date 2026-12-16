@@ -16,6 +16,7 @@ import { ensurePrivateDir, listenOnPort, listenOnSocket } from './listen.js';
 import { createLogger } from './log.js';
 import { logFilePath, openLogFile } from './log-file.js';
 import { pidFilePath, readServerPid, removePidFile, writePidFile } from './pid-file.js';
+import { MANIFEST_PATH, manifestFile } from './manifest.js';
 import { createProjectRoot } from './project-root.js';
 import { loadStatic } from './static.js';
 import { loadThemes } from './themes.js';
@@ -230,7 +231,11 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
     env: child.env,
     version,
     token,
-    files: new Map([...(await loadStatic(webRoot)), ...themed.files]),
+    files: new Map([
+      ...(await loadStatic(webRoot)),
+      ...themed.files,
+      [MANIFEST_PATH, manifestFile(config)],
+    ]),
     themes: themed.themes,
     log,
     openUrl: config.hostBrowser

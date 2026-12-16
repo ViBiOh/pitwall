@@ -38,7 +38,7 @@ export const USAGE = `Usage: pitwall [options]
   --rotate-token           generate a new access token
   --env-deny <names>       comma separated variables that Claude Code never gets (repeatable)
   --no-host-browser        never open MCP sign in pages with the host's browser opener ($BROWSER, xdg-open, open)
-  --location <where>       local or remote, the icon next to the server name (default: remote when started over SSH)
+  --location <where>       local or remote, the icon next to the server name and on the app (default: remote when started over SSH)
   --no-restore             start without resuming the sessions that were live when the server last stopped
   --claude-path <path>     Claude Code executable (default: SDK bundled binary)
   --debug                  log Claude Code stderr
