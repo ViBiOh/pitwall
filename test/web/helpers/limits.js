@@ -3,7 +3,7 @@
 /** @type {ServerLimits} */
 export const LIMITS = {
   maxPromptChars: 1000,
-  maxSessions: 8,
+  maxSessions: 16,
   maxImages: 4,
   maxImageBytes: 5 * 1024 * 1024,
   imageMediaTypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],

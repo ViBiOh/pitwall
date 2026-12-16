@@ -6,7 +6,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { createApp } from '../../src/server/app.js';
-import { MAX_BODY_BYTES, MAX_CONCURRENT_LARGE_BODIES } from '../../src/server/constants.js';
+import {
+  MAX_BODY_BYTES,
+  MAX_CONCURRENT_LARGE_BODIES,
+  MAX_SESSIONS,
+} from '../../src/server/constants.js';
 import { LIVE_LIST_FILE } from '../../src/server/live-list.js';
 import { loadStatic } from '../../src/server/static.js';
 import { SECURITY_HEADERS } from '../../src/server/security.js';
@@ -433,7 +437,7 @@ test('routes: info and session lifecycle', async (t) => {
     defaultEffort: 'medium',
     limits: {
       maxPromptChars: 200_000,
-      maxSessions: 8,
+      maxSessions: MAX_SESSIONS,
       maxImages: 4,
       maxImageBytes: 5_242_880,
       imageMediaTypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'],
@@ -622,14 +626,14 @@ test('routes: resume errors', async (t) => {
   assert.equal(errorCode(again), 'already_live');
 });
 
-test('routes: the ninth session is a 429', async (t) => {
+test('routes: one session more than MAX_SESSIONS is a 429', async (t) => {
   const { call } = await start(t);
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < MAX_SESSIONS; i += 1) {
     assert.equal((await call({ method: 'POST', path: '/api/sessions', json: {} })).status, 201);
   }
-  const ninth = await call({ method: 'POST', path: '/api/sessions', json: {} });
-  assert.equal(ninth.status, 429);
-  assert.equal(errorCode(ninth), 'too_many_sessions');
+  const extra = await call({ method: 'POST', path: '/api/sessions', json: {} });
+  assert.equal(extra.status, 429);
+  assert.equal(errorCode(extra), 'too_many_sessions');
 });
 
 test('routes: permission decisions validate against the request', async (t) => {
