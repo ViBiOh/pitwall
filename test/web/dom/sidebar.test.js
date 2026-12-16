@@ -81,6 +81,7 @@ beforeEach(() => {
     onSignOut: () => calls.push('sign out'),
     onTheme: (theme) => calls.push(`theme ${theme}`),
     onFold: (cwd) => calls.push(`fold ${cwd}`),
+    onResize: (width) => calls.push(`resize ${width}`),
   });
   show([PAST, ARCHIVED, OTHER]);
 });
@@ -553,6 +554,78 @@ describe('sidebar structure', () => {
       assert.equal(all(hostIcon(), selector).length, 1, name);
       assert.equal(one(sidebar.el, '.sidebar-host').title, title, name);
     }
+  });
+});
+
+describe('resize handle', () => {
+  const handle = () => one(sidebar.el, '.sidebar-resizer');
+  /**
+   * @param {string} type
+   * @param {Record<string, unknown>} props
+   */
+  const point = (type, props) =>
+    handle().dispatchEvent(fakeEvent(type, { pointerId: 1, button: 0, clientX: 0, ...props }));
+  const widen = (/** @type {number} */ width) => show([PAST], [{ type: 'sidebar/resized', width }]);
+
+  it('is a separator a keyboard can reach, which tells the current width and its limits', () => {
+    assert.deepEqual(
+      [
+        'role',
+        'tabindex',
+        'aria-orientation',
+        'aria-valuenow',
+        'aria-valuemin',
+        'aria-valuemax',
+      ].map((name) => handle().getAttribute(name)),
+      ['separator', '0', 'vertical', '272', '200', '480'],
+    );
+    widen(320);
+    assert.equal(handle().getAttribute('aria-valuenow'), '320');
+  });
+
+  it('drags from the width it started at, holding the pointer until it lets go', () => {
+    widen(320);
+    point('pointerdown', { clientX: 330 });
+    assert.equal(handle().capturedPointer, 1);
+    assert.equal(handle().classList.contains('is-dragging'), true);
+    point('pointermove', { clientX: 360 });
+    widen(350);
+    point('pointermove', { clientX: 300 });
+    point('lostpointercapture', {});
+    point('pointermove', { clientX: 400 });
+    assert.deepEqual(calls, ['resize 350', 'resize 290']);
+    assert.equal(handle().classList.contains('is-dragging'), false);
+  });
+
+  it('ignores other mouse buttons and other pointers', () => {
+    point('pointerdown', { button: 2 });
+    point('pointermove', { clientX: 50 });
+    assert.equal(handle().capturedPointer, null);
+    point('pointerdown', {});
+    point('pointermove', { pointerId: 2, clientX: 50 });
+    assert.deepEqual(calls, []);
+  });
+
+  it('steps with the left and right arrows and leaves the other keys alone', () => {
+    /** @type {Record<string, [string, string[]]>} */
+    const cases = {
+      'narrower on the left arrow': ['ArrowLeft', ['resize 256']],
+      'wider on the right arrow': ['ArrowRight', ['resize 288']],
+      'nothing on another key': ['ArrowUp', []],
+    };
+    for (const [name, [key, expected]] of Object.entries(cases)) {
+      calls = [];
+      const event = fakeEvent('keydown', { key });
+      handle().dispatchEvent(event);
+      assert.deepEqual(calls, expected, name);
+      assert.equal(event.defaultPrevented, expected.length > 0, name);
+    }
+  });
+
+  it('goes back to the default width on a double click', () => {
+    widen(400);
+    handle().dispatchEvent(fakeEvent('dblclick'));
+    assert.deepEqual(calls, ['resize 272']);
   });
 });
 

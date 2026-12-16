@@ -1,4 +1,12 @@
-import { CONTEXT_FULL_PERCENT, ICON_MEDIUM, ICON_SMALL } from '../constants.js';
+import {
+  CONTEXT_FULL_PERCENT,
+  ICON_MEDIUM,
+  ICON_SMALL,
+  SIDEBAR_DEFAULT_WIDTH,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  SIDEBAR_WIDTH_STEP,
+} from '../constants.js';
 import {
   MODE_LABELS,
   contextLabel,
@@ -78,6 +86,7 @@ function statusDot(session, unread) {
  * @param {() => void} deps.onSignOut
  * @param {(theme: string) => void} deps.onTheme
  * @param {(cwd: string) => void} deps.onFold
+ * @param {(width: number) => void} deps.onResize the width asked for, which the store keeps within its limits
  */
 export function createSidebar({
   onNew,
@@ -93,6 +102,7 @@ export function createSidebar({
   onSignOut,
   onTheme,
   onFold,
+  onResize,
 }) {
   const groups = make('div', { class: 'project-groups' });
   const empty = make('p', { class: 'muted sidebar-empty' });
@@ -190,6 +200,51 @@ export function createSidebar({
     'New',
   );
 
+  let width = SIDEBAR_DEFAULT_WIDTH;
+  /** @type {{pointerId: number, startX: number, startWidth: number}|null} */
+  let drag = null;
+  /** @type {Record<string, number>} */
+  const steps = { ArrowLeft: -SIDEBAR_WIDTH_STEP, ArrowRight: SIDEBAR_WIDTH_STEP };
+  const resizer = make('div', {
+    class: 'sidebar-resizer',
+    role: 'separator',
+    tabindex: '0',
+    'aria-label': 'Resize sidebar',
+    'aria-orientation': 'vertical',
+    'aria-valuemin': String(SIDEBAR_MIN_WIDTH),
+    'aria-valuemax': String(SIDEBAR_MAX_WIDTH),
+    on: {
+      pointerdown: (event) => {
+        const pointer = /** @type {PointerEvent} */ (event);
+        if (pointer.button !== 0) {
+          return;
+        }
+        resizer.setPointerCapture(pointer.pointerId);
+        drag = { pointerId: pointer.pointerId, startX: pointer.clientX, startWidth: width };
+        resizer.classList.add('is-dragging');
+      },
+      pointermove: (event) => {
+        const pointer = /** @type {PointerEvent} */ (event);
+        if (drag?.pointerId === pointer.pointerId) {
+          onResize(drag.startWidth + pointer.clientX - drag.startX);
+        }
+      },
+      // Follows pointerup and pointercancel alike, since the handle holds the capture
+      lostpointercapture: () => {
+        drag = null;
+        resizer.classList.remove('is-dragging');
+      },
+      keydown: (event) => {
+        const { key } = /** @type {KeyboardEvent} */ (event);
+        if (key in steps) {
+          event.preventDefault();
+          onResize(width + steps[key]);
+        }
+      },
+      dblclick: () => onResize(SIDEBAR_DEFAULT_WIDTH),
+    },
+  });
+
   const root = make(
     'aside',
     { class: 'sidebar', 'aria-label': 'Sidebar' },
@@ -205,6 +260,7 @@ export function createSidebar({
       make('code', { class: 'sidebar-cwd-wrap' }, cwd),
       make('div', { class: 'foot-row' }, signOut, make('span', { class: 'spacer' }), themeSelect),
     ),
+    resizer,
   );
 
   /** @param {string} sessionId */
@@ -734,6 +790,8 @@ export function createSidebar({
       const selected = state.route.view === 'session' ? state.route.id : null;
       filterCwd = state.projectFilter;
       archivedToggle.checked = state.showArchived;
+      width = state.sidebarWidth;
+      resizer.setAttribute('aria-valuenow', String(width));
       const choices = themeChoices(state);
       const key = choices.map((theme) => `${theme.id}|${theme.label}`).join('\n');
       if (key !== themesKey) {

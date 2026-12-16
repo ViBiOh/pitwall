@@ -41,6 +41,7 @@
   "js/lib/route.js",
   "js/lib/selectors.js",
   "js/lib/session-actions.js",
+  "js/lib/sidebar-width.js",
   "js/lib/sse-parser.js",
   "js/lib/store.js",
   "js/lib/stream-controller.js",

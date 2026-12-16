@@ -94,6 +94,11 @@ export const CLOCK_PAD_DIGITS = 2;
 export const TRACE_RENDER_MAX = 300;
 export const COPY_LABEL_CHARS = 60;
 
+export const SIDEBAR_DEFAULT_WIDTH = 272;
+export const SIDEBAR_MIN_WIDTH = 200;
+export const SIDEBAR_MAX_WIDTH = 480;
+export const SIDEBAR_WIDTH_STEP = 16;
+
 export const FILE_NAME_MAX_CHARS = 40;
 export const SNIFF_BYTES = 12;
 

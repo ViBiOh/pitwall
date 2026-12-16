@@ -265,6 +265,8 @@ class FakeElement extends FakeNode {
     this.scrollTop = 0;
     this.selectionStart = 0;
     this.selectionEnd = 0;
+    /** @type {number|null} */
+    this.capturedPointer = null;
   }
 
   classNames() {
@@ -400,6 +402,11 @@ class FakeElement extends FakeNode {
   }
 
   select() {}
+
+  /** @param {number} pointerId */
+  setPointerCapture(pointerId) {
+    this.capturedPointer = pointerId;
+  }
 
   click() {
     if (this.hasAttribute('disabled')) {

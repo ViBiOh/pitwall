@@ -1,6 +1,7 @@
-import { HISTORY_CACHE_MAX, PROTOCOL_VERSION } from '../constants.js';
+import { HISTORY_CACHE_MAX, PROTOCOL_VERSION, SIDEBAR_DEFAULT_WIDTH } from '../constants.js';
 import { sameServers } from './mcp.js';
 import { unfoldAwaiting } from './projects.js';
+import { clampSidebarWidth } from './sidebar-width.js';
 import { sameTasks } from './tasks.js';
 import { appendTrace } from './trace.js';
 import { applyEvents, applyProgress, applyReset, emptyTranscript } from './transcript.js';
@@ -55,6 +56,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  * @property {'off'|'on'|'denied'|'unsupported'} notify
  * @property {string} theme   the id of a theme, which the server may not have
  * @property {string[]} folded  the project directories folded in the sidebar
+ * @property {number} sidebarWidth  in pixels
  * @property {{drawerOpen: boolean, helpOpen: boolean, pickerOpen: boolean, switcherOpen: boolean, popover: Popover|null, activityOpen: boolean, dialog: Dialog|null, toast: string|null, undoId: string|null, forceId: string|null, renameId: string|null, wake: {reply: string, count: number}|null}} ui  wake is the answer of a theme to a prompt that called its wake word, count tells two calls in a row apart, undoId is the session the toast offers to unarchive, forceId the one it offers to archive anyway, renameId the session whose title is being edited
  */
 /**
@@ -97,6 +99,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  *   | {type: 'notify/changed', value: AppState['notify']}
  *   | {type: 'theme/changed', theme: AppState['theme']}
  *   | {type: 'folded/changed', folded: string[]}
+ *   | {type: 'sidebar/resized', width: number}
  *   | {type: 'ui/drawer', open: boolean}
  *   | {type: 'ui/help', open: boolean}
  *   | {type: 'ui/picker', open: boolean}
@@ -141,6 +144,7 @@ export const initialState = {
   notify: 'off',
   theme: 'default',
   folded: [],
+  sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
   ui: {
     drawerOpen: false,
     helpOpen: false,
@@ -231,6 +235,7 @@ export function reducer(state, action) {
         drafts: state.drafts,
         theme: state.theme,
         folded: state.folded,
+        sidebarWidth: state.sidebarWidth,
       };
     case 'boot/ready':
       return { ...state, boot: 'ready', loginError: null };
@@ -480,6 +485,8 @@ export function reducer(state, action) {
       return { ...state, theme: action.theme };
     case 'folded/changed':
       return { ...state, folded: action.folded };
+    case 'sidebar/resized':
+      return { ...state, sidebarWidth: clampSidebarWidth(action.width) };
     case 'ui/drawer':
       return { ...state, ui: { ...state.ui, drawerOpen: action.open } };
     case 'ui/help':

@@ -10,7 +10,7 @@ import {
 } from '../lib/selectors.js';
 import { wrapIndex } from '../lib/listbox.js';
 import { isStandalone } from './platform.js';
-import { isEditable, make, setChildren } from './dom.js';
+import { isEditable, make, setChildren, setCss } from './dom.js';
 import { createComposer } from './composer.js';
 import { createHeader } from './header.js';
 import { createActivityPanel } from './activity-panel.js';
@@ -78,6 +78,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {() => void} toggleNotify
  * @property {(theme: string) => void} setTheme
  * @property {(cwd: string) => void} toggleFold
+ * @property {(width: number) => void} resizeSidebar  kept for the next visits
  * @property {(open: boolean) => void} setDrawer
  * @property {(open: boolean) => void} setHelp
  * @property {(open: boolean) => void} setPicker
@@ -129,6 +130,7 @@ export function createApp({ store, actions, root }) {
     onSignOut: actions.signOut,
     onTheme: actions.setTheme,
     onFold: actions.toggleFold,
+    onResize: actions.resizeSidebar,
   });
   const header = createHeader({
     onMenu: () => actions.setDrawer(true),
@@ -261,6 +263,7 @@ export function createApp({ store, actions, root }) {
       setBehindInert(false);
     }
     layout.dataset.drawer = state.ui.drawerOpen ? 'open' : 'closed';
+    setCss(layout, '--sidebar-width', `${state.sidebarWidth}px`);
     sidebar.update(state, Date.now());
     header.update(state);
     banner.update(state);

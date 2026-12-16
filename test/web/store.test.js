@@ -421,7 +421,7 @@ describe('store reducer', () => {
   });
 
   describe('sign out', () => {
-    it('forgets everything but the server name, the drafts, the theme and the folded projects', () => {
+    it('forgets everything but the server name, the drafts, the theme, the folded projects and the sidebar width', () => {
       const before = run([
         { type: 'info/loaded', info, preferredMode: null },
         { type: 'name/restored', name: 'devbox' },
@@ -429,10 +429,12 @@ describe('store reducer', () => {
         { type: 'draft/changed', key: 's1', text: 'hello' },
         { type: 'theme/changed', theme: 'christmas' },
         { type: 'folded/changed', folded: ['/w/a'] },
+        { type: 'sidebar/resized', width: 320 },
         { type: 'boot/ready' },
       ]);
       const next = run([{ type: 'app/reset', error: 'bye' }], before);
       assert.deepEqual(next.folded, ['/w/a']);
+      assert.equal(next.sidebarWidth, 320);
       assert.deepEqual(
         [
           next.boot,
@@ -1001,6 +1003,12 @@ describe('store reducer', () => {
       [next.ui.helpOpen, next.ui.toast, next.notify, next.draftMode, next.theme],
       [true, 'hi', 'on', 'plan', 'jarvis'],
     );
+  });
+
+  it('keeps the sidebar width within its limits', () => {
+    assert.equal(initialState.sidebarWidth, 272);
+    assert.equal(run([{ type: 'sidebar/resized', width: 320 }]).sidebarWidth, 320);
+    assert.equal(run([{ type: 'sidebar/resized', width: 900 }]).sidebarWidth, 480);
   });
 
   it('unfolds a project when one of its sessions starts waiting for a decision', () => {

@@ -10,6 +10,7 @@ import { createModeActions } from './lib/mode-actions.js';
 import { createPastLoader } from './lib/past-loader.js';
 import { createPreferences } from './lib/preferences.js';
 import { FOLDED_KEY, parseFolded } from './lib/projects.js';
+import { SIDEBAR_WIDTH_KEY, parseSidebarWidth } from './lib/sidebar-width.js';
 import { parseRoute } from './lib/route.js';
 import {
   cleanupCap,
@@ -555,6 +556,10 @@ const actions = {
       folded: folded.includes(cwd) ? folded.filter((other) => other !== cwd) : [...folded, cwd],
     });
   },
+  resizeSidebar(width) {
+    dispatch({ type: 'sidebar/resized', width });
+    prefs.write(SIDEBAR_WIDTH_KEY, String(store.getState().sidebarWidth));
+  },
   async toggleNotify() {
     dispatch({
       type: 'notify/changed',
@@ -742,6 +747,7 @@ function boot() {
   const folded = parseFolded(prefs.read(FOLDED_KEY));
   savedFolded = JSON.stringify(folded);
   dispatch({ type: 'folded/changed', folded });
+  dispatch({ type: 'sidebar/resized', width: parseSidebarWidth(prefs.read(SIDEBAR_WIDTH_KEY)) });
   app.start();
   installKeyboard({ getContext: app.keyContext, onCommand: app.handle });
   window.addEventListener('hashchange', syncRoute);

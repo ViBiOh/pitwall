@@ -272,6 +272,13 @@ describe('dialogs in the app', () => {
     one(root, '.toast-action').click();
     assert.deepEqual(calls, ['setShowArchived [true]', 'undoArchive ["p1"]']);
   });
+
+  it('sizes the sidebar column from the store and wires the resize handle', async () => {
+    await send({ type: 'sidebar/resized', width: 320 });
+    assert.equal(one(root, '.app').cssProperties.get('--sidebar-width'), '320px');
+    one(root, '.sidebar-resizer').dispatchEvent(fakeEvent('keydown', { key: 'ArrowRight' }));
+    assert.deepEqual(calls, ['resizeSidebar [336]']);
+  });
 });
 
 describe('sessions in the app', () => {

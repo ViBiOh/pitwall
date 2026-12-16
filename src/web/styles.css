@@ -27,7 +27,6 @@
   --radius-md: 10px;
   --radius-lg: 14px;
   --radius-pill: 999px;
-  --sidebar-width: 272px;
   --activity-width: 400px;
   --topbar-height: 52px;
   --tap: 44px;
@@ -389,6 +388,34 @@ textarea:disabled {
   min-height: 0;
   background: var(--bg-sunken);
   border-right: 1px solid var(--border);
+}
+
+.sidebar-resizer {
+  position: absolute;
+  inset-block: 0;
+  right: -5px;
+  z-index: 1;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sidebar-resizer::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 3px;
+  width: 2px;
+  transition: background var(--duration-fast) var(--ease);
+}
+
+.sidebar-resizer:hover::after,
+.sidebar-resizer.is-dragging::after {
+  background: var(--accent);
+}
+
+.app:has(.sidebar-resizer.is-dragging) {
+  user-select: none;
 }
 
 .sidebar-head {
@@ -3161,6 +3188,10 @@ button.attachment-chip:hover {
       transform var(--duration) var(--ease),
       visibility 0s linear var(--duration);
     box-shadow: var(--shadow-2);
+  }
+
+  .sidebar-resizer {
+    display: none;
   }
 
   .app[data-drawer='open'] .sidebar {
