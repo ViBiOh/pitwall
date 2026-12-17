@@ -248,12 +248,14 @@ describe('markdown structure', () => {
     assert.equal(code.type, 'code');
     assert.equal(code.lang, 'js');
     assert.equal(code.text, 'const a = `</code>`;\n```` still');
+    assert.equal(code.closed, true);
   });
 
   it('closes an unterminated fence at the end', () => {
     const blocks = parseMarkdown('before\n\n```py\nprint(1)\nmore');
     assert.equal(blocks.length, 2);
     assert.equal(blocks[1].type === 'code' && blocks[1].text, 'print(1)\nmore');
+    assert.equal(blocks[1].type === 'code' && blocks[1].closed, false);
   });
 
   it('parses blockquotes and rules', () => {
@@ -512,7 +514,7 @@ describe('renderMarkdown', () => {
     /** @type {string[]} */
     const seen = [];
     renderMarkdown(parseMarkdown('```js\nx\n```'), doc, {
-      decorateCode: (_head, code) => seen.push(code),
+      decorateCode: (_head, code) => seen.push(code.text),
     });
     assert.deepEqual(seen, ['x']);
   });

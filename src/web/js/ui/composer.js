@@ -211,15 +211,23 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     }
   }
 
-  /** @param {string} name */
-  function pickCommand(name) {
-    const { text, caret } = completeCommand(textarea.value, name);
+  /**
+   * @param {string} text
+   * @param {number} caret
+   */
+  function replaceText(text, caret) {
     textarea.value = text;
     textarea.setSelectionRange(caret, caret);
-    menu.hide();
     autosize();
     syncSend();
     onDraft(draftKey, text);
+  }
+
+  /** @param {string} name */
+  function pickCommand(name) {
+    const { text, caret } = completeCommand(textarea.value, name);
+    menu.hide();
+    replaceText(text, caret);
     textarea.focus();
   }
 
@@ -255,11 +263,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     }
     event.preventDefault();
     recall = result.recall;
-    textarea.value = result.text;
-    textarea.setSelectionRange(result.text.length, result.text.length);
-    autosize();
-    syncSend();
-    onDraft(draftKey, result.text);
+    replaceText(result.text, result.text.length);
   }
 
   /** @param {AppState} state */
@@ -443,6 +447,17 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     justComposed: () => composedRecently,
     isFocused: () => document.activeElement === textarea,
     isEmpty: () => textarea.value === '',
+    /** @param {string} command left to be checked and sent, never sent from here */
+    writeShellCommand(command) {
+      if (textarea.disabled) {
+        onNotice(placeholderOf(true, false));
+        return;
+      }
+      recall = null;
+      const text = `!${command}`;
+      replaceText(text, text.length);
+      textarea.focus();
+    },
     /** @param {string[]} sessionIds sessions that no longer exist: their pending attachments go with them */
     forget(sessionIds) {
       for (const sessionId of sessionIds) {

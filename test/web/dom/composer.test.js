@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { event, summary } from '../helpers/events.js';
 import { waitFor } from '../../helpers/wait.js';
 import { LIMITS } from '../helpers/limits.js';
-import { all, fakeEvent, installDom, one, trackObjectUrls } from './dom.js';
+import { all, fakeEvent, focused, installDom, one, trackObjectUrls } from './dom.js';
 import { INFO, run, sessionState, unstartedState } from './state.js';
 
 /** @typedef {import('../../../src/web/js/lib/store.js').AppState} AppState */
@@ -298,6 +298,28 @@ describe('shell commands', () => {
     sendButton().click();
     await waitFor(() => sent.length === 1, 'a send');
     assert.deepEqual(sent[0], { text: 'hello', attachments: [], shell: false, target: 's1' });
+  });
+
+  it('writes a command handed to it, marked and left for the user to send', () => {
+    type('half a message');
+    const text = '!git status\ngit log';
+    composer.writeShellCommand('git status\ngit log');
+    assert.equal(textarea().value, text);
+    assert.equal(textarea().selectionStart, text.length);
+    assert.equal(badge().hidden, false);
+    assert.equal(sendButton().disabled, false);
+    assert.deepEqual(drafts.at(-1), ['s1', text]);
+    assert.equal(focused(), textarea());
+    assert.deepEqual(sent, []);
+  });
+
+  it('writes no command in a session that failed, and says why', () => {
+    show(
+      run([{ type: 'stream/sessions', sessions: [summary({ status: 'failed' })] }], sessionState()),
+    );
+    composer.writeShellCommand('ls');
+    assert.equal(textarea().value, '');
+    assert.deepEqual(notices, ['This session failed. Resume it to continue.']);
   });
 
   it('cannot send a mark alone', () => {

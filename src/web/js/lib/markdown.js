@@ -26,7 +26,7 @@ import { safeHref } from './format.js';
 /**
  * @typedef {{type: 'heading', level: number, children: Inline[]}
  *   | {type: 'paragraph', children: Inline[]}
- *   | {type: 'code', lang: string, text: string}
+ *   | {type: 'code', lang: string, text: string, closed: boolean}
  *   | {type: 'blockquote', children: Block[]}
  *   | {type: 'list', ordered: boolean, start: number, items: ListItem[]}
  *   | {type: 'table', align: Align[], head: Inline[][], rows: Inline[][][]}
@@ -103,7 +103,7 @@ function fenceCloser(marker) {
 /**
  * @param {string[]} lines
  * @param {number} start
- * @returns {{lang: string, text: string, next: number}|null} the fenced block opened at start, an unclosed one running to the end
+ * @returns {{lang: string, text: string, closed: boolean, next: number}|null} the fenced block opened at start, an unclosed one running to the end
  */
 function readFence(lines, start) {
   const fence = parseFenceOpen(lines[start]);
@@ -119,7 +119,7 @@ function readFence(lines, start) {
     body.push(lines[i].slice(Math.min(indent, lines[i].length - lines[i].trimStart().length)));
     i++;
   }
-  return { lang: fence.lang, text: body.join('\n'), next: i + 1 };
+  return { lang: fence.lang, text: body.join('\n'), closed: i < lines.length, next: i + 1 };
 }
 
 /**
@@ -236,7 +236,7 @@ function parseBlocks(lines, depth, meter) {
 
     const fence = readFence(lines, i);
     if (fence) {
-      blocks.push({ type: 'code', lang: fence.lang, text: fence.text });
+      blocks.push({ type: 'code', lang: fence.lang, text: fence.text, closed: fence.closed });
       i = fence.next;
       continue;
     }

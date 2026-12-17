@@ -150,7 +150,13 @@ export function createApp({ store, actions, root }) {
     onStopTask: actions.stopTask,
     mcp: actions,
   });
-  const transcript = createTranscriptView({ actions: { ...actions, newSession: openPicker } });
+  const transcript = createTranscriptView({
+    actions: {
+      ...actions,
+      newSession: openPicker,
+      writeShellCommand: (command) => composer.writeShellCommand(command),
+    },
+  });
   const pinned = createPinned({ decide: actions.decide });
   const composer = createComposer({
     onDraft: actions.changeDraft,

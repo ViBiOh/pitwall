@@ -73,6 +73,7 @@ beforeEach(() => {
       fork: async (sessionId, upToMessageId) => {
         calls.push(`fork ${sessionId} ${upToMessageId}`);
       },
+      writeShellCommand: (command) => calls.push(`shell ${command}`),
     },
   });
 });
@@ -746,6 +747,21 @@ describe('transcript view streaming', () => {
     button.dispatchEvent(/** @type {any} */ ({ type: 'click' }));
     await Promise.resolve();
     assert.deepEqual(copied, [markdown]);
+  });
+
+  it('offers a shell block of a reply as a command once its fence closes', () => {
+    const first = withEvents([delta('```bash\ngit sta')]);
+    view.update(first);
+    assert.deepEqual(all(items(), '.code-run'), []);
+    const text = '```bash\ngit status\n```';
+    view.update(
+      withEvents(
+        [event('text', { blockId: 'b1', parentToolUseId: null, uuid: 'a1', text })],
+        first,
+      ),
+    );
+    one(items(), '.code-run').click();
+    assert.deepEqual(calls, ['shell git status']);
   });
 
   it('forks from a settled answer of the main conversation only', async () => {

@@ -1643,12 +1643,28 @@ textarea:disabled {
 .code-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--space-1);
   min-height: 32px;
   padding: 0 var(--space-2) 0 var(--space-3);
   border-bottom: 1px solid var(--border);
   font-size: var(--text-xs);
   color: var(--text-faint);
+}
+
+.code-lang {
+  margin-right: auto;
+}
+
+@media (hover: hover) {
+  .code-run {
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+
+  .code-block:hover .code-run,
+  .code-run:focus-visible {
+    opacity: 1;
+  }
 }
 
 .code-block pre {

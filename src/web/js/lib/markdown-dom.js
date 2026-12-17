@@ -6,7 +6,8 @@ import { highlightNodes } from './highlight.js';
 /** @typedef {{createElement(tag: string): ElementLike, createTextNode(text: string): NodeLike}} DocLike */
 /** @typedef {import('./markdown.js').Block} Block */
 /** @typedef {import('./markdown.js').Inline} Inline */
-/** @typedef {{decorateCode?: (head: ElementLike, text: string) => void}} RenderOptions */
+/** @typedef {Extract<Block, {type: 'code'}>} CodeBlock */
+/** @typedef {{decorateCode?: (head: ElementLike, block: CodeBlock) => void}} RenderOptions */
 
 const ALLOWED_TAGS = new Set([
   'h1',
@@ -175,7 +176,7 @@ function renderBlock(doc, block, options) {
           doc.createTextNode(revealInvisible(block.lang)),
         ]),
       ]);
-      options.decorateCode?.(head, block.text);
+      options.decorateCode?.(head, block);
       const code = element(doc, 'code', {}, highlightNodes(doc, block.text, block.lang));
       return element(doc, 'div', { class: 'code-block' }, [head, element(doc, 'pre', {}, [code])]);
     }
