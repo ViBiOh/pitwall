@@ -53,6 +53,7 @@ describe('renderMd shell code blocks', () => {
   const cases = {
     'a bash block': { text: '```bash\nls -la\n```', offered: 'ls -la' },
     'an sh block': { text: '```sh\nmake\n```', offered: 'make' },
+    'a Bash block': { text: '```Bash\npwd\n```', offered: 'pwd' },
     'a zsh block of two lines': { text: '```zsh\ncd /tmp\nls\n```', offered: 'cd /tmp\nls' },
     'a shell block in a list': {
       text: '1. run\n\n   ```shell\n   git status\n   ```',

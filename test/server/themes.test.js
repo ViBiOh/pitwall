@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +40,26 @@ describe('loadThemes', () => {
       assert.ok(cssOf(loaded).includes(`:root[data-theme='${folder}'] {`), folder);
     }
     assert.equal(loaded.files.get(THEMES_CSS)?.type, 'text/css; charset=utf-8');
+  });
+
+  // Keyframes are global, so a theme can use those of another one, and loses them silently with it
+  it('finds keyframes for every animation of the shipped themes', async () => {
+    const css = cssOf(await loadThemes(WEB_ROOT));
+    const styles = await readFile(join(WEB_ROOT, 'styles.css'), 'utf8');
+    const defined = new Set(
+      [...`${css}\n${styles}`.matchAll(/@keyframes ([\w-]+)/g)].map((match) => match[1]),
+    );
+    for (const [, value] of css.matchAll(/\banimation(?:-name)?: ([^;]+);/g)) {
+      // Parentheses hold timings and their commas, never a name
+      let bare = value;
+      while (/\([^()]*\)/.test(bare)) {
+        bare = bare.replace(/\([^()]*\)/g, '');
+      }
+      for (const layer of bare.split(',')) {
+        const words = layer.trim().split(/\s+/);
+        assert.ok(words.includes('none') || words.some((word) => defined.has(word)), value);
+      }
+    }
   });
 
   it('serves an empty stylesheet when there is no themes folder', async (t) => {

@@ -82,6 +82,7 @@ beforeEach(() => {
     onTheme: (theme) => calls.push(`theme ${theme}`),
     onFold: (cwd) => calls.push(`fold ${cwd}`),
     onResize: (width) => calls.push(`resize ${width}`),
+    onResizeEnd: () => calls.push('resize end'),
   });
   show([PAST, ARCHIVED, OTHER]);
 });
@@ -593,7 +594,8 @@ describe('resize handle', () => {
     point('pointermove', { clientX: 300 });
     point('lostpointercapture', {});
     point('pointermove', { clientX: 400 });
-    assert.deepEqual(calls, ['resize 350', 'resize 290']);
+    point('lostpointercapture', {});
+    assert.deepEqual(calls, ['resize 350', 'resize 290', 'resize end']);
     assert.equal(handle().classList.contains('is-dragging'), false);
   });
 
@@ -607,15 +609,18 @@ describe('resize handle', () => {
   });
 
   it('steps with the left and right arrows and leaves the other keys alone', () => {
-    /** @type {Record<string, [string, string[]]>} */
+    /** @type {Record<string, [Record<string, unknown>, string[]]>} */
     const cases = {
-      'narrower on the left arrow': ['ArrowLeft', ['resize 256']],
-      'wider on the right arrow': ['ArrowRight', ['resize 288']],
-      'nothing on another key': ['ArrowUp', []],
+      'narrower on the left arrow': [{ key: 'ArrowLeft' }, ['resize 256', 'resize end']],
+      'wider on the right arrow': [{ key: 'ArrowRight' }, ['resize 288', 'resize end']],
+      'nothing on another key': [{ key: 'ArrowUp' }, []],
+      'nothing on the browser Back': [{ key: 'ArrowLeft', altKey: true }, []],
+      'nothing with Control': [{ key: 'ArrowRight', ctrlKey: true }, []],
+      'nothing with Command': [{ key: 'ArrowLeft', metaKey: true }, []],
     };
-    for (const [name, [key, expected]] of Object.entries(cases)) {
+    for (const [name, [keys, expected]] of Object.entries(cases)) {
       calls = [];
-      const event = fakeEvent('keydown', { key });
+      const event = fakeEvent('keydown', keys);
       handle().dispatchEvent(event);
       assert.deepEqual(calls, expected, name);
       assert.equal(event.defaultPrevented, expected.length > 0, name);
@@ -625,7 +630,7 @@ describe('resize handle', () => {
   it('goes back to the default width on a double click', () => {
     widen(400);
     handle().dispatchEvent(fakeEvent('dblclick'));
-    assert.deepEqual(calls, ['resize 272']);
+    assert.deepEqual(calls, ['resize 272', 'resize end']);
   });
 });
 

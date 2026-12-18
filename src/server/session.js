@@ -92,7 +92,7 @@ export class LiveSession {
   #interruptedTurn = false;
   // Sends that Claude Code has not started a turn for yet
   /** @type {Set<string>} */
-  #unstarted = new Set();
+  #awaitingTurn = new Set();
   // Claude Code reported a running turn that no result or idle report has ended
   #claudeRunning = false;
   #outbox;
@@ -187,7 +187,7 @@ export class LiveSession {
         !this.#closing &&
         !this.#failed &&
         !this.#turnActive &&
-        this.#unstarted.size === 0 &&
+        this.#awaitingTurn.size === 0 &&
         this.broker.pendingCount() === 0,
       onChange: () => this.#onChange(),
       onActivity: () => this.#touch(),
@@ -418,7 +418,7 @@ export class LiveSession {
    */
   async interrupt() {
     const claudeBusy =
-      this.#turnActive || this.#unstarted.size > 0 || this.broker.pendingCount() > 0;
+      this.#turnActive || this.#awaitingTurn.size > 0 || this.broker.pendingCount() > 0;
     if (this.#failed || (!claudeBusy && !this.#outbox.running && this.#outbox.heldCount === 0)) {
       return;
     }
@@ -454,13 +454,13 @@ export class LiveSession {
    * @param {string[]} cancelled
    */
   #settleCancelled(cancelled) {
-    const before = this.#unstarted.size;
+    const before = this.#awaitingTurn.size;
     for (const uuid of cancelled) {
-      this.#unstarted.delete(uuid);
+      this.#awaitingTurn.delete(uuid);
     }
     if (
       before === 0 ||
-      this.#unstarted.size > 0 ||
+      this.#awaitingTurn.size > 0 ||
       this.#claudeRunning ||
       this.#failed ||
       this.#closing
@@ -617,7 +617,7 @@ export class LiveSession {
    */
   #deliver(uuid, content) {
     this.#turnActive = true;
-    this.#unstarted.add(uuid);
+    this.#awaitingTurn.add(uuid);
     this.#input.push({
       type: 'user',
       message: { role: 'user', content },
@@ -714,7 +714,7 @@ export class LiveSession {
         this.#turns += 1;
         this.#costUsd = output.costUsd ?? this.#costUsd;
         this.#turnActive = (output.queuedTurnCount ?? 0) > 0;
-        this.#unstarted.clear();
+        this.#awaitingTurn.clear();
         this.#claudeRunning = (output.queuedTurnCount ?? 0) > 0;
         this.#outbox.dropAnswered(output.queuedTurnCount);
         this.#interruptedTurn = this.#interruptRequested && !output.ok;
@@ -741,7 +741,7 @@ export class LiveSession {
         } else {
           // An idle report can still be on its way for the turn before a send, so only a
           // started turn proves that Claude Code took the message
-          this.#unstarted.clear();
+          this.#awaitingTurn.clear();
         }
         this.#onChange();
         if (output.state === 'idle') {

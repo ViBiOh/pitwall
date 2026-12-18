@@ -113,16 +113,26 @@ export function createSessionManager({
     idleTimers.delete(sessionId);
   }
 
+  /**
+   * @param {string} sessionId
+   * @returns {boolean} the session exists, nothing was sent to it, and no stream follows it
+   */
+  function idleUnstarted(sessionId) {
+    return sessions.get(sessionId)?.started === false && !watchers.has(sessionId);
+  }
+
   // A tab closed on a new session never closes it, so a session nothing was sent to goes once no stream has followed it for a while
   /** @param {string} sessionId */
   function startIdleTimer(sessionId) {
+    if (closed || !idleUnstarted(sessionId)) {
+      return;
+    }
     stopIdleTimer(sessionId);
     idleTimers.set(
       sessionId,
       setTimeout(() => {
         idleTimers.delete(sessionId);
-        const session = sessions.get(sessionId);
-        if (session && !session.started && !watchers.has(sessionId)) {
+        if (idleUnstarted(sessionId)) {
           log.info(`session ${sessionId.slice(0, SHORT_ID_CHARS)} closed: nothing sent to it`);
           remove(sessionId);
         }
@@ -244,9 +254,7 @@ export function createSessionManager({
           return;
         }
         watchers.delete(sessionId);
-        if (sessions.get(sessionId)?.started === false && !closed) {
-          startIdleTimer(sessionId);
-        }
+        startIdleTimer(sessionId);
       };
     },
 
@@ -325,9 +333,7 @@ export function createSessionManager({
           remove(replaced.id);
         }
         sessions.set(sessionId, session);
-        if (!session.started && !watchers.has(sessionId)) {
-          startIdleTimer(sessionId);
-        }
+        startIdleTimer(sessionId);
         history.invalidateProjects();
         log.info(
           `session ${sessionId.slice(0, SHORT_ID_CHARS)} created (mode=${session.summary().permissionMode})`,

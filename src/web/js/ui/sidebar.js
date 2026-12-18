@@ -87,6 +87,7 @@ function statusDot(session, unread) {
  * @param {(theme: string) => void} deps.onTheme
  * @param {(cwd: string) => void} deps.onFold
  * @param {(width: number) => void} deps.onResize the width asked for, which the store keeps within its limits
+ * @param {() => void} deps.onResizeEnd the width is final, once a drag ends or after a key
  */
 export function createSidebar({
   onNew,
@@ -103,6 +104,7 @@ export function createSidebar({
   onTheme,
   onFold,
   onResize,
+  onResizeEnd,
 }) {
   const groups = make('div', { class: 'project-groups' });
   const empty = make('p', { class: 'muted sidebar-empty' });
@@ -231,17 +233,26 @@ export function createSidebar({
       },
       // Follows pointerup and pointercancel alike, since the handle holds the capture
       lostpointercapture: () => {
+        if (drag === null) {
+          return;
+        }
         drag = null;
         resizer.classList.remove('is-dragging');
+        onResizeEnd();
       },
       keydown: (event) => {
-        const { key } = /** @type {KeyboardEvent} */ (event);
-        if (key in steps) {
+        const { key, altKey, ctrlKey, metaKey } = /** @type {KeyboardEvent} */ (event);
+        // Alt with an arrow is the browser's Back and Forward
+        if (key in steps && !altKey && !ctrlKey && !metaKey) {
           event.preventDefault();
           onResize(width + steps[key]);
+          onResizeEnd();
         }
       },
-      dblclick: () => onResize(SIDEBAR_DEFAULT_WIDTH),
+      dblclick: () => {
+        onResize(SIDEBAR_DEFAULT_WIDTH);
+        onResizeEnd();
+      },
     },
   });
 

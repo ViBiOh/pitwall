@@ -78,7 +78,8 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {() => void} toggleNotify
  * @property {(theme: string) => void} setTheme
  * @property {(cwd: string) => void} toggleFold
- * @property {(width: number) => void} resizeSidebar  kept for the next visits
+ * @property {(width: number) => void} resizeSidebar
+ * @property {() => void} saveSidebarWidth  kept for the next visits
  * @property {(open: boolean) => void} setDrawer
  * @property {(open: boolean) => void} setHelp
  * @property {(open: boolean) => void} setPicker
@@ -131,6 +132,7 @@ export function createApp({ store, actions, root }) {
     onTheme: actions.setTheme,
     onFold: actions.toggleFold,
     onResize: actions.resizeSidebar,
+    onResizeEnd: actions.saveSidebarWidth,
   });
   const header = createHeader({
     onMenu: () => actions.setDrawer(true),

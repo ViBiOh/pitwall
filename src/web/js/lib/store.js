@@ -485,8 +485,10 @@ export function reducer(state, action) {
       return { ...state, theme: action.theme };
     case 'folded/changed':
       return { ...state, folded: action.folded };
-    case 'sidebar/resized':
-      return { ...state, sidebarWidth: clampSidebarWidth(action.width) };
+    case 'sidebar/resized': {
+      const width = clampSidebarWidth(action.width);
+      return width === state.sidebarWidth ? state : { ...state, sidebarWidth: width };
+    }
     case 'ui/drawer':
       return { ...state, ui: { ...state.ui, drawerOpen: action.open } };
     case 'ui/help':

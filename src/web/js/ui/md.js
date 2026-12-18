@@ -44,7 +44,7 @@ function renderBlocks(blocks, onRun) {
       renderMarkdown(blocks, document, {
         decorateCode: (head, block) => {
           // A fence still open may be a command half streamed
-          if (onRun !== null && block.closed && SHELL_LANGS.has(block.lang)) {
+          if (onRun !== null && block.closed && SHELL_LANGS.has(block.lang.toLowerCase())) {
             head.appendChild(runButton(block.text, onRun));
           }
           head.appendChild(copyButton(block.text, 'Copy code'));

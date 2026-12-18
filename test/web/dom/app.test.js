@@ -277,7 +277,7 @@ describe('dialogs in the app', () => {
     await send({ type: 'sidebar/resized', width: 320 });
     assert.equal(one(root, '.app').cssProperties.get('--sidebar-width'), '320px');
     one(root, '.sidebar-resizer').dispatchEvent(fakeEvent('keydown', { key: 'ArrowRight' }));
-    assert.deepEqual(calls, ['resizeSidebar [336]']);
+    assert.deepEqual(calls, ['resizeSidebar [336]', 'saveSidebarWidth []']);
   });
 });
 

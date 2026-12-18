@@ -31,12 +31,14 @@ export function needsNewStream(current, wanted, liveIds) {
 }
 
 /**
- * @param {{id: string}[]} sessions live sessions
+ * A session nothing was sent to has no transcript, so its coming and going leaves the past list as it was.
+ * @param {{id: string, started: boolean}[]} sessions live sessions
  * @param {number|undefined} historyRevision grows whenever any client archives or deletes a past session
  * @returns {string} differs whenever the past list may have changed under the client
  */
 export function pastListKey(sessions, historyRevision) {
-  return `${historyRevision}:${sessions.map((session) => session.id).join()}`;
+  const started = sessions.filter((session) => session.started).map((session) => session.id);
+  return `${historyRevision}:${started.join()}`;
 }
 
 /**
@@ -226,6 +228,23 @@ export function listedSessions(state) {
 
 /**
  * @param {AppState} state
+ * @param {string} sessionId
+ * @returns {boolean} the session is live and nothing was sent to it
+ */
+export function isUnstarted(state, sessionId) {
+  return state.sessions.some((session) => session.id === sessionId && !session.started);
+}
+
+/**
+ * @param {AppState} state
+ * @returns {Set<string>} the live sessions nothing was sent to
+ */
+export function unstartedIds(state) {
+  return new Set(state.sessions.filter((session) => !session.started).map((session) => session.id));
+}
+
+/**
+ * @param {AppState} state
  * @param {import('./store.js').Route} next
  * @returns {string|null} the session nothing was sent to that the route leaves, which leaving closes
  */
@@ -234,9 +253,7 @@ export function leftUnstarted(state, next) {
   if (route.view !== 'session' || (next.view === 'session' && next.id === route.id)) {
     return null;
   }
-  return state.sessions.some((session) => session.id === route.id && !session.started)
-    ? route.id
-    : null;
+  return isUnstarted(state, route.id) ? route.id : null;
 }
 
 /**
@@ -249,9 +266,7 @@ export function enteredUnstarted(state, next) {
   if (next.view !== 'session' || (route.view === 'session' && route.id === next.id)) {
     return null;
   }
-  return state.sessions.some((session) => session.id === next.id && !session.started)
-    ? next.id
-    : null;
+  return isUnstarted(state, next.id) ? next.id : null;
 }
 
 /**

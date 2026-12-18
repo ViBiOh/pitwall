@@ -16,9 +16,11 @@ import {
   cleanupCap,
   enteredUnstarted,
   goneUnstarted,
+  isUnstarted,
   leftUnstarted,
   newSessionCwd,
   openSummary,
+  unstartedIds,
 } from './lib/selectors.js';
 import { createSessionActions } from './lib/session-actions.js';
 import { createStore, initialState, reducer } from './lib/store.js';
@@ -187,38 +189,62 @@ function adoptSession(created) {
   navigate(`#/s/${created.id}`);
 }
 
+/** @type {Set<string>} the sessions a send is on its way to */
+const sendingTo = new Set();
+
 /**
  * Leaving a session nothing was sent to closes it, so the text written there waits for the next
  * new session.
+ * @param {string} sessionId
+ */
+function closeLeftUnstarted(sessionId) {
+  dispatch({ type: 'draft/moved', from: sessionId, to: NEW_SESSION_DRAFT });
+  // A failed close is left to the server, which closes a session no tab follows
+  api.closeUnstarted(sessionId).catch(() => {});
+}
+
+/**
+ * A session left while a send is on its way to it stays as it is until the send ends, as the text
+ * carried to the next new session would be a message already sent.
  * @param {import('./lib/store.js').Route} next
  */
 function carryNewDraft(next) {
   const state = store.getState();
   const left = leftUnstarted(state, next);
+  const closing = left !== null && !sendingTo.has(left) ? left : null;
   const entered = enteredUnstarted(state, next);
-  if (left !== null) {
-    dispatch({ type: 'draft/moved', from: left, to: NEW_SESSION_DRAFT });
-    // A failed close is left to the server, which closes a session no tab follows
-    api.closeUnstarted(left).catch(() => {});
+  if (closing !== null) {
+    closeLeftUnstarted(closing);
   }
   if (entered !== null && !state.drafts[entered]) {
     dispatch({ type: 'draft/moved', from: NEW_SESSION_DRAFT, to: entered });
   }
-  if (left !== null || entered !== null) {
+  if (closing !== null || entered !== null) {
     drafts.save();
   }
 }
 
-/** @type {Set<string>} */
-let unstartedIds = new Set();
+/**
+ * A failed send leaves its session with nothing sent to it, so one left meanwhile closes as any other.
+ * @param {string} sessionId
+ */
+function closeIfLeftUnstarted(sessionId) {
+  const state = store.getState();
+  const onScreen = state.route.view === 'session' && state.route.id === sessionId;
+  if (!onScreen && isUnstarted(state, sessionId)) {
+    closeLeftUnstarted(sessionId);
+    drafts.save();
+  }
+}
+
+/** @type {Set<string>} the sessions nothing was sent to in the last list */
+let lastUnstarted = new Set();
 
 /** @returns {boolean} whether the page left the session on screen, which is gone */
 function leaveGoneUnstarted() {
   const state = store.getState();
-  const gone = goneUnstarted(state, unstartedIds);
-  unstartedIds = new Set(
-    state.sessions.filter((session) => !session.started).map((session) => session.id),
-  );
+  const gone = goneUnstarted(state, lastUnstarted);
+  lastUnstarted = unstartedIds(state);
   if (gone && state.route.view === 'session') {
     dispatch({ type: 'draft/moved', from: state.route.id, to: NEW_SESSION_DRAFT });
     drafts.save();
@@ -458,7 +484,17 @@ const actions = {
     loadHistory(sessionId);
   },
   async send(text, attachments, options) {
+    const target = options?.target;
+    if (target !== undefined) {
+      sendingTo.add(target);
+    }
     const sent = await sessionActions.send(text, attachments, options);
+    if (target !== undefined) {
+      sendingTo.delete(target);
+      if (!sent) {
+        closeIfLeftUnstarted(target);
+      }
+    }
     // A command is not a prompt, so it never calls the theme
     if (sent && !options?.shell) {
       theme.answerWake(text);
@@ -556,10 +592,8 @@ const actions = {
       folded: folded.includes(cwd) ? folded.filter((other) => other !== cwd) : [...folded, cwd],
     });
   },
-  resizeSidebar(width) {
-    dispatch({ type: 'sidebar/resized', width });
-    prefs.write(SIDEBAR_WIDTH_KEY, String(store.getState().sidebarWidth));
-  },
+  resizeSidebar: (width) => dispatch({ type: 'sidebar/resized', width }),
+  saveSidebarWidth: () => prefs.write(SIDEBAR_WIDTH_KEY, String(store.getState().sidebarWidth)),
   async toggleNotify() {
     dispatch({
       type: 'notify/changed',
@@ -690,6 +724,10 @@ function followOtherTabs(event) {
     const folded = parseFolded(event.newValue);
     savedFolded = JSON.stringify(folded);
     dispatch({ type: 'folded/changed', folded });
+    return;
+  }
+  if (event.key === SIDEBAR_WIDTH_KEY) {
+    dispatch({ type: 'sidebar/resized', width: parseSidebarWidth(event.newValue) });
     return;
   }
   if (event.key !== null && event.key !== TOKEN_KEY) {

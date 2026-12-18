@@ -1011,6 +1011,11 @@ describe('store reducer', () => {
     assert.equal(run([{ type: 'sidebar/resized', width: 900 }]).sidebarWidth, 480);
   });
 
+  it('keeps the same state when the width asked for does not change it', () => {
+    const before = run([{ type: 'sidebar/resized', width: 480 }]);
+    assert.equal(run([{ type: 'sidebar/resized', width: 900 }], before), before);
+  });
+
   it('unfolds a project when one of its sessions starts waiting for a decision', () => {
     const next = run([
       { type: 'folded/changed', folded: ['/w/a', '/w/b'] },

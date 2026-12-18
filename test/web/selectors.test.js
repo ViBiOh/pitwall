@@ -5,6 +5,7 @@ import {
   cleanupCap,
   enteredUnstarted,
   goneUnstarted,
+  isUnstarted,
   hasModal,
   isBusy,
   knownDirectories,
@@ -18,6 +19,7 @@ import {
   pastListKey,
   serverProjects,
   shownTranscript,
+  unstartedIds,
 } from '../../src/web/js/lib/selectors.js';
 import { initialState } from '../../src/web/js/lib/store.js';
 import { emptyTranscript } from '../../src/web/js/lib/transcript.js';
@@ -190,15 +192,17 @@ describe('newSessionCwd', () => {
 });
 
 describe('pastListKey', () => {
-  const base = pastListKey([{ id: 'a' }, { id: 'b' }], 3);
+  const live = (/** @type {string} */ sessionId, started = true) => ({ id: sessionId, started });
+  const base = pastListKey([live('a'), live('b')], 3);
 
   /** @type {Record<string, [Parameters<typeof pastListKey>, boolean]>} */
   const cases = {
-    'nothing changed': [[[{ id: 'a' }, { id: 'b' }], 3], true],
-    'another client archived or deleted a session': [[[{ id: 'a' }, { id: 'b' }], 4], false],
-    'a session ended or went live': [[[{ id: 'a' }], 3], false],
-    'the sessions came in another order': [[[{ id: 'b' }, { id: 'a' }], 3], false],
-    'an older server sends no revision': [[[{ id: 'a' }, { id: 'b' }], undefined], false],
+    'nothing changed': [[[live('a'), live('b')], 3], true],
+    'another client archived or deleted a session': [[[live('a'), live('b')], 4], false],
+    'a session ended or went live': [[[live('a')], 3], false],
+    'the sessions came in another order': [[[live('b'), live('a')], 3], false],
+    'an older server sends no revision': [[[live('a'), live('b')], undefined], false],
+    'a session nothing was sent to came': [[[live('n', false), live('a'), live('b')], 3], true],
   };
   for (const [name, [args, same]] of Object.entries(cases)) {
     it(`${same ? 'keeps' : 'changes'} the key when ${name}`, () => {
@@ -224,6 +228,24 @@ describe('listedSessions', () => {
       listedSessions(state({ sessions })).map((session) => session.id),
       ['a'],
     );
+  });
+});
+
+describe('isUnstarted and unstartedIds', () => {
+  const sessions = [summary({ id: 'a' }), summary({ id: 'n', started: false })];
+
+  /** @type {Record<string, [string, boolean]>} */
+  const cases = {
+    'one nothing was sent to': ['n', true],
+    'one that started': ['a', false],
+    'one that is not live': ['p', false],
+  };
+  for (const [name, [sessionId, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(isUnstarted(state({ sessions }), sessionId), want));
+  }
+
+  it('lists the ones nothing was sent to', () => {
+    assert.deepEqual(unstartedIds(state({ sessions })), new Set(['n']));
   });
 });
 

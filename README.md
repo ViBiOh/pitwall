@@ -142,7 +142,7 @@ Settings come from `make VAR=value`, then `.env` in the checkout, then the defau
 | `DIR` | The directory offered for new sessions | `ROOT` |
 | `PROJECTS` | Favorite directories, separated by spaces | none |
 | `MODE` | Default permission mode: `default`, `acceptEdits`, `plan`, `auto` or `dontAsk` | `permissions.defaultMode` from the Claude Code settings, else `auto` |
-| `EFFORT` | Default effort level: `low`, `medium`, `high`, `xhigh` or `max` | `effortLevel` from the Claude Code settings, else `medium` |
+| `EFFORT` | Default effort level: `low`, `medium`, `high`, `xhigh` or `max` | `effortLevel` from the Claude Code settings, managed ones included, else `medium` |
 | `NAME` | The server name shown in the UI and in the installed app's name | the host name |
 | `SESSION` | Another server next to this one, see [Several servers](#several-hosts-and-servers) | `pitwall` |
 | `ARGS` | Any other `pitwall` flags, for example `--url-port 33045`. Visible in `ps`, so never put a secret there | none |
