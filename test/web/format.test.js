@@ -13,6 +13,7 @@ import {
   resumeCommand,
   revealInvisible,
   safeHref,
+  timeLeft,
 } from '../../src/web/js/lib/format.js';
 
 /** @param {[number, number][]} ranges */
@@ -148,6 +149,24 @@ describe('relativeTime', () => {
   ]);
   for (const [timestamp, want] of cases) {
     it(want, () => assert.equal(relativeTime(timestamp, now), want));
+  }
+});
+
+describe('timeLeft', () => {
+  const cases = new Map([
+    [1, '1m'],
+    [60_000, '1m'],
+    [60_001, '2m'],
+    [59 * 60_000, '59m'],
+    [60 * 60_000, '1h 0m'],
+    [129.5 * 60_000, '2h 10m'],
+    [24 * 3_600_000, '1d 0h'],
+    [(3 * 24 + 4) * 3_600_000 + 59 * 60_000, '3d 4h'],
+  ]);
+  for (const [millis, expected] of cases) {
+    it(`${millis} ms reads ${expected}`, () => {
+      assert.equal(timeLeft(millis), expected);
+    });
   }
 });
 

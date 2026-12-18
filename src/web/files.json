@@ -38,6 +38,7 @@
   "js/lib/picker.js",
   "js/lib/preferences.js",
   "js/lib/projects.js",
+  "js/lib/quota.js",
   "js/lib/recall.js",
   "js/lib/route.js",
   "js/lib/selectors.js",

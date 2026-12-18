@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { planUsage } from './sdk-fixtures.js';
 
 /** @typedef {import('../../src/server/sdk.js').Agent} Agent */
 
@@ -13,13 +14,14 @@ import { randomUUID } from 'node:crypto';
  * @property {() => void} abortAsk
  * @property {(request: object) => Promise<any>} elicit
  * @property {(event: string, input: object, toolUseId?: string) => Promise<any[]>} runHook
- * @property {{interrupt: number, setPermissionMode: string[], setModel: string[], applyFlagSettings: Record<string, unknown>[], supportedModels: number, supportedCommands: number, rename: {title: string, sessionId: string | undefined}[], contextUsage: number, stopTask: string[], close: number}} calls
+ * @property {{interrupt: number, setPermissionMode: string[], setModel: string[], applyFlagSettings: Record<string, unknown>[], supportedModels: number, supportedCommands: number, rename: {title: string, sessionId: string | undefined}[], contextUsage: number, usage: ({skipBehaviors?: boolean} | undefined)[], stopTask: string[], close: number}} calls
  * @property {string | Error | undefined} modeResult
  * @property {any[] | Error} models what supportedModels answers
  * @property {Error | undefined} modelError
  * @property {Error | undefined} settingsError makes applyFlagSettings reject
  * @property {any[] | Error} commands what supportedCommands answers
  * @property {Record<string, any> | Error} contextUsage what getContextUsage answers
+ * @property {Record<string, any> | Error} usage what the experimental plan usage request answers
  * @property {Error | undefined} interruptError
  * @property {Error | undefined} stopTaskError
  * @property {{cancelQueued?: boolean}[]} interruptOptions what each interrupt was asked
@@ -63,7 +65,7 @@ const createFakeMcp = () => ({
 /**
  * @param {{prompt: AsyncIterable<any>, options: Record<string, any>}} params
  * @param {FakeMcp} mcp
- * @param {{models?: any, contextUsage?: any}} answers what the query answers from the start, before a test can change it
+ * @param {{models?: any, contextUsage?: any, usage?: any}} answers what the query answers from the start, before a test can change it
  * @returns {FakeQuery & AsyncIterable<any> & Record<string, any>}
  */
 function createFakeQuery({ prompt, options }, mcp, answers) {
@@ -109,6 +111,7 @@ function createFakeQuery({ prompt, options }, mcp, answers) {
       supportedCommands: 0,
       rename: /** @type {{title: string, sessionId: string | undefined}[]} */ ([]),
       contextUsage: 0,
+      usage: /** @type {({skipBehaviors?: boolean} | undefined)[]} */ ([]),
       stopTask: /** @type {string[]} */ ([]),
       close: 0,
     },
@@ -142,6 +145,7 @@ function createFakeQuery({ prompt, options }, mcp, answers) {
         ? { percentage: 12.4, totalTokens: 24_800, maxTokens: 200_000 }
         : answers.contextUsage
     ),
+    usage: /** @type {Record<string, any> | Error} */ (answers.usage ?? planUsage(null)),
     interruptError: /** @type {Error | undefined} */ (undefined),
     stopTaskError: /** @type {Error | undefined} */ (undefined),
     interruptOptions: /** @type {{cancelQueued?: boolean}[]} */ ([]),
@@ -240,6 +244,17 @@ function createFakeQuery({ prompt, options }, mcp, answers) {
       }
       return structuredClone(fake.contextUsage);
     },
+    ...(answers.usage !== null && {
+      async usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET(
+        /** @type {{skipBehaviors?: boolean} | undefined} */ options,
+      ) {
+        fake.calls.usage.push(options);
+        if (fake.usage instanceof Error) {
+          throw fake.usage;
+        }
+        return structuredClone(fake.usage);
+      },
+    }),
     async stopTask(/** @type {string} */ taskId) {
       fake.calls.stopTask.push(taskId);
       if (fake.stopTaskError) {
@@ -304,6 +319,7 @@ function createFakeQuery({ prompt, options }, mcp, answers) {
  * @param {Set<string>} [options.refuseDelete] ids whose delete rejects and removes nothing
  * @param {any} [options.models] what supportedModels answers on every query, the default list when absent
  * @param {any} [options.contextUsage] what getContextUsage answers on every query, the default usage when absent
+ * @param {any} [options.usage] what the plan usage request answers on every query, an account without plan limits when absent; null leaves the request out, like an SDK that dropped it
  * @returns {{agent: Agent, queries: ReturnType<typeof createFakeQuery>[], mcp: FakeMcp, listCalls: any[], infoCalls: any[], messageCalls: any[], settingsCalls: any[], mutations: {action: string, sessionId: string, options: any}[]}}
  */
 export function createFakeAgent({
@@ -315,6 +331,7 @@ export function createFakeAgent({
   refuseDelete = new Set(),
   models,
   contextUsage,
+  usage,
 } = {}) {
   /** @type {FakeQueryHandle[]} */
   const queries = [];
@@ -349,7 +366,7 @@ export function createFakeAgent({
   const agent = /** @type {Agent} */ (
     /** @type {unknown} */ ({
       query(/** @type {any} */ params) {
-        const fake = createFakeQuery(params, mcp, { models, contextUsage });
+        const fake = createFakeQuery(params, mcp, { models, contextUsage, usage });
         queries.push(fake);
         return fake;
       },

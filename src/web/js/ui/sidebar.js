@@ -1,7 +1,7 @@
 import {
-  CONTEXT_FULL_PERCENT,
   ICON_MEDIUM,
   ICON_SMALL,
+  METER_FULL_PERCENT,
   SIDEBAR_DEFAULT_WIDTH,
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
@@ -10,8 +10,8 @@ import {
 import {
   MODE_LABELS,
   contextLabel,
-  contextLevel,
   cost,
+  meterLevel,
   relativeTime,
   revealInvisible,
 } from '../lib/format.js';
@@ -23,6 +23,7 @@ import {
   serverProjects,
   sidebarGroups,
 } from '../lib/selectors.js';
+import { quotaRows, quotaTitle } from '../lib/quota.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
 import { hostLocation, hostTitle } from '../lib/host.js';
 import { currentTheme, productName, themeChoices } from '../lib/theme.js';
@@ -36,6 +37,7 @@ import { KEYS, PLATFORM, withShortcut } from './platform.js';
 /** @typedef {import('../../../protocol.js').SessionSummary} SessionSummary */
 /** @typedef {import('../../../protocol.js').SessionStatus} SessionStatus */
 /** @typedef {import('../../../protocol.js').PastSession} PastSession */
+/** @typedef {import('../../../protocol.js').PlanQuota} PlanQuota */
 /** @typedef {{list: HTMLElement, toggle: HTMLElement, status: HTMLElement, statusKey: string}} GroupParts */
 
 const CONNECTION_LABELS = {
@@ -201,6 +203,13 @@ export function createSidebar({
     icon('plus', ICON_SMALL),
     'New',
   );
+  const quota = make('div', {
+    class: 'quota',
+    role: 'group',
+    'aria-label': 'Plan usage limits',
+    hidden: true,
+  });
+  let quotaKey = '';
 
   let width = SIDEBAR_DEFAULT_WIDTH;
   /** @type {{pointerId: number, startX: number, startWidth: number}|null} */
@@ -260,6 +269,7 @@ export function createSidebar({
     'aside',
     { class: 'sidebar', 'aria-label': 'Sidebar' },
     make('div', { class: 'sidebar-head' }, brand, newButton),
+    quota,
     filterRow,
     tools,
     nav,
@@ -497,6 +507,46 @@ export function createSidebar({
     ];
   }
 
+  /**
+   * @param {PlanQuota|null} plan
+   * @param {number} now
+   */
+  function updateQuota(plan, now) {
+    const rows = plan === null ? [] : quotaRows(plan, now);
+    const title = plan === null ? '' : quotaTitle(plan, now);
+    const key = JSON.stringify([rows, title]);
+    if (key === quotaKey) {
+      return;
+    }
+    quotaKey = key;
+    quota.hidden = rows.length === 0;
+    quota.title = title;
+    setChildren(
+      quota,
+      rows.map((row) =>
+        make(
+          'div',
+          { class: 'quota-row' },
+          make('span', { class: 'quota-label' }, row.label),
+          make('progress', {
+            class: 'meter quota-meter',
+            max: String(METER_FULL_PERCENT),
+            value: String(Math.min(row.percent, METER_FULL_PERCENT)),
+            'data-level': row.level,
+            'aria-label': row.description,
+          }),
+          make('span', { class: 'quota-percent' }, `${row.percent}%`),
+          // Kept when empty so the columns of the rows stay aligned
+          make(
+            'span',
+            { class: 'quota-left' },
+            ...(row.left === null ? [] : [icon('hourglass', ICON_SMALL), row.left]),
+          ),
+        ),
+      ),
+    );
+  }
+
   /** @param {import('../../../protocol.js').ContextUsage} usage */
   function contextGauge(usage) {
     const label = contextLabel(usage);
@@ -504,10 +554,10 @@ export function createSidebar({
       'span',
       { class: 'card-context', title: label },
       make('progress', {
-        class: 'context-meter',
-        max: String(CONTEXT_FULL_PERCENT),
-        value: String(Math.min(usage.percentage, CONTEXT_FULL_PERCENT)),
-        'data-level': contextLevel(usage.percentage),
+        class: 'meter context-meter',
+        max: String(METER_FULL_PERCENT),
+        value: String(Math.min(usage.percentage, METER_FULL_PERCENT)),
+        'data-level': meterLevel(usage.percentage),
         'aria-label': label,
       }),
     );
@@ -877,6 +927,7 @@ export function createSidebar({
         hostIcon.hidden = location === null;
         setChildren(hostIcon, icon(location === 'remote' ? 'server' : 'laptop', ICON_SMALL));
       }
+      updateQuota(state.quota, now);
       dot.className = `conn-dot conn-${state.connection}`;
       setChildren(
         /** @type {Element} */ (connection.lastChild),

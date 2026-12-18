@@ -147,3 +147,33 @@ export const backgroundTasks = (tasks) =>
 
 /** @param {string} state */
 export const sessionState = (state) => system({ subtype: 'session_state_changed', state });
+
+/** @param {'allowed' | 'allowed_warning' | 'rejected'} status */
+export const rateLimit = (status) =>
+  asMessage({
+    type: 'rate_limit_event',
+    uuid: randomUUID(),
+    session_id: SESSION_ID,
+    rate_limit_info: { status, rateLimitType: 'five_hour' },
+  });
+
+/**
+ * What the experimental plan usage request answers.
+ * @param {Record<string, unknown> | null} limits  null for an account without plan limits
+ */
+export function planUsage(limits) {
+  return {
+    session: {
+      total_cost_usd: 0,
+      total_api_duration_ms: 0,
+      total_duration_ms: 0,
+      total_lines_added: 0,
+      total_lines_removed: 0,
+      model_usage: {},
+    },
+    subscription_type: limits === null ? null : 'max',
+    rate_limits_available: limits !== null,
+    rate_limits: limits,
+    behaviors: null,
+  };
+}

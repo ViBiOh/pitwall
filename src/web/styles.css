@@ -436,6 +436,36 @@ textarea:disabled {
   text-decoration: none;
 }
 
+.quota {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 var(--space-2);
+  padding: 0 var(--space-4) var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  cursor: help;
+}
+
+.quota-row {
+  display: contents;
+}
+
+.quota .quota-meter {
+  width: 100%;
+}
+
+.quota-percent {
+  text-align: right;
+}
+
+.quota-left {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .brand-link:hover {
   color: var(--accent-text);
 }
@@ -1056,7 +1086,7 @@ textarea:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-.context-meter {
+.meter {
   flex: none;
   width: 56px;
   height: var(--space-5);
@@ -1064,11 +1094,11 @@ textarea:disabled {
   cursor: help;
 }
 
-.context-meter[data-level='warn'] {
+.meter[data-level='warn'] {
   accent-color: var(--warn);
 }
 
-.context-meter[data-level='danger'] {
+.meter[data-level='danger'] {
   accent-color: var(--danger);
 }
 

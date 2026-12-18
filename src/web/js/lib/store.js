@@ -19,6 +19,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
 /** @typedef {import('../../../protocol.js').ModelOption} ModelOption */
 /** @typedef {import('../../../protocol.js').Skill} Skill */
 /** @typedef {import('../../../protocol.js').TraceEntry} TraceEntry */
+/** @typedef {import('../../../protocol.js').PlanQuota} PlanQuota */
 /** @typedef {import('./transcript.js').Transcript} Transcript */
 /** @typedef {Transcript|{error: string}|{loading: true}} HistoryEntry */
 /** @typedef {{view: 'home'} | {view: 'session', id: string}} Route */
@@ -36,6 +37,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  * @property {string|null} bootId
  * @property {SessionSummary[]} sessions
  * @property {'none'|'seen'} snapshot  whether a sessions frame has ever arrived
+ * @property {PlanQuota|null} quota  plan limits of the account, from the last sessions frame
  * @property {{items: PastSession[], hasMore: boolean, nextOffset: number, loading: boolean}} past
  * @property {Route} route
  * @property {Record<string, Transcript>} live
@@ -68,7 +70,7 @@ import { applyEvents, applyProgress, applyReset, emptyTranscript } from './trans
  *   | {type: 'name/restored', name: string|null}
  *   | {type: 'stream/state', state: Connection}
  *   | {type: 'stream/hello', bootId: string, protocol: number, version: string}
- *   | {type: 'stream/sessions', sessions: SessionSummary[]}
+ *   | {type: 'stream/sessions', sessions: SessionSummary[], quota?: PlanQuota|null}
  *   | {type: 'stream/reset', sessionId: string, data: ResetData}
  *   | {type: 'stream/events', sessionId: string, entries: {event: SessionEvent, frameId: string}[]}
  *   | {type: 'stream/progress', sessionId: string, data: ProgressData}
@@ -124,6 +126,7 @@ export const initialState = {
   bootId: null,
   sessions: [],
   snapshot: 'none',
+  quota: null,
   past: { items: [], hasMore: false, nextOffset: 0, loading: false },
   route: { view: 'home' },
   live: {},
@@ -285,6 +288,7 @@ export function reducer(state, action) {
         ...state,
         sessions: action.sessions,
         snapshot: 'seen',
+        quota: action.quota ?? null,
         attention: attention.length === state.attention.length ? state.attention : attention,
         folded: unfoldAwaiting(state.folded, state.sessions, action.sessions),
         live: onlyIds(state.live, liveIds),

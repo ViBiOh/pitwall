@@ -81,7 +81,7 @@
       "linear-gradient(rgb(255 255 255 / 0.35), transparent 45%, rgb(0 0 0 / 0.25))",
       "repeating-linear-gradient(-45deg, #e0443f 0 5px, #f5f1e6 5px 10px)"
     ],
-    ".context-meter[data-level='ok']": {
+    ".meter[data-level='ok']": {
       "appearance": "none",
       "height": "12px",
       "border": "1px solid var(--border-strong)",
@@ -89,13 +89,13 @@
       "background": "var(--bg-sunken)",
       "overflow": "hidden"
     },
-    ".context-meter[data-level='ok']::-webkit-progress-bar": {
+    ".meter[data-level='ok']::-webkit-progress-bar": {
       "background": "transparent"
     },
-    ".context-meter[data-level='ok']::-webkit-progress-value": {
+    ".meter[data-level='ok']::-webkit-progress-value": {
       "background": "var(--candy-cane)"
     },
-    ".context-meter[data-level='ok']::-moz-progress-bar": {
+    ".meter[data-level='ok']::-moz-progress-bar": {
       "background": "var(--candy-cane)"
     },
     ".choice-icon-model, .choice-icon-effort, .choice-icon-mode": {

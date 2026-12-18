@@ -2,6 +2,7 @@ export const MS_PER_SECOND = 1000;
 export const SECONDS_PER_MINUTE = 60;
 export const MINUTES_PER_HOUR = 60;
 export const SECONDS_PER_HOUR = SECONDS_PER_MINUTE * MINUTES_PER_HOUR;
+export const MS_PER_MINUTE = MS_PER_SECOND * SECONDS_PER_MINUTE;
 export const HOURS_PER_DAY = 24;
 export const JUST_NOW_SECONDS = 45;
 export const HEX_RADIX = 16;
@@ -55,9 +56,9 @@ export const HTTP_NOT_FOUND = 404;
 export const HTTP_TOO_MANY_REQUESTS = 429;
 export const HTTP_NO_CONTENT = 204;
 
-export const CONTEXT_WARN_PERCENT = 70;
-export const CONTEXT_DANGER_PERCENT = 90;
-export const CONTEXT_FULL_PERCENT = 100;
+export const METER_WARN_PERCENT = 70;
+export const METER_DANGER_PERCENT = 90;
+export const METER_FULL_PERCENT = 100;
 export const COMPACT_COMMAND = '/compact';
 
 export const PAST_PAGE_SIZE = 50;

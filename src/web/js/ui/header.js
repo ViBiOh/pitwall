@@ -1,16 +1,16 @@
 import {
-  CONTEXT_FULL_PERCENT,
   ICON_LARGE,
   ICON_SMALL,
   ICON_XLARGE,
+  METER_FULL_PERCENT,
   TASK_TICK_MS,
   TITLE_MAX_CHARS,
 } from '../constants.js';
 import {
   STATUS_LABELS,
   contextLabel,
-  contextLevel,
   cost,
+  meterLevel,
   oneLine,
   revealInvisible,
 } from '../lib/format.js';
@@ -150,7 +150,11 @@ export function createHeader({
     onFinish: (name, address) => mcp.finishMcpAuth(sessionId, name, address),
   });
   const contextMeter = /** @type {HTMLProgressElement} */ (
-    make('progress', { class: 'context-meter', max: String(CONTEXT_FULL_PERCENT), hidden: true })
+    make('progress', {
+      class: 'meter context-meter',
+      max: String(METER_FULL_PERCENT),
+      hidden: true,
+    })
   );
   const costLabel = make('span', { class: 'topbar-cost muted', hidden: true });
   const compactButton = /** @type {HTMLButtonElement} */ (
@@ -461,10 +465,10 @@ export function createHeader({
       contextMeter.hidden = usage === null;
       if (usage !== null) {
         const label = contextLabel(usage);
-        contextMeter.value = Math.min(usage.percentage, CONTEXT_FULL_PERCENT);
+        contextMeter.value = Math.min(usage.percentage, METER_FULL_PERCENT);
         contextMeter.title = label;
         contextMeter.setAttribute('aria-label', label);
-        contextMeter.dataset.level = contextLevel(usage.percentage);
+        contextMeter.dataset.level = meterLevel(usage.percentage);
       }
       const spent = summary?.costUsd ?? null;
       costLabel.hidden = spent === null;

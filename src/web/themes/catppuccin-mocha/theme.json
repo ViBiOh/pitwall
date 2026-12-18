@@ -101,7 +101,7 @@
     ".session-card[aria-current='page']": {
       "box-shadow": "inset 3px 0 0 var(--accent)"
     },
-    ".context-meter[data-level='ok']": {
+    ".meter[data-level='ok']": {
       "appearance": "none",
       "height": "10px",
       "border": "1px solid var(--border-strong)",
@@ -109,13 +109,13 @@
       "background": "var(--bg-sunken)",
       "overflow": "hidden"
     },
-    ".context-meter[data-level='ok']::-webkit-progress-bar": {
+    ".meter[data-level='ok']::-webkit-progress-bar": {
       "background": "transparent"
     },
-    ".context-meter[data-level='ok']::-webkit-progress-value": {
+    ".meter[data-level='ok']::-webkit-progress-value": {
       "background": "var(--catppuccin-gradient)"
     },
-    ".context-meter[data-level='ok']::-moz-progress-bar": {
+    ".meter[data-level='ok']::-moz-progress-bar": {
       "background": "var(--catppuccin-gradient)"
     },
     ".choice-icon-model, .choice-icon-effort, .choice-icon-mode": {

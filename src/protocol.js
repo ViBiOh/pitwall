@@ -193,7 +193,10 @@
 
 /** Stream payloads (SSE event name → data) */
 /** @typedef {{protocol: 1, version: string, bootId: string, heartbeatMs: number}} HelloData */
-/** @typedef {{sessions: SessionSummary[], historyRevision: number}} SessionsData  historyRevision starts at 0 when the server starts and grows by 1 after every archive, unarchive, rename, delete or cleanup that changed something; a new frame is sent each time, so a client reloads its past list whenever the number differs from the one it last saw. GET /api/sessions returns the same shape. */
+/** @typedef {{sessions: SessionSummary[], historyRevision: number, quota: PlanQuota|null}} SessionsData  historyRevision starts at 0 when the server starts and grows by 1 after every archive, unarchive, rename, delete or cleanup that changed something; a new frame is sent each time, so a client reloads its past list whenever the number differs from the one it last saw. GET /api/sessions returns the same shape. */
+/** @typedef {{percent: number, resetsAt: number|null}} QuotaWindow  percent of the window used, rounded, 100 once the limit is reached; resetsAt in epoch ms */
+/** @typedef {QuotaWindow & {name: string}} ModelQuotaWindow  a weekly window that counts one model only */
+/** @typedef {{fiveHour: QuotaWindow|null, week: QuotaWindow|null, models: ModelQuotaWindow[]}} PlanQuota  claude.ai plan limits, shared by every session of the account; null in SessionsData when no plan limits apply or none were read yet */
 /** @typedef {{sessionId: string, logId: string, trimmed: boolean}} ResetData */
 /** @typedef {{sessionId: string}} SessionGoneData */
 /** @typedef {{toolUseId: string, elapsedSeconds: number}} ProgressData */

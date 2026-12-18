@@ -64,6 +64,13 @@ describe('store reducer', () => {
     assert.deepEqual(reconnected.sessions, [summary()]);
   });
 
+  it('keeps the plan quota of the last sessions frame', () => {
+    const quota = { fiveHour: { percent: 42, resetsAt: null }, week: null, models: [] };
+    const next = run([{ type: 'stream/sessions', sessions: [], quota }]);
+    assert.deepEqual(next.quota, quota);
+    assert.equal(run([{ type: 'stream/sessions', sessions: [] }], next).quota, null);
+  });
+
   it('records a refused stream without dropping what was seen', () => {
     const next = run([
       { type: 'stream/sessions', sessions: [summary()] },

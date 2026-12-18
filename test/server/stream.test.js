@@ -376,7 +376,11 @@ test('a change to the past sessions is pushed with a new historyRevision', async
   const app = await startTestApp(t, { agent: fake.agent, dir });
   const stream = await openSse(app.socketPath, { token: app.token });
   t.after(() => stream.close());
-  assert.deepEqual((await stream.nextEvent('sessions')).data, { sessions: [], historyRevision: 0 });
+  assert.deepEqual((await stream.nextEvent('sessions')).data, {
+    sessions: [],
+    historyRevision: 0,
+    quota: null,
+  });
 
   const archive = await app.call({
     method: 'POST',
@@ -384,7 +388,11 @@ test('a change to the past sessions is pushed with a new historyRevision', async
     json: { archived: true },
   });
   assert.equal(archive.status, 200);
-  assert.deepEqual((await stream.nextEvent('sessions')).data, { sessions: [], historyRevision: 1 });
+  assert.deepEqual((await stream.nextEvent('sessions')).data, {
+    sessions: [],
+    historyRevision: 1,
+    quota: null,
+  });
 
   const dryRun = await app.call({
     method: 'POST',
@@ -398,10 +406,15 @@ test('a change to the past sessions is pushed with a new historyRevision', async
     json: { action: 'delete', olderThanDays: 0, includeArchived: true },
   });
   assert.deepEqual(real.json, { count: 1, ids: [sessionId] });
-  assert.deepEqual((await stream.nextEvent('sessions')).data, { sessions: [], historyRevision: 2 });
+  assert.deepEqual((await stream.nextEvent('sessions')).data, {
+    sessions: [],
+    historyRevision: 2,
+    quota: null,
+  });
   assert.deepEqual((await app.call({ path: '/api/sessions' })).json, {
     sessions: [],
     historyRevision: 2,
+    quota: null,
   });
 });
 

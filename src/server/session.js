@@ -116,6 +116,7 @@ export class LiveSession {
   #costUsd = null;
   /** @type {ContextUsage | null} */
   #context = null;
+  #quota;
   /** @type {string | null} */
   #error = null;
 
@@ -130,6 +131,7 @@ export class LiveSession {
    * @param {Logger} deps.log
    * @param {() => number} deps.now
    * @param {() => void} deps.onChange
+   * @param {Pick<import('./quota.js').Quota, 'refresh'>} deps.quota the plan limits of the account, which every session reads
    * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens an MCP sign in page on the host
    * @param {PermissionMode} deps.permissionMode
    * @param {boolean} deps.resume
@@ -154,6 +156,7 @@ export class LiveSession {
     log,
     now,
     onChange,
+    quota,
     openUrl = null,
     permissionMode,
     resume,
@@ -196,6 +199,7 @@ export class LiveSession {
     });
     this.#now = now;
     this.#onChange = onChange;
+    this.#quota = quota;
     this.#mode = permissionMode;
     this.#wantedModel = model;
     this.#effort = effort;
@@ -261,6 +265,7 @@ export class LiveSession {
     this.#modelsRequested = true;
     void this.#loadModels();
     void this.#measureContext();
+    this.#refreshQuota();
     try {
       if (prompt || attachments.length > 0) {
         this.send(prompt ?? '', attachments, { shell });
@@ -721,6 +726,7 @@ export class LiveSession {
         this.#interruptRequested = false;
         this.#onChange();
         void this.#measureContext();
+        this.#refreshQuota();
         void this.#refreshBranch();
         // A result without a queued count leaves Claude Code idle as well
         this.#outbox.drain();
@@ -747,6 +753,9 @@ export class LiveSession {
         if (output.state === 'idle') {
           this.#outbox.drain();
         }
+        break;
+      case 'rate_limit':
+        this.#refreshQuota();
         break;
     }
   }
@@ -821,6 +830,28 @@ export class LiveSession {
       return;
     }
     this.#onChange();
+  }
+
+  #refreshQuota() {
+    this.#quota.refresh(() => this.#readUsage());
+  }
+
+  async #readUsage() {
+    if (
+      typeof this.#query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET !== 'function' ||
+      this.#closing ||
+      this.#failed
+    ) {
+      return null;
+    }
+    try {
+      return await this.#query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
+        skipBehaviors: true,
+      });
+    } catch (err) {
+      this.#traceFailure('plan usage failed', err);
+      return null;
+    }
   }
 
   // A turn may switch branches; only the newest read lands

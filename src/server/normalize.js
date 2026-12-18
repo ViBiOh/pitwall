@@ -46,7 +46,8 @@ import { clipTaskText, createTaskTracker } from './tasks.js';
  *   | {kind: 'meta', sdkSessionId?: string, model?: string, effort?: string | null, permissionMode?: string}
  *   | {kind: 'turn', ok: boolean, queuedTurnCount: number | null, costUsd: number | null}
  *   | {kind: 'state', state: string}
- *   | {kind: 'working'}} Output
+ *   | {kind: 'working'}
+ *   | {kind: 'rate_limit'}} Output
  */
 
 const API_ERRORS = new Map([
@@ -514,6 +515,8 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
               data: { toolUseId: msg.tool_use_id, elapsedSeconds: msg.elapsed_time_seconds },
             },
           ];
+        case 'rate_limit_event':
+          return [{ kind: 'rate_limit' }];
         default:
           return [];
       }

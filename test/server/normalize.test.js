@@ -9,6 +9,7 @@ import {
   assistantToolUse,
   backgroundTasks,
   init,
+  rateLimit,
   result,
   streamText,
   system,
@@ -494,6 +495,13 @@ test('history mode derives block ids from the message uuid', () => {
     run([assistantText({ messageId: 'm', uuid: 'u', text: 'old' })], 'history'),
   );
   assert.equal(event.blockId, 'u:0');
+});
+
+test('a rate limit event asks for the plan limits again, whatever its status', () => {
+  assert.deepEqual(run([rateLimit('allowed'), rateLimit('rejected')]), [
+    { kind: 'rate_limit' },
+    { kind: 'rate_limit' },
+  ]);
 });
 
 test('unknown messages are ignored', () => {

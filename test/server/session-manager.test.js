@@ -402,7 +402,7 @@ test('a change to the past sessions raises historyRevision and notifies subscrib
   t.after(() => mock.timers.reset());
   mock.timers.enable({ apis: ['setTimeout'] });
   const { manager } = setup();
-  assert.deepEqual(manager.snapshot(), { sessions: [], historyRevision: 0 });
+  assert.deepEqual(manager.snapshot(), { sessions: [], historyRevision: 0, quota: null });
   /** @type {number[]} */
   const revisions = [];
   manager.onSummaries((data) => revisions.push(data.historyRevision));

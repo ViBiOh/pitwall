@@ -8,6 +8,7 @@ import {
 } from './constants.js';
 import { DomainError } from './errors.js';
 import { readGitBranch } from './git-branch.js';
+import { createQuota } from './quota.js';
 import { LiveSession } from './session.js';
 import { createShellRunner } from './shell.js';
 
@@ -70,6 +71,7 @@ export function createSessionManager({
   let timer = null;
   /** @type {(() => void) | null} ends the wait of a restore early */
   let wakeRestore = null;
+  const quota = createQuota({ onChange: notify });
 
   /** @param {number} delay */
   function waitRestore(delay) {
@@ -91,7 +93,7 @@ export function createSessionManager({
   }
 
   function snapshot() {
-    return { sessions: list(), historyRevision };
+    return { sessions: list(), historyRevision, quota: quota.current() };
   }
 
   // Stopping the server closes every session, and that must not empty the list. A restored session
@@ -314,6 +316,7 @@ export function createSessionManager({
           log,
           now,
           onChange: changed,
+          quota,
           openUrl,
           permissionMode: permissionMode ?? config.permissionMode,
           resume: resume !== undefined,

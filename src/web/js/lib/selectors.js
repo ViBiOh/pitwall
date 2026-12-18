@@ -1,4 +1,4 @@
-import { CONTEXT_WARN_PERCENT } from '../constants.js';
+import { METER_WARN_PERCENT } from '../constants.js';
 import { resumeCommand } from './format.js';
 import { modelLabel } from './models.js';
 import { groupByProject, knownProjects, startDirectory } from './projects.js';
@@ -92,7 +92,7 @@ export function contextUsage(state) {
  * @returns {boolean} the context is filling up and the session cannot compact itself
  */
 export function offersCompact(usage) {
-  return usage !== null && !usage.autoCompact && usage.percentage >= CONTEXT_WARN_PERCENT;
+  return usage !== null && !usage.autoCompact && usage.percentage >= METER_WARN_PERCENT;
 }
 
 /**

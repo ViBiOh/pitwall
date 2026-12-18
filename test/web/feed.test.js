@@ -315,6 +315,12 @@ describe('feed sessions', () => {
     assert.ok(!log.some((line) => line.startsWith('announce')));
     assert.ok(log.includes('notify failed'));
   });
+
+  it('passes the plan quota on with the sessions', () => {
+    const quota = { fiveHour: { percent: 42, resetsAt: null }, week: null, models: [] };
+    feed.handleFrame(frame('sessions', { sessions: [], historyRevision: 0, quota }));
+    assert.deepEqual(actions[0], { type: 'stream/sessions', sessions: [], quota });
+  });
 });
 
 describe('feed past list', () => {

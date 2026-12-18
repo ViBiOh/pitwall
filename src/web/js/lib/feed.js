@@ -143,13 +143,14 @@ export function createFeed({
   /**
    * @param {SessionSummary[]} sessions
    * @param {number} historyRevision grows whenever any client archives or deletes a past session
+   * @param {import('../../../protocol.js').PlanQuota|null} quota
    */
-  function handleSessions(sessions, historyRevision) {
+  function handleSessions(sessions, historyRevision, quota) {
     const state = getState();
     const previous = state.snapshot === 'seen' ? state.sessions : null;
     const openId = openSessionId();
     const found = diffSummaries(previous, sessions);
-    dispatch({ type: 'stream/sessions', sessions });
+    dispatch({ type: 'stream/sessions', sessions, quota });
     const hidden = isHidden();
     /** @type {string[]} */
     const added = [];
@@ -215,7 +216,7 @@ export function createFeed({
           });
           break;
         case 'sessions':
-          handleSessions(data.sessions, data.historyRevision);
+          handleSessions(data.sessions, data.historyRevision, data.quota);
           break;
         case 'reset':
           enqueue({ kind: 'reset', sessionId: data.sessionId, data });

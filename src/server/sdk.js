@@ -34,7 +34,12 @@ import {
  * @typedef {object} InterruptControl
  * @property {(options?: {cancelQueued?: boolean}) => Promise<import('@anthropic-ai/claude-agent-sdk').SDKControlInterruptResponse | undefined>} interrupt
  */
-/** @typedef {AsyncIterable<SDKMessage> & InterruptControl & Pick<Query, 'setPermissionMode' | 'setModel' | 'applyFlagSettings' | 'supportedModels' | 'supportedCommands' | 'getContextUsage' | 'stopTask' | 'close' | 'mcpServerStatus' | 'reconnectMcpServer' | 'toggleMcpServer'> & import('./mcp-auth.js').McpAuthControls & RenameControl} AgentQuery */
+/**
+ * The SDK may drop or rename this experimental request in any release, so every use checks
+ * that it exists.
+ * @typedef {Partial<Pick<Query, 'usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET'>>} UsageControl
+ */
+/** @typedef {AsyncIterable<SDKMessage> & InterruptControl & Pick<Query, 'setPermissionMode' | 'setModel' | 'applyFlagSettings' | 'supportedModels' | 'supportedCommands' | 'getContextUsage' | 'stopTask' | 'close' | 'mcpServerStatus' | 'reconnectMcpServer' | 'toggleMcpServer'> & import('./mcp-auth.js').McpAuthControls & RenameControl & UsageControl} AgentQuery */
 /**
  * @typedef {object} Agent
  * @property {(params: {prompt: AsyncIterable<SDKUserMessage>, options: Options}) => AgentQuery} query

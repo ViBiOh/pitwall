@@ -23,6 +23,8 @@ import {
   assistantToolUse,
   backgroundTasks,
   init,
+  planUsage,
+  rateLimit,
   result,
   sessionState,
   streamText,
@@ -525,6 +527,59 @@ test('a failed measure or model list keeps what was known and lands in the trace
       ['model list failed', 'no list'],
     ],
   );
+});
+
+test('the plan limits are read at start, after every turn end and on a rate limit event', async () => {
+  const resetsAt = '2026-12-18T15:00:00.000Z';
+  const { manager, queries } = setup({
+    agentOptions: { usage: planUsage({ five_hour: { utilization: 40, resets_at: resetsAt } }) },
+  });
+  await manager.create({ prompt: 'go' });
+  await settle();
+  assert.deepEqual(manager.snapshot().quota, {
+    fiveHour: { percent: 40, resetsAt: Date.parse(resetsAt) },
+    week: null,
+    models: [],
+  });
+
+  queries[0].usage = planUsage({ five_hour: { utilization: 55, resets_at: resetsAt } });
+  queries[0].emit(result());
+  await settle();
+  assert.equal(manager.snapshot().quota?.fiveHour?.percent, 55);
+
+  queries[0].usage = planUsage({ five_hour: { utilization: 100, resets_at: resetsAt } });
+  queries[0].emit(rateLimit('rejected'));
+  await settle();
+  assert.equal(manager.snapshot().quota?.fiveHour?.percent, 100);
+  assert.deepEqual(queries[0].calls.usage, [
+    { skipBehaviors: true },
+    { skipBehaviors: true },
+    { skipBehaviors: true },
+  ]);
+});
+
+test('a failed or missing plan usage request keeps what was known', async () => {
+  const usage = planUsage({ seven_day: { utilization: 20, resets_at: null } });
+  const { manager, queries } = setup({ agentOptions: { usage } });
+  const session = await manager.create({ prompt: 'go' });
+  await settle();
+  queries[0].usage = new Error('offline');
+  queries[0].emit(result());
+  await settle();
+  assert.equal(manager.snapshot().quota?.week?.percent, 20);
+  assert.deepEqual(
+    session.trace
+      .all()
+      .filter((entry) => entry.kind === 'error')
+      .map(({ title, detail }) => [title, detail]),
+    [['plan usage failed', 'offline']],
+  );
+
+  const dropped = setup({ agentOptions: { usage: null } });
+  await dropped.manager.create({ prompt: 'go' });
+  dropped.queries[0].emit(result());
+  await settle();
+  assert.equal(dropped.manager.snapshot().quota, null);
 });
 
 test('a model asked for at the start is picked once Claude Code offers it', async () => {

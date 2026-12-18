@@ -2,13 +2,14 @@ import {
   BYTES_PER_KIB,
   BYTES_PER_MIB,
   CODE_POINT_DIGITS,
-  CONTEXT_DANGER_PERCENT,
-  CONTEXT_WARN_PERCENT,
   COST_DECIMALS,
   HEX_RADIX,
   HOURS_PER_DAY,
   JUST_NOW_SECONDS,
+  METER_DANGER_PERCENT,
+  METER_WARN_PERCENT,
   MINUTES_PER_HOUR,
+  MS_PER_MINUTE,
   MS_PER_SECOND,
   ONE_LINE_MAX_CHARS,
   PRECISE_COST_DECIMALS,
@@ -291,11 +292,39 @@ export function contextLabel({ percentage, totalTokens, maxTokens }) {
  * @param {number} percentage
  * @returns {'ok'|'warn'|'danger'}
  */
-export function contextLevel(percentage) {
-  if (percentage >= CONTEXT_DANGER_PERCENT) {
+export function meterLevel(percentage) {
+  if (percentage >= METER_DANGER_PERCENT) {
     return 'danger';
   }
-  return percentage >= CONTEXT_WARN_PERCENT ? 'warn' : 'ok';
+  return percentage >= METER_WARN_PERCENT ? 'warn' : 'ok';
+}
+
+/**
+ * Rounded up, so the last minute before a reset reads 1m.
+ * @param {number} millis
+ * @returns {string}
+ */
+export function timeLeft(millis) {
+  const minutes = Math.ceil(millis / MS_PER_MINUTE);
+  const hours = Math.floor(minutes / MINUTES_PER_HOUR);
+  if (hours >= HOURS_PER_DAY) {
+    return `${Math.floor(hours / HOURS_PER_DAY)}d ${hours % HOURS_PER_DAY}h`;
+  }
+  return hours > 0 ? `${hours}h ${minutes % MINUTES_PER_HOUR}m` : `${minutes}m`;
+}
+
+const RESET_TIME = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
+/**
+ * @param {number} timestamp
+ * @returns {string} the weekday and local time, which is enough for a reset within a week
+ */
+export function resetTime(timestamp) {
+  return RESET_TIME.format(timestamp);
 }
 
 /** @type {Record<string, string>} */
