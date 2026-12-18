@@ -7,6 +7,7 @@ pitwall runs on a remote host (a dev box, a VM, a server) next to your code, and
 - Several sessions at once, across the projects under one root, with resume, archive and cleanup of past sessions.
 - Approvals in the page: allow once, deny with feedback, or allow for the session. Questions and plans have their own cards.
 - MCP servers, skills and custom commands, background tasks, images and text files in messages, code coloured by language.
+- Installable as an app: a window and dock icon of its own per server, with app shortcuts for new, close and delete session.
 - No build step, no database, no account: one Node process and files in your state directory.
 
 <p align="center"><img src="docs/assets/screenshot.svg" alt="The pitwall page with made up data. The sidebar lists sessions as cards grouped by project, each with its status, model, mode, branch, context use, cost and turns: one session needs an answer and shakes, one is running, one finished while unread and shows in bold. The header holds the model, effort and permission mode selects. The open session shows its file reads, an edit, a review subagent and a test run that finished in the background, and a question from Claude with three options above the composer." width="100%"></p>
@@ -74,7 +75,7 @@ The setup pitwall is made for: the server on a remote host, the browser on your 
 
 ### The login link
 
-The link is single use and valid for 10 minutes. The page exchanges it for a long lived token kept in `localStorage`, so every tab and every restart of the server after that works without a new link. Another browser needs its own: run `make url`.
+The link is single use and valid for 10 minutes. The page exchanges it for a long lived token kept in `localStorage`, so every tab and every restart of the server after that works without a new link. Another browser needs its own: run `make url`. Once signed in, you can install the page as an app from the browser, see [As an app](#using-the-page); it shares the browser's sign in, so it needs no new link.
 
 ## Daily use
 
