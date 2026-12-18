@@ -7,7 +7,7 @@ set -euo pipefail
 VERSION=1.30.0
 INTEGRITY='sha512-DEvV2ZF2r2/63V+tK8hQvrR2ZGn10srHbXviTlcv7Kpzw8jWiNTqbVgjO3IY8RxrrOUF8VPMQQFysYYYv0YZxw=='
 # Dependency order matters: a grammar that extends another comes after it
-LANGUAGES=(clike javascript typescript bash python json diff go yaml sql)
+LANGUAGES=(clike javascript typescript bash python json diff go yaml sql markup markdown)
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 target="${root}/src/web/js/vendor/prism.js"

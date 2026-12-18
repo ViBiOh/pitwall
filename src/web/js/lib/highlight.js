@@ -33,6 +33,7 @@ const EXTENSIONS_OF_LANGUAGE = {
   diff: ['diff', 'patch'],
   go: ['go'],
   sql: ['sql'],
+  markdown: ['md', 'markdown'],
 };
 
 const EXTENSION_LANGUAGES = new Map(

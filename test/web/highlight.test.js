@@ -51,6 +51,15 @@ describe('highlight', () => {
       },
       yaml: { lang: 'yaml', text: 'key: 1 # c', want: { keyword: ['key'], comment: ['# c'] } },
       sql: { lang: 'sql', text: 'SELECT 1;', want: { keyword: ['SELECT'], number: ['1'] } },
+      markdown: {
+        lang: 'markdown',
+        text: '# Title\n\nRun `npm ci`, see [docs](https://x.io).\n\n- **one**\n> note',
+        want: {
+          keyword: [' Title', '`npm ci`'],
+          string: ['[docs](https://x.io)'],
+          punctuation: ['#', '-', '**', '**', '>'],
+        },
+      },
     };
 
     for (const [name, { lang, text, want }] of Object.entries(cases)) {
@@ -71,7 +80,18 @@ describe('highlight', () => {
   });
 
   it('knows the fence names Claude writes', () => {
-    for (const lang of ['sh', 'shell', 'zsh', 'console', 'Bash', 'py', 'python3', 'js', 'yml']) {
+    for (const lang of [
+      'sh',
+      'shell',
+      'zsh',
+      'console',
+      'Bash',
+      'py',
+      'python3',
+      'js',
+      'yml',
+      'md',
+    ]) {
       assert.notEqual(highlight('echo 1', lang), null, lang);
     }
   });
@@ -106,7 +126,7 @@ describe('highlight cost', () => {
     () => {
       const line = 'ab'.repeat(HIGHLIGHT_MAX_LINE / 2);
       const lines = Array(Math.floor(HIGHLIGHT_MAX_CHARS / (line.length + 1))).fill(line);
-      for (const lang of ['js', 'yaml', 'bash']) {
+      for (const lang of ['js', 'yaml', 'bash', 'markdown']) {
         assert.notEqual(highlight(lines.join('\n'), lang), null, lang);
       }
     },
@@ -137,7 +157,8 @@ describe('languageOfPath', () => {
       '/home/me/.zshrc': 'bash',
       'tool.py': 'python',
       '/work/app/config.yml': 'yaml',
-      '/work/app/README.md': '',
+      '/work/app/README.md': 'markdown',
+      'docs/guide.markdown': 'markdown',
       '/work/app/Makefile': '',
       '/work/app.d/notes': '',
       '/usr/local/bin/go': '',
