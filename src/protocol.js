@@ -88,6 +88,7 @@
  * @property {string} [error]        only when failed; clamped, credentials in URLs removed
  * @property {'stdio'|'sse'|'http'|'other'} [transport]
  * @property {'browser'|'terminal'} [signIn]   only when needs-auth: browser = POST .../auth works; terminal = sign in from `claude` on the host (/mcp), then reconnect
+ * @property {true} [signOut]        only for an http or sse server that is neither needs-auth nor disabled, when DELETE .../auth works
  */
 
 /**
@@ -219,7 +220,7 @@
 /** @typedef {{archived: boolean, force?: boolean}} ArchiveBody  POST /api/history/:id/archive, 200 {}; false unarchives and never needs force. Archiving a session modified in the last 2 minutes answers 409 recently_active unless force is true. DELETE /api/history/:id?force=true answers 204, with the same 409 without it */
 /** @typedef {{url: string}} McpCallbackBody  POST /api/sessions/:id/mcp/:name/auth/callback; the address the browser ended on, at most MCP_AUTH_URL_MAX_CHARS. Answers 200 McpServersResult, or 400 bad_callback or state_mismatch, 409 no_auth_flow or auth_failed */
 /** @typedef {{status: 'pending', authUrl: string, paste: boolean, openedOnHost: boolean, expiresAt: number, servers: McpServerView[]} | {status: 'authorized', servers: McpServerView[]}} McpAuthResult  POST /api/sessions/:id/mcp/:name/auth, no body; paste is false for a claude.ai connector, which finishes on claude.ai; openedOnHost is true when the host's browser opener took the sign in page; 409 auth_unavailable when the server refuses OAuth here, 429 rate_limited */
-/** @typedef {{servers: McpServerView[]}} McpServersResult  GET /api/sessions/:id/mcp and the answer of POST .../mcp/:name/reconnect and POST .../mcp/:name/enabled ({enabled: boolean}); 404 not_found for an unknown session or server, 409 not_live, 429 rate_limited for reconnects of one server */
+/** @typedef {{servers: McpServerView[]}} McpServersResult  GET /api/sessions/:id/mcp and the answer of POST .../mcp/:name/reconnect, POST .../mcp/:name/enabled ({enabled: boolean}) and DELETE .../mcp/:name/auth (sign out, then reconnect; 409 auth_unavailable for a server without signOut, auth_failed when Claude Code refuses); 404 not_found for an unknown session or server, 409 not_live, 429 rate_limited for reconnects and sign outs of one server */
 /** @typedef {{upToMessageId: string}} ForkBody  POST /api/history/:id/fork of a live or a past session, 200 {sessionId} of a new past session that holds the transcript up to and including that message */
 /** @typedef {{title: string}} RenameBody  POST /api/history/:id/title, 200 {title} with the title as saved: trimmed, 1 to maxTitleChars characters, no control or format characters; works for a live session too */
 /** @typedef {{action: 'archive'|'delete', cwd?: string, olderThanDays: number, includeArchived?: boolean, dryRun?: boolean}} CleanupBody  POST /api/history/cleanup; olderThanDays is an integer 0 to 3650 (0 is every past session); cwd limits it to one project inside the root; includeArchived only matters for delete; live sessions are skipped */

@@ -237,6 +237,11 @@ describe('createApi', () => {
       url: '/api/sessions/abc/mcp/docs/auth/callback',
       body: { url: 'http://localhost:1/cb?code=x' },
     },
+    signOutMcp: {
+      call: (api) => api.signOutMcp('abc', 'my server/1'),
+      method: 'DELETE',
+      url: '/api/sessions/abc/mcp/my%20server%2F1/auth',
+    },
   };
 
   for (const [name, { call, method, url, body }] of Object.entries(requests)) {

@@ -36,14 +36,14 @@ const pasted = (params = {}, base = REDIRECT) =>
   `${base}?${new URLSearchParams({ code: CODE, state: 'flow-state', ...params })}`;
 
 /**
- * @param {{answer?: any, controls?: boolean, submitError?: Error, openUrl?: import('../../src/server/host-browser.js').OpenUrl}} [options] an answer that is given as undefined stays undefined
+ * @param {{answer?: any, controls?: boolean, submitError?: Error, clearError?: Error, openUrl?: import('../../src/server/host-browser.js').OpenUrl}} [options] an answer that is given as undefined stays undefined
  */
 function setup(options = {}) {
-  const { controls = true, submitError, openUrl } = options;
+  const { controls = true, submitError, clearError, openUrl } = options;
   const answer = 'answer' in options ? options.answer : defaultAnswer();
   const clock = { now: 1_000_000 };
-  /** @type {{authenticate: string[], submit: {name: string, url: string}[]}} */
-  const calls = { authenticate: [], submit: [] };
+  /** @type {{authenticate: string[], submit: {name: string, url: string}[], clear: string[]}} */
+  const calls = { authenticate: [], submit: [], clear: [] };
   /** @type {import('../../src/server/mcp-auth.js').McpAuthControls} */
   const query = controls
     ? {
@@ -58,6 +58,12 @@ function setup(options = {}) {
           calls.submit.push({ name, url });
           if (submitError) {
             throw submitError;
+          }
+        },
+        async mcpClearAuth(name) {
+          calls.clear.push(name);
+          if (clearError) {
+            throw clearError;
           }
         },
       }
@@ -706,6 +712,41 @@ test('clear drops every flow', async () => {
   flows.clear();
   await assert.rejects(flows.complete('alpha', pasted()), isDomainError('no_auth_flow'));
   await assert.rejects(flows.complete('beta', pasted()), isDomainError('no_auth_flow'));
+});
+
+test('canSignOut needs the clear control', () => {
+  const cases = /** @type {Record<string, {query: any, can: boolean}>} */ ({
+    'the control': { query: { mcpClearAuth: async () => undefined }, can: true },
+    'no control': { query: {}, can: false },
+    'a control that is not a function': { query: { mcpClearAuth: true }, can: false },
+  });
+  for (const [name, { query, can }] of Object.entries(cases)) {
+    assert.equal(createAuthFlows({ query, now: () => 0 }).canSignOut(), can, name);
+  }
+});
+
+test('signOut asks Claude Code to clear the server and drops its pending flow only', async () => {
+  const { flows, calls } = setup();
+  await flows.start('alpha');
+  await flows.start('beta');
+  await flows.signOut('alpha');
+  assert.deepEqual(calls.clear, ['alpha']);
+  await assert.rejects(flows.complete('alpha', pasted()), isDomainError('no_auth_flow'));
+  await flows.complete('beta', pasted());
+});
+
+test('signOut is auth_unavailable without the control and auth_failed when Claude Code refuses', async () => {
+  const missing = setup({ controls: false });
+  await assert.rejects(missing.flows.signOut('alpha'), isDomainError('auth_unavailable'));
+
+  const refused = setup({ clearError: new Error('keychain locked') });
+  await assert.rejects(refused.flows.signOut('alpha'), (err) => {
+    assert.ok(err instanceof DomainError);
+    assert.equal(err.code, 'auth_failed');
+    assert.equal(err.message.includes('keychain'), false);
+    return true;
+  });
+  assert.deepEqual(refused.calls.clear, ['alpha']);
 });
 
 test('a flow cannot be completed once the submit control is gone', async () => {

@@ -80,7 +80,7 @@ function picksOf(state, live) {
  * @param {(open: boolean) => void} deps.onActivity
  * @param {(id: string) => void} deps.onCompact sends the compaction request to the session
  * @param {(id: string, taskId: string) => Promise<boolean>} deps.onStopTask false when it failed
- * @param {Pick<import('./app.js').Actions, 'reconnectMcp'|'setMcpEnabled'|'startMcpAuth'|'finishMcpAuth'>} deps.mcp
+ * @param {Pick<import('./app.js').Actions, 'reconnectMcp'|'setMcpEnabled'|'startMcpAuth'|'finishMcpAuth'|'signOutMcp'>} deps.mcp
  */
 export function createHeader({
   onMenu,
@@ -148,6 +148,7 @@ export function createHeader({
     onEnable: (name, enabled) => mcp.setMcpEnabled(sessionId, name, enabled),
     onSignIn: (name) => mcp.startMcpAuth(sessionId, name),
     onFinish: (name, address) => mcp.finishMcpAuth(sessionId, name, address),
+    onSignOut: (name) => mcp.signOutMcp(sessionId, name),
   });
   const contextMeter = /** @type {HTMLProgressElement} */ (
     make('progress', {

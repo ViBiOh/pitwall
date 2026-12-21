@@ -13,11 +13,12 @@ import {
 import { DomainError } from './errors.js';
 
 /**
- * Claude Code serves these two control requests and the SDK wrapper exposes them, but sdk.d.ts
- * does not declare them, so every use checks that they exist.
+ * Claude Code serves these control requests and the SDK wrapper exposes them, but sdk.d.ts does
+ * not declare them, so every use checks that they exist.
  * @typedef {object} McpAuthControls
  * @property {(serverName: string) => Promise<{authUrl?: string, requiresUserAction?: boolean, callbackExpected?: boolean, state?: string, callbackPort?: number} | undefined>} [mcpAuthenticate]
  * @property {(serverName: string, callbackUrl: string) => Promise<unknown>} [mcpSubmitOAuthCallbackUrl]
+ * @property {(serverName: string) => Promise<unknown>} [mcpClearAuth]
  */
 /** @typedef {{state: string, redirect: {origin: string, pathname: string}, expiresAt: number, attempts: number}} Flow */
 
@@ -111,6 +112,8 @@ export function createAuthFlows({ query, now, openUrl = null }) {
       typeof query.mcpAuthenticate === 'function' &&
       typeof query.mcpSubmitOAuthCallbackUrl === 'function',
 
+    canSignOut: () => typeof query.mcpClearAuth === 'function',
+
     /**
      * @param {string} name the server's real name
      * @returns {Promise<{status: 'authorized'} | {status: 'pending', authUrl: string, paste: boolean, openedOnHost: boolean, expiresAt: number}>}
@@ -196,6 +199,19 @@ export function createAuthFlows({ query, now, openUrl = null }) {
           'auth_failed',
           'Claude Code could not finish the sign in; start again',
         );
+      }
+    },
+
+    /** @param {string} name the server's real name */
+    async signOut(name) {
+      if (typeof query.mcpClearAuth !== 'function') {
+        throw new DomainError('auth_unavailable', 'This Claude Code cannot sign out here');
+      }
+      flows.delete(name);
+      try {
+        await query.mcpClearAuth(name);
+      } catch {
+        throw new DomainError('auth_failed', 'Claude Code could not sign out of this server');
       }
     },
 

@@ -29,6 +29,10 @@ let enableResult;
 let signInResult;
 /** @type {any} */
 let finishResult;
+/** @type {any} */
+let signOutResult;
+/** @type {(() => void)|null} */
+let holdSignOut;
 /** @type {(() => void)|null} */
 let holdReconnect;
 /** @type {ReturnType<typeof createMcpPanel>} */
@@ -68,7 +72,9 @@ beforeEach(() => {
     },
   };
   finishResult = ANSWERED;
+  signOutResult = ANSWERED;
   holdReconnect = null;
+  holdSignOut = null;
   panel = createMcpPanel({
     onReconnect: async (name) => {
       calls.push(`reconnect ${name}`);
@@ -90,6 +96,15 @@ beforeEach(() => {
     onFinish: async (name, address) => {
       calls.push(`finish ${name} ${address}`);
       return finishResult;
+    },
+    onSignOut: async (name) => {
+      calls.push(`signout ${name}`);
+      if (holdSignOut !== null) {
+        await new Promise((resolve) => {
+          holdSignOut = /** @type {() => void} */ (resolve);
+        });
+      }
+      return signOutResult;
     },
   });
 });
@@ -249,6 +264,46 @@ describe('mcp panel actions', () => {
       assert.deepEqual(calls, [call]);
     });
   }
+});
+
+describe('mcp panel sign out', () => {
+  it('is offered only to a server that has a sign in to clear', () => {
+    show([server('crm', 'connected', { signOut: true }), server('db', 'connected')]);
+    assert.equal(button('crm', 'signout').textContent, 'Sign out');
+    assert.equal(row('db').querySelector('[data-action="signout"]'), null);
+  });
+
+  it('signs out, disables the buttons and spins until the answer arrives', async () => {
+    holdSignOut = () => {};
+    show([server('crm', 'connected', { signOut: true })]);
+    button('crm', 'signout').click();
+    await settle();
+    assert.deepEqual(calls, ['signout crm']);
+    assert.equal(button('crm', 'signout').hasAttribute('disabled'), true);
+    assert.equal(button('crm', 'signout').getAttribute('aria-busy'), 'true');
+    assert.equal(button('crm', 'reconnect').hasAttribute('disabled'), true);
+    assert.match(button('crm', 'signout').textContent, /Signing out/);
+    assert.ok(one(button('crm', 'signout'), '.icon-spinner'));
+    holdSignOut();
+    await settle();
+    assert.equal(button('crm', 'signout').hasAttribute('disabled'), false);
+    assert.equal(button('crm', 'signout').textContent, 'Sign out');
+  });
+
+  it('shows a refusal as an alert on that server', async () => {
+    signOutResult = { ok: false, code: 'auth_failed', message: 'Could not sign out' };
+    show([server('crm', 'connected', { signOut: true })]);
+    button('crm', 'signout').click();
+    await settle();
+    assert.equal(one(row('crm'), '[role="alert"]').textContent, 'Could not sign out');
+  });
+
+  it('offers the sign in once the server needs one', () => {
+    show([server('crm', 'connected', { signOut: true })]);
+    show([server('crm', 'needs-auth', { signIn: 'browser' })]);
+    assert.equal(row('crm').querySelector('[data-action="signout"]'), null);
+    assert.equal(button('crm', 'signin').textContent, 'Sign in');
+  });
 });
 
 describe('mcp panel sign in', () => {

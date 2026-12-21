@@ -99,6 +99,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(sessionId: string, name: string, enabled: boolean) => Promise<McpOutcome>} setMcpEnabled
  * @property {(sessionId: string, name: string) => Promise<McpOutcome>} startMcpAuth
  * @property {(sessionId: string, name: string, address: string) => Promise<McpOutcome>} finishMcpAuth
+ * @property {(sessionId: string, name: string) => Promise<McpOutcome>} signOutMcp
  */
 
 /**

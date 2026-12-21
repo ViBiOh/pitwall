@@ -27,6 +27,9 @@ import { cleanText } from './text.js';
 
 /** @type {McpStatus[]} */
 const STATUSES = ['connected', 'failed', 'needs-auth', 'pending', 'disabled'];
+// Only remote servers sign in with OAuth, and one that needs a sign in has nothing to clear
+const OAUTH_TRANSPORTS = new Set(['http', 'sse']);
+const SIGNED_OUT_STATUSES = new Set(['needs-auth', 'disabled']);
 const URL_CREDENTIALS_RE = /([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi;
 
 /** @param {McpServerStatus['config']} config */
@@ -45,10 +48,10 @@ function transportOf(config) {
  * Only what the panel shows. The configuration (command, arguments, URL, headers, environment)
  * and the tool descriptions stay on the host.
  * @param {McpServerStatus} status
- * @param {{browserSignIn: boolean, scrub: (text: string) => string}} options
+ * @param {{browserSignIn: boolean, signOut: boolean, scrub: (text: string) => string}} options
  * @returns {McpServerView | null}
  */
-function toView(status, { browserSignIn, scrub }) {
+function toView(status, { browserSignIn, signOut, scrub }) {
   const name = cleanText(status.name, MCP_NAME_MAX_CHARS);
   if (name === '') {
     return null;
@@ -70,6 +73,10 @@ function toView(status, { browserSignIn, scrub }) {
     }),
     ...(transport && { transport }),
     ...(state === 'needs-auth' && { signIn: browserSignIn ? 'browser' : 'terminal' }),
+    ...(signOut &&
+      transport !== undefined &&
+      OAUTH_TRANSPORTS.has(transport) &&
+      !SIGNED_OUT_STATUSES.has(state) && { signOut: true }),
   };
 }
 
@@ -134,13 +141,13 @@ export function createMcpPanel({ query, secrets, now, openUrl = null }) {
     } catch {
       throw new DomainError('not_live', 'Claude Code is not available for this session');
     }
-    const browserSignIn = auth.supported();
+    const options = { browserSignIn: auth.supported(), signOut: auth.canSignOut(), scrub };
     /** @type {Map<string, string>} */
     const names = new Map();
     /** @type {McpServerView[]} */
     const next = [];
     for (const status of Array.isArray(statuses) ? statuses : []) {
-      const view = next.length < MAX_MCP_SERVERS ? toView(status, { browserSignIn, scrub }) : null;
+      const view = next.length < MAX_MCP_SERVERS ? toView(status, options) : null;
       if (view && !names.has(view.name)) {
         names.set(view.name, String(status.name));
         next.push(view);
@@ -190,6 +197,17 @@ export function createMcpPanel({ query, secrets, now, openUrl = null }) {
     return real;
   }
 
+  /** @param {string} real */
+  function claimReconnect(real) {
+    const wait = (lastReconnect.get(real) ?? -Infinity) + MCP_RECONNECT_MIN_INTERVAL_MS - now();
+    if (wait > 0) {
+      throw new DomainError('rate_limited', 'That server was reconnected a moment ago', {
+        retryAfterSeconds: Math.ceil(wait / MILLIS_PER_SECOND),
+      });
+    }
+    lastReconnect.set(real, now());
+  }
+
   return {
     servers: () => views,
 
@@ -198,13 +216,23 @@ export function createMcpPanel({ query, secrets, now, openUrl = null }) {
     /** @param {string} shown */
     async reconnect(shown) {
       const real = await resolve(shown);
-      const wait = (lastReconnect.get(real) ?? -Infinity) + MCP_RECONNECT_MIN_INTERVAL_MS - now();
-      if (wait > 0) {
-        throw new DomainError('rate_limited', 'That server was reconnected a moment ago', {
-          retryAfterSeconds: Math.ceil(wait / MILLIS_PER_SECOND),
-        });
+      claimReconnect(real);
+      await settleWithin(query.reconnectMcpServer(real), MCP_ACTION_TIMEOUT_MS);
+      return refresh();
+    },
+
+    /**
+     * Clears the tokens Claude Code keeps for the server, then reconnects it so it shows
+     * needs-auth whether or not Claude Code drops the live connection itself.
+     * @param {string} shown
+     */
+    async signOut(shown) {
+      const real = await resolve(shown);
+      if (!views.some((view) => view.name === shown && view.signOut === true)) {
+        throw new DomainError('auth_unavailable', 'This server has no sign in to clear here');
       }
-      lastReconnect.set(real, now());
+      claimReconnect(real);
+      await auth.signOut(real);
       await settleWithin(query.reconnectMcpServer(real), MCP_ACTION_TIMEOUT_MS);
       return refresh();
     },

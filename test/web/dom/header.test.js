@@ -79,6 +79,7 @@ beforeEach(() => {
       },
       startMcpAuth: async () => ({ ok: true, result: { status: 'authorized', servers: [] } }),
       finishMcpAuth: async () => ({ ok: true, result: { servers: [] } }),
+      signOutMcp: async () => ({ ok: true, result: { servers: [] } }),
     },
   });
 });

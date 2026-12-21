@@ -355,5 +355,12 @@ export function createApi({
       request('POST', `${session(sessionId)}/mcp/${encodeURIComponent(name)}/auth/callback`, {
         url,
       }),
+    /**
+     * @param {string} sessionId
+     * @param {string} name
+     * @returns {Promise<McpServersResult>}
+     */
+    signOutMcp: (sessionId, name) =>
+      request('DELETE', `${session(sessionId)}/mcp/${encodeURIComponent(name)}/auth`),
   };
 }

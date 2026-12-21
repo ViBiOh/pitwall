@@ -263,6 +263,15 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
       MAX_BODY_BYTES,
     ],
     [
+      'DELETE',
+      '/api/sessions/:id/mcp/:name/auth',
+      async ({ params }) => ({
+        status: HTTP_STATUS.OK,
+        body: { servers: await requireRunning(params.id).mcp.signOut(params.name) },
+      }),
+      MAX_BODY_BYTES,
+    ],
+    [
       'POST',
       '/api/sessions/:id/mcp/:name/auth/callback',
       async ({ params, body }) => {

@@ -661,6 +661,7 @@ const actions = {
   startMcpAuth: (sessionId, name) => mcpCall(sessionId, () => api.startMcpAuth(sessionId, name)),
   finishMcpAuth: (sessionId, name, url) =>
     mcpCall(sessionId, () => api.completeMcpAuth(sessionId, name, url)),
+  signOutMcp: (sessionId, name) => mcpCall(sessionId, () => api.signOutMcp(sessionId, name)),
 };
 
 const app = createApp({

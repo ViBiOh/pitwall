@@ -221,7 +221,7 @@ Report a vulnerability as described in [SECURITY.md](SECURITY.md).
 
 ## MCP servers and sign in
 
-The MCP button in a session's header opens the panel for that session's MCP servers, from every settings source Claude Code reads. It shows each server's status, origin, tool count and error, and offers Reconnect, Enable and Disable. The page never receives a server's command, URL, headers or environment.
+The MCP button in a session's header opens the panel for that session's MCP servers, from every settings source Claude Code reads. It shows each server's status, origin, tool count and error, and offers Reconnect, Enable and Disable. A remote (HTTP or SSE) server that is signed in also offers Sign out, which clears the tokens Claude Code keeps for it and reconnects it, so it asks for a new sign in: use it to sign in again with another account or new scopes. The page never receives a server's command, URL, headers or environment.
 
 For a server that needs sign in, the panel offers Sign in:
 

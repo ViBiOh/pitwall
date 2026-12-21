@@ -24,8 +24,9 @@ const TERMINAL_STEPS = [
  * @param {(name: string, enabled: boolean) => Promise<Outcome>} deps.onEnable
  * @param {(name: string) => Promise<Outcome>} deps.onSignIn starts the sign in
  * @param {(name: string, address: string) => Promise<Outcome>} deps.onFinish hands the pasted address over
+ * @param {(name: string) => Promise<Outcome>} deps.onSignOut clears the stored sign in
  */
-export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish }) {
+export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSignOut }) {
   const summary = make('p', { class: 'muted mcp-summary' });
   const list = make('ul', { class: 'mcp-list' });
   const root = make(
@@ -134,6 +135,13 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish }) {
    */
   async function enable(name, enabled) {
     if ((await work(name, 'enable', onEnable(name, enabled))) !== null) {
+      draw();
+    }
+  }
+
+  /** @param {string} name */
+  async function signOut(name) {
+    if ((await work(name, 'signout', onSignOut(name))) !== null) {
       draw();
     }
   }
@@ -338,6 +346,7 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish }) {
     const working = busy.get(name);
     const flow = flowOf(name);
     const reconnecting = working === 'reconnect';
+    const signingOut = working === 'signout';
     const meta = [
       server.source === undefined ? null : revealInvisible(server.source),
       `${server.toolCount} ${server.toolCount === 1 ? 'tool' : 'tools'}`,
@@ -392,6 +401,21 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish }) {
           },
           server.status === 'disabled' ? 'Enable' : 'Disable',
         ),
+        server.signOut === true
+          ? make(
+              'button',
+              {
+                type: 'button',
+                class: 'secondary small',
+                disabled: working !== undefined,
+                'aria-busy': signingOut ? 'true' : false,
+                'data-action': 'signout',
+                on: { click: () => signOut(name) },
+              },
+              signingOut ? icon('spinner', ICON_SMALL) : null,
+              signingOut ? 'Signing out…' : 'Sign out',
+            )
+          : null,
         canSignIn && (flow.phase === 'idle' || flow.phase === 'failed')
           ? make(
               'button',
@@ -437,6 +461,7 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish }) {
           server.toolCount,
           server.error,
           server.signIn,
+          server.signOut,
           busy.get(name),
           problems.get(name),
           flowKey(flowOf(name)),

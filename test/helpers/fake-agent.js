@@ -34,19 +34,21 @@ import { planUsage } from './sdk-fixtures.js';
  * What the fake Claude Code answers for the MCP control requests, and what it was asked.
  * @typedef {object} FakeMcp
  * @property {Record<string, any>[]} servers what mcpServerStatus returns
- * @property {{status: number, reconnect: string[], toggle: {name: string, enabled: boolean}[], authenticate: string[], callback: {name: string, url: string}[]}} calls
+ * @property {{status: number, reconnect: string[], toggle: {name: string, enabled: boolean}[], authenticate: string[], callback: {name: string, url: string}[], clearAuth: string[]}} calls
  * @property {Error | undefined} statusError
  * @property {Error | undefined} reconnectError
  * @property {(() => Promise<void>) | undefined} reconnectGate when set, a reconnect waits for it
  * @property {Record<string, any> | Error} authenticateResult
  * @property {Error | undefined} callbackError
  * @property {boolean} authControls false leaves out the two sign in control requests, as an older SDK does
+ * @property {boolean} clearAuthControl false leaves out the sign out control request
+ * @property {Error | undefined} clearAuthError
  */
 
 /** @returns {FakeMcp} */
 const createFakeMcp = () => ({
   servers: [],
-  calls: { status: 0, reconnect: [], toggle: [], authenticate: [], callback: [] },
+  calls: { status: 0, reconnect: [], toggle: [], authenticate: [], callback: [], clearAuth: [] },
   statusError: undefined,
   reconnectError: undefined,
   reconnectGate: undefined,
@@ -60,6 +62,8 @@ const createFakeMcp = () => ({
   },
   callbackError: undefined,
   authControls: true,
+  clearAuthControl: true,
+  clearAuthError: undefined,
 });
 
 /**
@@ -302,6 +306,18 @@ function createFakeQuery({ prompt, options }, mcp, answers) {
         const server = mcp.servers.find((entry) => entry.name === name);
         if (server) {
           server.status = 'connected';
+        }
+      },
+    }),
+    ...(mcp.clearAuthControl && {
+      async mcpClearAuth(/** @type {string} */ name) {
+        mcp.calls.clearAuth.push(name);
+        if (mcp.clearAuthError) {
+          throw mcp.clearAuthError;
+        }
+        const server = mcp.servers.find((entry) => entry.name === name);
+        if (server) {
+          server.status = 'needs-auth';
         }
       },
     }),

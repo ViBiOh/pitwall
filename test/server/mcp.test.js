@@ -15,7 +15,16 @@ import { createFakeAgent } from '../helpers/fake-agent.js';
 import { settle, waitFor } from '../helpers/wait.js';
 
 const UNKNOWN_SESSION = '33333333-3333-4333-8333-333333333333';
-const VIEW_KEYS = ['error', 'name', 'signIn', 'source', 'status', 'toolCount', 'transport'];
+const VIEW_KEYS = [
+  'error',
+  'name',
+  'signIn',
+  'signOut',
+  'source',
+  'status',
+  'toolCount',
+  'transport',
+];
 
 /**
  * @param {import('node:test').TestContext} t
@@ -254,7 +263,14 @@ test('the view never shows configuration, headers, environment or tool descripti
     );
   }
   assert.deepEqual(fetched.json.servers, [
-    { name: 'remote', status: 'connected', source: 'user', toolCount: 1, transport: 'http' },
+    {
+      name: 'remote',
+      status: 'connected',
+      source: 'user',
+      toolCount: 1,
+      transport: 'http',
+      signOut: true,
+    },
     { name: 'local', status: 'failed', toolCount: 0, error: 'spawn failed', transport: 'stdio' },
   ]);
 });
@@ -346,27 +362,29 @@ test('a server is addressed by its shown name: unknown names are 404 and percent
     'an empty name': '',
     'a name past the route limit': 'n'.repeat(ROUTE_TEXT_PARAM_MAX_CHARS + 1),
   };
-  const bodies = {
-    '/reconnect': {},
-    '/enabled': { enabled: true },
-    '/auth': {},
-    '/auth/callback': { url: 'http://localhost:1/callback?code=x&state=y' },
+  const requests = {
+    reconnect: { method: 'POST', suffix: '/reconnect', json: {} },
+    enabled: { method: 'POST', suffix: '/enabled', json: { enabled: true } },
+    auth: { method: 'POST', suffix: '/auth', json: {} },
+    callback: {
+      method: 'POST',
+      suffix: '/auth/callback',
+      json: { url: 'http://localhost:1/callback?code=x&state=y' },
+    },
+    'sign out': { method: 'DELETE', suffix: '/auth', json: undefined },
   };
   const before = mcp.calls.toggle.length;
   for (const [name, segment] of Object.entries(refused)) {
-    for (const suffix of /** @type {(keyof typeof bodies)[]} */ (Object.keys(bodies))) {
-      const response = await call({
-        method: 'POST',
-        path: path(`/${segment}${suffix}`),
-        json: bodies[suffix],
-      });
-      assert.equal(response.status, 404, `${name} ${suffix}`);
-      assert.equal(errorCode(response), 'not_found', `${name} ${suffix}`);
+    for (const [request, { method, suffix, json }] of Object.entries(requests)) {
+      const response = await call({ method, path: path(`/${segment}${suffix}`), json });
+      assert.equal(response.status, 404, `${name} ${request}`);
+      assert.equal(errorCode(response), 'not_found', `${name} ${request}`);
     }
   }
   assert.equal(mcp.calls.toggle.length, before);
   assert.deepEqual(mcp.calls.reconnect, []);
   assert.deepEqual(mcp.calls.authenticate, []);
+  assert.deepEqual(mcp.calls.clearAuth, []);
 });
 
 test('the routes need a live session: unknown is 404 and failed is 409', async (t) => {
@@ -382,6 +400,7 @@ test('the routes need a live session: unknown is 404 and failed is 409', async (
       suffix: '/alpha/auth/callback',
       json: { url: 'http://localhost:1/callback?code=x&state=y' },
     },
+    signOut: { method: 'DELETE', suffix: '/alpha/auth', json: undefined },
   };
   /** @param {string} sessionId */
   const attempts = (sessionId) =>
@@ -402,6 +421,7 @@ test('the routes need a live session: unknown is 404 and failed is 409', async (
   }
   assert.deepEqual(mcp.calls.reconnect, []);
   assert.deepEqual(mcp.calls.toggle, []);
+  assert.deepEqual(mcp.calls.clearAuth, []);
 });
 
 test('a status request that Claude Code cannot answer is a 409 not_live', async (t) => {
@@ -577,6 +597,115 @@ test('the sign in is browser when Claude Code has the controls and terminal when
       name,
     );
   }
+});
+
+test('sign out is offered for a remote server with a sign in to clear, when Claude Code can clear it', async (t) => {
+  const cases = {
+    'connected over http': { status: 'connected', config: { type: 'http' }, signOut: true },
+    'failed over sse': { status: 'failed', config: { type: 'sse' }, signOut: true },
+    'connecting over http': { status: 'pending', config: { type: 'http' }, signOut: true },
+    'needing a sign in': { status: 'needs-auth', config: { type: 'http' }, signOut: false },
+    disabled: { status: 'disabled', config: { type: 'http' }, signOut: false },
+    stdio: { status: 'connected', config: { type: 'stdio' }, signOut: false },
+    'a claude.ai connector': {
+      status: 'connected',
+      config: { type: 'claudeai-proxy' },
+      signOut: false,
+    },
+    'no configuration': { status: 'connected', config: undefined, signOut: false },
+  };
+  for (const [name, clearAuthControl] of Object.entries({
+    'with the control': true,
+    'without it': false,
+  })) {
+    const { list } = await start(t, {
+      setup(mcp) {
+        mcp.clearAuthControl = clearAuthControl;
+        mcp.servers = Object.values(cases).map(({ status, config }, i) => ({
+          name: `srv-${i}`,
+          status,
+          config,
+        }));
+      },
+    });
+    assert.deepEqual(
+      (await list()).map((/** @type {any} */ server) => server.signOut),
+      Object.values(cases).map(({ signOut }) => (clearAuthControl && signOut ? true : undefined)),
+      name,
+    );
+  }
+});
+
+test('sign out clears the sign in before it reconnects, and answers with the refreshed list', async (t) => {
+  const { mcp, call, path } = await start(t);
+  mcp.servers = [
+    { name: 'alpha', status: 'connected', config: { type: 'http' } },
+    { name: 'beta', status: 'connected', config: { type: 'sse' } },
+  ];
+  /** @type {number[]} */
+  const clearedBeforeReconnect = [];
+  mcp.reconnectGate = async () => {
+    clearedBeforeReconnect.push(mcp.calls.clearAuth.length);
+  };
+  const response = await call({ method: 'DELETE', path: path('/alpha/auth') });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.json, {
+    servers: [
+      { name: 'alpha', status: 'needs-auth', toolCount: 0, transport: 'http', signIn: 'browser' },
+      { name: 'beta', status: 'connected', toolCount: 0, transport: 'sse', signOut: true },
+    ],
+  });
+  assert.deepEqual(mcp.calls.clearAuth, ['alpha']);
+  assert.deepEqual(mcp.calls.reconnect, ['alpha']);
+  assert.deepEqual(clearedBeforeReconnect, [1]);
+});
+
+test('sign out errors keep their codes and statuses, and it shares the reconnect throttle', async (t) => {
+  const clock = { now: 1_000_000 };
+  const { mcp, call, path, action } = await start(t, { now: () => clock.now });
+  mcp.servers = [
+    { name: 'remote', status: 'connected', config: { type: 'http' } },
+    { name: 'local', status: 'connected', config: { type: 'stdio' } },
+  ];
+  const signOut = (/** @type {string} */ name) =>
+    call({ method: 'DELETE', path: path(`/${name}/auth`) });
+
+  const unavailable = await signOut('local');
+  assert.equal(unavailable.status, 409);
+  assert.equal(errorCode(unavailable), 'auth_unavailable');
+
+  assert.equal((await action('remote', '/reconnect')).status, 200);
+  const throttled = await signOut('remote');
+  assert.equal(throttled.status, 429);
+  assert.equal(errorCode(throttled), 'rate_limited');
+  assert.equal(throttled.headers['retry-after'], '5');
+
+  clock.now += MCP_RECONNECT_MIN_INTERVAL_MS;
+  mcp.clearAuthError = new Error('keychain SECRETDETAIL');
+  const refused = await signOut('remote');
+  assert.equal(refused.status, 409);
+  assert.equal(errorCode(refused), 'auth_failed');
+  assert.equal(refused.text.includes('SECRETDETAIL'), false);
+
+  clock.now += MCP_RECONNECT_MIN_INTERVAL_MS;
+  mcp.clearAuthError = undefined;
+  assert.equal((await signOut('remote')).status, 200);
+  assert.equal((await action('remote', '/reconnect')).status, 429);
+  assert.deepEqual(mcp.calls.clearAuth, ['remote', 'remote']);
+  assert.deepEqual(mcp.calls.reconnect, ['remote', 'remote']);
+});
+
+test('sign out is auth_unavailable when Claude Code cannot clear a sign in', async (t) => {
+  const { mcp, call, path } = await start(t, {
+    setup(state) {
+      state.clearAuthControl = false;
+      state.servers = [{ name: 'remote', status: 'connected', config: { type: 'http' } }];
+    },
+  });
+  const response = await call({ method: 'DELETE', path: path('/remote/auth') });
+  assert.equal(response.status, 409);
+  assert.equal(errorCode(response), 'auth_unavailable');
+  assert.deepEqual(mcp.calls.reconnect, []);
 });
 
 test('a stream replays the MCP servers after the task list and before the models', async (t) => {
