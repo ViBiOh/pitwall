@@ -143,6 +143,20 @@ function isPatch(value) {
   );
 }
 
+/**
+ * @param {unknown} structured
+ * @returns {string | null} the task id of an Agent or Workflow launched in the background, or of a backgrounded Bash command
+ */
+function backgroundTaskOf(structured) {
+  const fields =
+    /** @type {{status?: unknown, agentId?: unknown, taskId?: unknown, backgroundTaskId?: unknown} | null | undefined} */ (
+      structured
+    );
+  const launched = fields?.status === 'async_launched' || fields?.status === 'remote_launched';
+  const taskId = launched ? (fields?.agentId ?? fields?.taskId) : fields?.backgroundTaskId;
+  return typeof taskId === 'string' ? taskId : null;
+}
+
 /** @param {string} priority */
 const noticeLevel = (priority) => (priority === 'low' || priority === 'medium' ? 'info' : 'warn');
 
@@ -271,6 +285,7 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
           isError: !!block.is_error,
           text: joinText(block.content),
           patch: isPatch(patch) ? patch : null,
+          backgroundTaskId: backgroundTaskOf(structured),
         }),
       );
     }

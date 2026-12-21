@@ -1833,6 +1833,11 @@ textarea:disabled {
   color: var(--running-text);
 }
 
+.status-background {
+  color: var(--running-text);
+  animation: pulse 2.4s var(--ease) infinite;
+}
+
 .icon-spinner {
   animation: spin 0.9s linear infinite;
 }
@@ -1873,6 +1878,10 @@ textarea:disabled {
 
 .tool-denied {
   opacity: 0.8;
+}
+
+.tool-background {
+  border-style: dashed;
 }
 
 .tool-body {

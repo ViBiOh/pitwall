@@ -50,6 +50,7 @@ const toolResult = (/** @type {string} */ toolUseId, extra = {}) =>
     isError: false,
     text: 'ok',
     patch: null,
+    backgroundTaskId: null,
     ...extra,
   });
 const request = (
@@ -97,13 +98,17 @@ describe('transcript reducer', () => {
   });
 
   it('pairs tool_use then result', () => {
-    const next = run([toolUse('t1'), toolResult('t1', { text: 'out', isError: true })]);
+    const next = run([
+      toolUse('t1'),
+      toolResult('t1', { text: 'out', isError: true, backgroundTaskId: 'b1' }),
+    ]);
     assert.equal(toolItem(next, 't:t1').name, 'Bash');
     assert.deepEqual(toolItem(next, 't:t1').result, {
       isError: true,
       text: 'out',
       patch: null,
       truncated: false,
+      backgroundTaskId: 'b1',
     });
     assert.deepEqual(next.order, ['t:t1']);
   });

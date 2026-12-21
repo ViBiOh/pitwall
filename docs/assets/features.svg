@@ -1,15 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1086" width="1280" height="1086" role="img" aria-labelledby="title desc">
   <title id="title">Why leave the tmux pane? For all this.</title>
-  <desc id="desc">Six highlights of pitwall. Up to 8 live sessions side by side, one Command K away. Permission cards with Allow, Allow for session and Deny, keyboard shortcuts and browser notifications. A dot per session: working, waiting for you, failed or unread. Skills and the model picked before the first message. Listening on 0 network ports, just a Unix socket behind SSH. A progressive web app with its own window and dock icon.</desc>
+  <desc id="desc">Four highlights of pitwall. Every session in one window, each with its status at a glance: a dot per session in the sidebar for working, waiting, in background, unread or failed, a tab title and icon that flag who needs you, and Command K to jump to any session. Permission cards with Deny, Allow once and Always allow for this session, keyboard shortcuts and browser notifications. Skills and the model picked before the first message. An installed app with a window and dock icon per server, named after it, and the desktop shortcuts a browser tab keeps for itself: Command T for a new session, Command W to close it, Command D to delete it.</desc>
   <defs>
-    <linearGradient id="warm" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#e0825f"/>
-      <stop offset="1" stop-color="#ffc9a3"/>
-    </linearGradient>
-    <linearGradient id="cool" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#5fb98a"/>
-      <stop offset="1" stop-color="#9be7d0"/>
-    </linearGradient>
     <radialGradient id="halo">
       <stop offset="0" stop-color="#e0825f" stop-opacity="0.35"/>
       <stop offset="1" stop-color="#e0825f" stop-opacity="0"/>
@@ -17,6 +9,7 @@
     <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
       <feGaussianBlur stdDeviation="3"/>
     </filter>
+    <symbol id="app" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#b85a35"/><rect x="26" y="22" width="76" height="58" rx="10" fill="#fbfbfa"/><polyline points="40,38 53,51 40,64" fill="none" stroke="#b85a35" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><line x1="62" y1="64" x2="86" y2="64" stroke="#b85a35" stroke-width="8" stroke-linecap="round"/><rect x="59" y="80" width="10" height="20" fill="#fbfbfa"/><g fill="#fbfbfa"><rect x="22" y="100" width="12" height="6"/><rect x="34" y="106" width="12" height="6"/><rect x="46" y="100" width="12" height="6"/><rect x="58" y="106" width="12" height="6"/><rect x="70" y="100" width="12" height="6"/><rect x="82" y="106" width="12" height="6"/><rect x="94" y="100" width="12" height="6"/></g><rect x="22" y="100" width="84" height="12" fill="none" stroke="#fbfbfa" stroke-width="2"/></symbol>
     <style>
       text { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #e8e9eb; }
       .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -24,14 +17,13 @@
       .lead { font-size: 22px; font-weight: 500; fill: #868a92; }
       .lead-strong { fill: #fbfbfa; font-weight: 600; }
       .caption { font-size: 18px; font-weight: 600; fill: #9a9ea6; text-anchor: middle; }
-      .stat { font-size: 132px; font-weight: 700; text-anchor: middle; }
-      .warm { fill: url(#warm); }
-      .cool { fill: url(#cool); }
       .card { fill: #050506; }
       .panel { fill: #17181b; stroke: #26282c; stroke-width: 1.5; }
+      .key { fill: #1e2024; stroke: #34373c; stroke-width: 1.5; }
       .label { font-size: 15px; }
       .button { font-size: 12px; font-weight: 600; text-anchor: middle; }
       .faint { font-size: 12px; fill: #868a92; }
+      .keycap { font-size: 14px; font-weight: 600; text-anchor: middle; }
       .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 1.6px; fill: #e0825f; }
     </style>
   </defs>
@@ -42,53 +34,71 @@
   <text class="title" x="72" y="206">For all this.</text>
   <text class="lead" x="72" y="268">Here is what <tspan class="lead-strong">pitwall</tspan> gives you on a workspace.</text>
 
-  <!-- Sessions -->
-  <rect class="card" x="72" y="310" width="362" height="340" rx="28"/>
-  <text class="caption" x="253" y="390">Up to</text>
-  <text class="stat warm" x="253" y="510">8</text>
-  <text class="caption" x="253" y="562">live sessions side by side,</text>
-  <text class="caption" x="253" y="588">one ⌘K away</text>
+  <!-- One window -->
+  <rect class="card" x="72" y="310" width="749" height="340" rx="28"/>
+  <text class="caption" x="446" y="368">Every session in one window,</text>
+  <text class="caption" x="446" y="392">each with its status at a glance</text>
+
+  <rect class="panel" x="108" y="424" width="330" height="34" rx="10"/>
+  <circle cx="128" cy="441" r="7" fill="#e0825f" filter="url(#glow)"/>
+  <circle cx="128" cy="441" r="5" fill="#e0825f"/>
+  <text class="label" x="144" y="446">Fix the flaky login test</text>
+  <text class="faint" x="424" y="445" text-anchor="end">working</text>
+  <rect class="panel" x="108" y="466" width="330" height="34" rx="10"/>
+  <circle cx="128" cy="483" r="7" fill="#d9a441" filter="url(#glow)"/>
+  <circle cx="128" cy="483" r="5" fill="#d9a441"/>
+  <text class="label" x="144" y="488">Review the migration</text>
+  <text class="faint" x="424" y="487" text-anchor="end">waiting</text>
+  <rect class="panel" x="108" y="508" width="330" height="34" rx="10"/>
+  <circle cx="128" cy="525" r="4" fill="none" stroke="#e0825f" stroke-width="2"/>
+  <text class="label" x="144" y="530">Run the load test</text>
+  <text class="faint" x="424" y="529" text-anchor="end">in background</text>
+  <rect class="panel" x="108" y="550" width="330" height="34" rx="10"/>
+  <circle cx="128" cy="567" r="7" fill="#5fb98a" filter="url(#glow)"/>
+  <circle cx="128" cy="567" r="5" fill="#5fb98a"/>
+  <text class="label" x="144" y="572" font-weight="700">Write the release notes</text>
+  <text class="faint" x="424" y="571" text-anchor="end">unread</text>
+  <rect class="panel" x="108" y="592" width="330" height="34" rx="10"/>
+  <circle cx="128" cy="609" r="7" fill="#ef6b6b" filter="url(#glow)"/>
+  <circle cx="128" cy="609" r="5" fill="#ef6b6b"/>
+  <text class="label" x="144" y="614">Bump the SDK</text>
+  <text class="faint" x="424" y="613" text-anchor="end">failed</text>
+
+  <rect class="panel" x="470" y="424" width="320" height="50" rx="12"/>
+  <rect x="480" y="432" width="300" height="34" rx="9" fill="#0f1012" stroke="#34373c" stroke-width="1.5"/>
+  <use href="#app" x="492" y="440" width="18" height="18"/>
+  <circle cx="507" cy="443" r="4" fill="#ef6b6b" stroke="#0f1012" stroke-width="1.5"/>
+  <text class="label" x="520" y="454" style="font-size: 14px">(1) devbox · Review the migration</text>
+
+  <rect class="panel" x="470" y="490" width="320" height="136" rx="12"/>
+  <rect class="key" x="484" y="500" width="40" height="24" rx="6"/>
+  <text class="keycap" x="504" y="517" style="font-size: 12px">⌘K</text>
+  <text class="label mono" x="536" y="517">mig</text>
+  <rect x="566" y="503" width="2" height="18" fill="#e0825f"/>
+  <line x1="470" y1="534" x2="790" y2="534" stroke="#26282c" stroke-width="1.5"/>
+  <rect x="478" y="542" width="304" height="34" rx="8" fill="#e0825f" fill-opacity="0.14"/>
+  <circle cx="496" cy="559" r="5" fill="#d9a441"/>
+  <text class="label" x="512" y="564">Review the migration</text>
+  <text class="faint" x="770" y="563" text-anchor="end">pitwall</text>
+  <circle cx="496" cy="601" r="5" fill="#5fb98a"/>
+  <text class="label" x="512" y="606">Migrate the CI config</text>
+  <text class="faint" x="770" y="605" text-anchor="end">infra</text>
 
   <!-- Permission cards -->
-  <rect class="card" x="459" y="310" width="362" height="340" rx="28"/>
-  <text class="caption" x="640" y="368">Permission cards with</text>
-  <text class="caption" x="640" y="392">shortcuts and notifications</text>
-  <rect class="panel" x="485" y="440" width="310" height="164" rx="16"/>
-  <text class="eyebrow" x="505" y="470">PERMISSION</text>
-  <text class="label" x="505" y="498" font-weight="600">Bash</text>
-  <text class="label mono" x="553" y="498" style="fill: #9a9ea6">npm test</text>
-  <rect x="505" y="524" width="60" height="34" rx="9" fill="#e0825f"/>
-  <text class="button" x="535" y="545" style="fill: #1a0f0a">Allow</text>
-  <rect x="573" y="524" width="140" height="34" rx="9" fill="none" stroke="#34373c" stroke-width="1.5"/>
-  <text class="button" x="643" y="545">Allow for session</text>
-  <rect x="721" y="524" width="54" height="34" rx="9" fill="none" stroke="#34373c" stroke-width="1.5"/>
-  <text class="button" x="748" y="545">Deny</text>
-  <text class="faint" x="505" y="584">⌘Enter allows</text>
-
-  <!-- Status dots -->
   <rect class="card" x="846" y="310" width="362" height="340" rx="28"/>
-  <text class="caption" x="1027" y="368">A dot per session: working,</text>
-  <text class="caption" x="1027" y="392">waiting, failed or unread</text>
-  <rect class="panel" x="882" y="436" width="290" height="40" rx="10"/>
-  <circle cx="904" cy="456" r="7" fill="#e0825f" filter="url(#glow)"/>
-  <circle cx="904" cy="456" r="5" fill="#e0825f"/>
-  <text class="label" x="920" y="461">Fix the flaky login test</text>
-  <text class="faint" x="1158" y="460" text-anchor="end">working</text>
-  <rect class="panel" x="882" y="486" width="290" height="40" rx="10"/>
-  <circle cx="904" cy="506" r="7" fill="#d9a441" filter="url(#glow)"/>
-  <circle cx="904" cy="506" r="5" fill="#d9a441"/>
-  <text class="label" x="920" y="511">Review the migration</text>
-  <text class="faint" x="1158" y="510" text-anchor="end">waiting</text>
-  <rect class="panel" x="882" y="536" width="290" height="40" rx="10"/>
-  <circle cx="904" cy="556" r="7" fill="#ef6b6b" filter="url(#glow)"/>
-  <circle cx="904" cy="556" r="5" fill="#ef6b6b"/>
-  <text class="label" x="920" y="561">Bump the SDK</text>
-  <text class="faint" x="1158" y="560" text-anchor="end">failed</text>
-  <rect class="panel" x="882" y="586" width="290" height="40" rx="10"/>
-  <circle cx="904" cy="606" r="7" fill="#5fb98a" filter="url(#glow)"/>
-  <circle cx="904" cy="606" r="5" fill="#5fb98a"/>
-  <text class="label" x="920" y="611">Write the release notes</text>
-  <text class="faint" x="1158" y="610" text-anchor="end">unread</text>
+  <text class="caption" x="1027" y="368">Permission cards with</text>
+  <text class="caption" x="1027" y="392">shortcuts and notifications</text>
+  <rect class="panel" x="872" y="424" width="310" height="202" rx="16"/>
+  <text class="eyebrow" x="892" y="454">PERMISSION</text>
+  <text class="label" x="892" y="482" font-weight="600">Bash</text>
+  <text class="label mono" x="940" y="482" style="fill: #9a9ea6">npm test</text>
+  <rect x="892" y="502" width="60" height="34" rx="9" fill="none" stroke="#34373c" stroke-width="1.5"/>
+  <text class="button" x="922" y="523">Deny</text>
+  <rect x="960" y="502" width="92" height="34" rx="9" fill="#e0825f"/>
+  <text class="button" x="1006" y="523" style="fill: #1a0f0a">Allow once</text>
+  <rect x="892" y="544" width="270" height="34" rx="9" fill="none" stroke="#34373c" stroke-width="1.5"/>
+  <text class="button" x="1027" y="565">Always allow for this session</text>
+  <text class="faint" x="892" y="604">⌘Enter allows · ⌥S always · ⌥D denies</text>
 
   <!-- Skills -->
   <rect class="card" x="72" y="674" width="362" height="340" rx="28"/>
@@ -105,17 +115,37 @@
   <rect x="306" y="929" width="80" height="26" rx="13" fill="#1e2024"/>
   <text class="faint" x="346" y="946" text-anchor="middle" style="fill: #e8e9eb">Opus ▾</text>
 
-  <!-- Network -->
-  <rect class="card" x="459" y="674" width="362" height="340" rx="28"/>
-  <text class="caption" x="640" y="754">Listening on</text>
-  <text class="stat cool" x="640" y="874">0</text>
-  <text class="caption" x="640" y="926">network ports, just a Unix</text>
-  <text class="caption" x="640" y="952">socket behind SSH</text>
-
   <!-- App -->
-  <rect class="card" x="846" y="674" width="362" height="340" rx="28"/>
-  <circle cx="1027" cy="820" r="110" fill="url(#halo)"/>
-  <svg x="963" y="756" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#b85a35"/><rect x="26" y="22" width="76" height="58" rx="10" fill="#fbfbfa"/><polyline points="40,38 53,51 40,64" fill="none" stroke="#b85a35" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><line x1="62" y1="64" x2="86" y2="64" stroke="#b85a35" stroke-width="8" stroke-linecap="round"/><rect x="59" y="80" width="10" height="20" fill="#fbfbfa"/><g fill="#fbfbfa"><rect x="22" y="100" width="12" height="6"/><rect x="34" y="106" width="12" height="6"/><rect x="46" y="100" width="12" height="6"/><rect x="58" y="106" width="12" height="6"/><rect x="70" y="100" width="12" height="6"/><rect x="82" y="106" width="12" height="6"/><rect x="94" y="100" width="12" height="6"/></g><rect x="22" y="100" width="84" height="12" fill="none" stroke="#fbfbfa" stroke-width="2"/></svg>
-  <text class="caption" x="1027" y="940">A progressive web app:</text>
-  <text class="caption" x="1027" y="964">its own window and dock icon</text>
+  <rect class="card" x="459" y="674" width="749" height="340" rx="28"/>
+  <text class="caption" x="833" y="732">An app of its own: a window and dock icon per server,</text>
+  <text class="caption" x="833" y="756">with the shortcuts of a desktop app</text>
+
+  <g transform="translate(30 0)">
+    <circle cx="602" cy="884" r="120" fill="url(#halo)"/>
+    <rect x="492" y="790" width="132" height="28" rx="8" fill="#1e2024" stroke="#34373c" stroke-width="1.5"/>
+    <text class="faint" x="558" y="809" text-anchor="middle" style="fill: #e8e9eb">pitwall · devbox</text>
+    <rect class="panel" x="500" y="830" width="204" height="108" rx="24"/>
+    <use href="#app" x="520" y="842" width="76" height="76"/>
+    <circle cx="584" cy="906" r="13" fill="#fbfbfa" stroke="#b85a35" stroke-width="3"/>
+    <g transform="translate(575 897) scale(0.75)" fill="none" stroke="#b85a35" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5h16v6H4z"/><path d="M4 13.5h16v6H4z"/><path d="M7.5 7.5h.01"/><path d="M7.5 16.5h.01"/></g>
+    <use href="#app" x="608" y="842" width="76" height="76"/>
+    <circle cx="672" cy="906" r="13" fill="#fbfbfa" stroke="#b85a35" stroke-width="3"/>
+    <g transform="translate(663 897) scale(0.75)" fill="none" stroke="#b85a35" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6h14v9H5z"/><path d="M3 18h18"/></g>
+    <circle cx="558" cy="929" r="2.5" fill="#9a9ea6"/>
+    <circle cx="646" cy="929" r="2.5" fill="#9a9ea6"/>
+    <text class="faint" x="602" y="970" text-anchor="middle">named after the server, remote or local</text>
+  </g>
+
+  <g transform="translate(44 0)">
+    <rect class="key" x="790" y="790" width="58" height="36" rx="8"/>
+    <text class="keycap" x="819" y="813">⌘T</text>
+    <text class="label" x="866" y="813">New session</text>
+    <rect class="key" x="790" y="840" width="58" height="36" rx="8"/>
+    <text class="keycap" x="819" y="863">⌘W</text>
+    <text class="label" x="866" y="863">Close the session on screen</text>
+    <rect class="key" x="790" y="890" width="58" height="36" rx="8"/>
+    <text class="keycap" x="819" y="913">⌘D</text>
+    <text class="label" x="866" y="913">Delete the session on screen</text>
+    <text class="faint" x="790" y="970">Keys a browser tab keeps for itself</text>
+  </g>
 </svg>

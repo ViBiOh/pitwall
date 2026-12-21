@@ -28,17 +28,33 @@ const LIVE_FIELDS = new Set(['rev', 'progressSeconds', 'requestId', 'decision', 
 const CHILD_LIVE_FIELDS = new Set(['rev', 'progressSeconds']);
 /** @type {WeakMap<object, {patch: PatchHunk[]|null|undefined, diffs: Diffs}>} */
 const diffCache = new WeakMap();
+/** @type {ReadonlySet<string>} */
+const NO_TASKS = new Set();
 
 /**
  * @param {ToolItem} item
- * @returns {'running'|'awaiting'|'done'|'error'|'denied'}
+ * @param {ReadonlySet<string>} liveTasks ids of the session's background tasks still running
+ * @returns {boolean}
  */
-function toolStatus(item) {
+export function inBackground(item, liveTasks) {
+  const taskId = item.result?.backgroundTaskId;
+  return typeof taskId === 'string' && liveTasks.has(taskId);
+}
+
+/**
+ * @param {ToolItem} item
+ * @param {ReadonlySet<string>} liveTasks
+ * @returns {'running'|'awaiting'|'background'|'done'|'error'|'denied'}
+ */
+function toolStatus(item, liveTasks) {
   if (item.decision === 'deny' || item.decision === 'cancelled') {
     return 'denied';
   }
   if (item.result) {
-    return item.result.isError ? 'error' : 'done';
+    if (item.result.isError) {
+      return 'error';
+    }
+    return inBackground(item, liveTasks) ? 'background' : 'done';
   }
   return item.requestId !== null && item.decision === null ? 'awaiting' : 'running';
 }
@@ -46,6 +62,7 @@ function toolStatus(item) {
 const STATUS_ICONS = {
   running: 'spinner',
   awaiting: 'clock',
+  background: 'ring',
   done: 'check',
   error: 'x',
   denied: 'ban',
@@ -281,12 +298,12 @@ function refreshLive(node, item, status) {
 /**
  * The body is built when the card is first opened: a long session holds hundreds of cards, most never opened.
  * @param {ToolItem} item
- * @param {{cwd: string, items: Record<string, Item>}} ctx
+ * @param {{cwd: string, items: Record<string, Item>, liveTasks: ReadonlySet<string>}} ctx
  * @param {Node|null} previous
  * @returns {HTMLDetailsElement}
  */
 export function renderToolCard(item, ctx, previous) {
-  const status = toolStatus(item);
+  const status = toolStatus(item, ctx.liveTasks);
   const children = item.children
     .map((key) => ctx.items[key])
     .filter((child) => child !== undefined);
@@ -387,13 +404,16 @@ export function renderToolCard(item, ctx, previous) {
 function childLine(child, ctx) {
   if (child.kind === 'tool') {
     const description = describeTool(child.name, child.input, ctx.cwd);
+    // A child line is redrawn only when the fields of a child change, so it cannot follow the
+    // live task list
+    const status = toolStatus(child, NO_TASKS);
     return make(
       'li',
       null,
       make(
         'span',
-        { class: `tool-status status-${toolStatus(child)}` },
-        icon(STATUS_ICONS[toolStatus(child)], ICON_SMALL),
+        { class: `tool-status status-${status}` },
+        icon(STATUS_ICONS[status], ICON_SMALL),
       ),
       make('span', { class: 'tool-label' }, description.label),
       make('span', { class: 'tool-summary' }, revealInvisible(description.summary)),

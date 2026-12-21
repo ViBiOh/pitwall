@@ -18,7 +18,7 @@ import { make, reconcile, resetReconcile, setChildren } from './dom.js';
 import { icon } from './icons.js';
 import { KEYS, withShortcut } from './platform.js';
 import { renderMd } from './md.js';
-import { renderToolCard } from './tool-card.js';
+import { inBackground, renderToolCard } from './tool-card.js';
 
 /** @typedef {import('../lib/store.js').AppState} AppState */
 /** @typedef {import('../lib/transcript.js').Item} Item */
@@ -32,9 +32,10 @@ import { renderToolCard } from './tool-card.js';
  * @param {Record<string, Item>} items
  * @param {number} background tasks still running after this turn, for the latest turn line only
  * @param {boolean} live
+ * @param {ReadonlySet<string>} liveTasks
  * @returns {string}
  */
-function signature(item, items, background, live) {
+function signature(item, items, background, live, liveTasks) {
   if (item.kind === 'turn') {
     return `${item.rev}:${background}`;
   }
@@ -44,7 +45,8 @@ function signature(item, items, background, live) {
   if (item.kind !== 'tool') {
     return String(item.rev);
   }
-  return `${item.rev}:${item.children.map((key) => items[key]?.rev ?? 0).join(',')}`;
+  const children = item.children.map((key) => items[key]?.rev ?? 0).join(',');
+  return `${item.rev}:${children}:${inBackground(item, liveTasks)}`;
 }
 
 /**
@@ -194,7 +196,7 @@ function answerActions(item, fork) {
 
 /**
  * @param {Item} item
- * @param {{cwd: string, live: boolean, items: Record<string, Item>, openImage: (uuid: string, index: number, label: string) => void, fork: (uuid: string) => Promise<void>, writeShellCommand: (command: string) => void}} ctx
+ * @param {{cwd: string, live: boolean, items: Record<string, Item>, liveTasks: ReadonlySet<string>, openImage: (uuid: string, index: number, label: string) => void, fork: (uuid: string) => Promise<void>, writeShellCommand: (command: string) => void}} ctx
  * @param {number} background
  * @param {Node|null} previous
  * @returns {Node}
@@ -365,7 +367,7 @@ export function createTranscriptView({ actions }) {
   let streamTimer = null;
   /** @type {AppState|null} */
   let lastState = null;
-  /** @type {{transcript: Transcript, summary: unknown, cwd: string}|null} */
+  /** @type {{transcript: Transcript, summary: unknown, cwd: string, tasks: unknown}|null} */
   let lastInput = null;
 
   const nearBottom = () =>
@@ -553,13 +555,14 @@ export function createTranscriptView({ actions }) {
    * @param {string} itemKey
    * @param {number} background
    * @param {boolean} live
+   * @param {ReadonlySet<string>} liveTasks
    * @returns {string}
    */
-  function signatureOf(transcript, itemKey, background, live) {
+  function signatureOf(transcript, itemKey, background, live, liveTasks) {
     const item = transcript.items[itemKey];
     if (item.kind !== 'text' || !item.streaming) {
       streamed.delete(itemKey);
-      return signature(item, transcript.items, background, live);
+      return signature(item, transcript.items, background, live, liveTasks);
     }
     const prior = streamed.get(itemKey);
     const now = Date.now();
@@ -644,13 +647,16 @@ export function createTranscriptView({ actions }) {
     const replayDone =
       opening && state.route.view === 'session' && state.replayed === state.route.id;
     const cwd = openCwd(state) ?? state.info?.defaultCwd ?? '';
+    const sessionId = state.route.view === 'session' ? state.route.id : '';
+    const tasks = state.tasks[sessionId];
     if (
       !switched &&
       !force &&
       lastInput !== null &&
       lastInput.transcript === transcript &&
       lastInput.summary === summary &&
-      lastInput.cwd === cwd
+      lastInput.cwd === cwd &&
+      lastInput.tasks === tasks
     ) {
       if (replayDone) {
         opening = false;
@@ -659,7 +665,7 @@ export function createTranscriptView({ actions }) {
       return;
     }
     mode = key;
-    lastInput = { transcript, summary, cwd };
+    lastInput = { transcript, summary, cwd, tasks };
     inner.hidden = false;
     home.hidden = true;
     let jump = switched || opening;
@@ -672,12 +678,13 @@ export function createTranscriptView({ actions }) {
       workingKey = null;
       resetReconcile(items);
     }
-    const sessionId = state.route.view === 'session' ? state.route.id : '';
     const live = summary !== undefined && summary.status !== 'failed';
+    const liveTasks = new Set((tasks ?? []).map((task) => task.taskId));
     const ctx = {
       cwd,
       live,
       items: transcript.items,
+      liveTasks,
       /** @type {(uuid: string, index: number, label: string) => void} */
       openImage: (uuid, index, label) => actions.openImage(sessionId, uuid, index, label),
       /** @type {(uuid: string) => Promise<void>} */
@@ -708,7 +715,7 @@ export function createTranscriptView({ actions }) {
     reconcile(
       items,
       visible,
-      (itemKey) => signatureOf(transcript, itemKey, backgroundOf(itemKey), live),
+      (itemKey) => signatureOf(transcript, itemKey, backgroundOf(itemKey), live, liveTasks),
       (itemKey, previous) =>
         renderItem(transcript.items[itemKey], ctx, backgroundOf(itemKey), previous),
     );

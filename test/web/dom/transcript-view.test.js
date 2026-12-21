@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
-import { event, resetCounter, summary } from '../helpers/events.js';
+import { event, resetCounter, summary, task } from '../helpers/events.js';
 import { all, installDom, one } from './dom.js';
 import { run, sessionState, unstartedState } from './state.js';
 import { transcriptFromEvents } from '../../../src/web/js/lib/transcript.js';
@@ -256,6 +256,41 @@ describe('transcript view items', () => {
     );
     view.update(state);
     assert.equal(all(items(), '.turn-background').length, 1);
+  });
+
+  it('shows a tool as running in the background until its task leaves the list', () => {
+    const launched = withEvents([
+      event('tool_use', {
+        toolUseId: 't1',
+        parentToolUseId: null,
+        uuid: 'u1',
+        name: 'Agent',
+        input: { description: 'Explore', prompt: 'look' },
+      }),
+      event('tool_result', {
+        toolUseId: 't1',
+        uuid: 'r1',
+        isError: false,
+        text: 'launched',
+        patch: null,
+        backgroundTaskId: 'a1',
+      }),
+    ]);
+    const running = run(
+      [
+        {
+          type: 'stream/tasks',
+          sessionId: 's1',
+          tasks: [task({ taskId: 'a1', kind: 'subagent' })],
+        },
+      ],
+      launched,
+    );
+    view.update(running);
+    const shown = one(items(), '.tool-card');
+    assert.ok(shown.classList.contains('tool-background'));
+    view.update(run([{ type: 'stream/tasks', sessionId: 's1', tasks: [] }], running));
+    assert.ok(one(items(), '.tool-card').classList.contains('tool-done'));
   });
 
   it('shows hidden characters in a user message exactly as typed, as plain text', () => {

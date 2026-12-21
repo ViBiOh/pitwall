@@ -127,7 +127,26 @@ test('tool_use and tool_result pair up by id', () => {
     isError: false,
     text: 'a.txt',
     patch: null,
+    backgroundTaskId: null,
   });
+});
+
+test('tool_result names the task a tool left running in the background', () => {
+  const cases = {
+    'agent launched in the background': [{ status: 'async_launched', agentId: 'a1' }, 'a1'],
+    'remote agent': [{ status: 'remote_launched', taskId: 'r1' }, 'r1'],
+    'workflow launched in the background': [{ status: 'async_launched', taskId: 'w1' }, 'w1'],
+    'backgrounded bash command': [{ stdout: '', backgroundTaskId: 'b1' }, 'b1'],
+    'agent that finished': [{ status: 'completed', agentId: 'a1' }, null],
+    'bash command that finished': [{ stdout: 'ok', interrupted: false }, null],
+    'id that is not a string': [{ status: 'async_launched', agentId: 1 }, null],
+    'no structured result': [undefined, null],
+    'string result': ['done', null],
+  };
+  for (const [name, [structured, expected]] of Object.entries(cases)) {
+    const [event] = events(run([toolResult({ toolUseId: 't', text: 'ok', structured })]));
+    assert.equal(event.backgroundTaskId, expected, name);
+  }
 });
 
 test('tool_result text joins text blocks, marks images and flags errors', () => {

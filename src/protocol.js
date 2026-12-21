@@ -174,7 +174,7 @@
 /** @typedef {EventBase & {type: 'text', blockId: string, parentToolUseId: string|null, uuid: string, text: string}} TextEvent */
 /** @typedef {EventBase & {type: 'thinking', blockId: string, parentToolUseId: string|null, uuid: string, text: string}} ThinkingEvent */
 /** @typedef {EventBase & {type: 'tool_use', toolUseId: string, parentToolUseId: string|null, uuid: string, name: string, input: Record<string, unknown>}} ToolUseEvent */
-/** @typedef {EventBase & {type: 'tool_result', toolUseId: string, uuid: string, isError: boolean, text: string, patch: PatchHunk[]|null}} ToolResultEvent */
+/** @typedef {EventBase & {type: 'tool_result', toolUseId: string, uuid: string, isError: boolean, text: string, patch: PatchHunk[]|null, backgroundTaskId: string|null}} ToolResultEvent  backgroundTaskId: the `taskId` of the task the tool left running in the background */
 /** @typedef {EventBase & {type: 'permission_request'} & PermissionRequest} PermissionRequestEvent */
 /** @typedef {EventBase & {type: 'permission_resolved', requestId: string, decision: 'allow'|'deny'|'cancelled', scope: 'once'|'session'|null}} PermissionResolvedEvent */
 /** @typedef {EventBase & {type: 'turn_end', ok: boolean, subtype: string, durationMs: number, costUsd: number|null, numTurns: number, errors: string[]}} TurnEndEvent */

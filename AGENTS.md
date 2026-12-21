@@ -48,6 +48,9 @@ make help | init | config | doctor | start | stop | restart | status | url | log
 - Socket paths are limited to 103 bytes (macOS) or 107 (Linux), which matters for temp dirs in tests and for state dir names.
 - On macOS, a few tests fail independent of the Node version (the chunked 413 test in `app.test.js`, the 107 byte socket and `readStartTime` tests). Run with `TMPDIR=/tmp` to keep socket paths short.
 - `.env`, `*.log`, tokens, pid files and `instances/` are gitignored. `package-lock.json` is prettier-ignored.
+- **An agent may itself run inside pitwall.** Then pitwall's deny rules refuse any Bash command naming the start script or the CLI entry point and any read of the state dir, so `make status`, the CLI and the socket are for the user to run. The live server and the agent's `claude` binary run from this checkout's `node_modules`: verify a dependency bump in a `git archive HEAD` copy under `$TMPDIR` (`npm ci` then `npm run check`), never with `npm ci` in place.
+- **The server reads `src/web` once at startup.** After a web change, restart the server, then reload the tab; static files are sent with `Cache-Control: no-store`, so a plain reload is enough.
+- **Native `title` tooltips are flaky in the installed Chrome app window on macOS** (they show only after moving the cursor again) while a regular tab works. When a tooltip "randomly" fails, check it in a tab before changing rendering code.
 
 ## Conventions
 

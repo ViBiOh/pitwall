@@ -58,7 +58,7 @@ const result = (toolUseId, extra = {}) =>
 function card(transcript, previous = null, key = 't:t1') {
   return renderToolCard(
     toolItem(transcript, key),
-    { cwd: '/work', items: transcript.items },
+    { cwd: '/work', liveTasks: new Set(), items: transcript.items },
     previous,
   );
 }
@@ -151,10 +151,51 @@ describe('tool card', () => {
     });
   }
 
+  const launched = () =>
+    transcriptOf('t1', 'Agent', { description: 'Explore', prompt: 'look' }, [
+      result('t1', { backgroundTaskId: 'a1' }),
+    ]);
+  const backgroundCases = new Map([
+    ['while its task runs', { liveTasks: new Set(['a1']), want: 'background' }],
+    ['once its task has ended', { liveTasks: new Set(['other']), want: 'done' }],
+  ]);
+  for (const [name, { liveTasks, want }] of backgroundCases) {
+    it(`marks a tool launched in the background ${name}`, () => {
+      const transcript = launched();
+      const node = renderToolCard(
+        toolItem(transcript, 't:t1'),
+        { cwd: '/work', liveTasks, items: transcript.items },
+        null,
+      );
+      assert.ok(node.classList.contains(`tool-${want}`));
+      assert.ok(one(node, '.tool-status').classList.contains(`status-${want}`));
+    });
+  }
+
+  it('updates a background card in place when its task ends', () => {
+    const transcript = launched();
+    const item = toolItem(transcript, 't:t1');
+    const ctx = (/** @type {string[]} */ ids) => ({
+      cwd: '/work',
+      liveTasks: new Set(ids),
+      items: transcript.items,
+    });
+    const first = renderToolCard(item, ctx(['a1']), null);
+    open(first);
+    const second = renderToolCard(item, ctx([]), first);
+    assert.equal(second, first);
+    assert.ok(second.classList.contains('tool-done'));
+    assert.ok(one(second, '.tool-status').classList.contains('status-done'));
+  });
+
   it('shows the seconds a running tool has taken', () => {
     const base = transcriptOf('t1', 'Bash', { command: 'sleep 9' });
     const item = { ...toolItem(base, 't:t1'), progressSeconds: 4.4 };
-    const node = renderToolCard(item, { cwd: '/work', items: base.items }, null);
+    const node = renderToolCard(
+      item,
+      { cwd: '/work', liveTasks: new Set(), items: base.items },
+      null,
+    );
     assert.equal(one(node, '.tool-elapsed').textContent, '4s');
   });
 
@@ -163,7 +204,7 @@ describe('tool card', () => {
     const render = (/** @type {number|null} */ seconds, /** @type {Node|null} */ previous) =>
       renderToolCard(
         { ...toolItem(base, 't:t1'), progressSeconds: seconds, rev: seconds ?? 0 },
-        { cwd: '/work', items: base.items },
+        { cwd: '/work', liveTasks: new Set(), items: base.items },
         previous,
       );
     const first = render(null, null);
@@ -182,7 +223,11 @@ describe('tool card', () => {
     const running = transcriptOf('t1', 'Bash', { command: 'ls' });
     const first = card(running);
     const awaiting = { ...toolItem(running, 't:t1'), requestId: 'r1', rev: 2 };
-    const second = renderToolCard(awaiting, { cwd: '/work', items: running.items }, first);
+    const second = renderToolCard(
+      awaiting,
+      { cwd: '/work', liveTasks: new Set(), items: running.items },
+      first,
+    );
     assert.equal(second, first);
     assert.ok(second.classList.contains('tool-awaiting'));
     const done = card(transcriptOf('t1', 'Bash', { command: 'ls' }, [result('t1')]), first);
@@ -241,7 +286,11 @@ describe('tool card', () => {
   it('flags a truncated input and a truncated result', () => {
     const base = transcriptOf('t1', 'Bash', { command: 'ls' }, [result('t1', { truncated: true })]);
     const item = { ...toolItem(base, 't:t1'), truncated: true };
-    const node = renderToolCard(item, { cwd: '/work', items: base.items }, null);
+    const node = renderToolCard(
+      item,
+      { cwd: '/work', liveTasks: new Set(), items: base.items },
+      null,
+    );
     open(node);
     const badges = all(body(node), '.badge').map((badge) => badge.textContent);
     assert.ok(badges.includes('input truncated by server'));
@@ -310,7 +359,7 @@ describe('tool card', () => {
     const asking = { ...transcript.items, 't:inner': { ...inner, requestId: 'r1', rev: 1 } };
     const first = renderToolCard(
       toolItem(transcript, 't:agent'),
-      { cwd: '/work', items: asking },
+      { cwd: '/work', liveTasks: new Set(), items: asking },
       null,
     );
     open(first);
@@ -321,7 +370,7 @@ describe('tool card', () => {
     };
     const second = renderToolCard(
       toolItem(transcript, 't:agent'),
-      { cwd: '/work', items: approved },
+      { cwd: '/work', liveTasks: new Set(), items: approved },
       first,
     );
     open(second);

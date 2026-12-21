@@ -9,7 +9,7 @@
 /** @typedef {ItemBase & {kind: 'user', uuid: string, text: string, images: ImageInfo[], files: FileMeta[], ts: number}} UserItem */
 /** @typedef {ItemBase & {kind: 'text', uuid: string|null, text: string, streaming: boolean, parentToolUseId: string|null}} TextItem */
 /** @typedef {ItemBase & {kind: 'thinking', uuid: string, text: string}} ThinkingItem */
-/** @typedef {{isError: boolean, text: string, patch: PatchHunk[]|null, truncated: boolean}} ToolResult */
+/** @typedef {{isError: boolean, text: string, patch: PatchHunk[]|null, truncated: boolean, backgroundTaskId: string|null}} ToolResult */
 /**
  * @typedef {ItemBase & {kind: 'tool', uuid: string|null, toolUseId: string, name: string,
  *   input: Record<string, unknown>, parentToolUseId: string|null, result: ToolResult|null,
@@ -306,6 +306,7 @@ function reduceEvent(draft, event) {
           text: event.text,
           patch: event.patch,
           truncated: event.truncated === true,
+          backgroundTaskId: event.backgroundTaskId,
         },
       });
       break;
