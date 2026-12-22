@@ -1,7 +1,7 @@
 import { request as httpRequest } from 'node:http';
 import { connect } from 'node:net';
 
-export const LOCAL_HOST = 'localhost:33044';
+export const LOCAL_HOST = '127.0.0.1:33044';
 
 /**
  * @param {string} socketPath

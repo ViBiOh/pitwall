@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
-import { event, summary } from '../helpers/events.js';
+import { event, summary } from '../helpers/wire-events.js';
 import { waitFor } from '../../helpers/wait.js';
 import { LIMITS } from '../helpers/limits.js';
 import { all, fakeEvent, focused, installDom, one, trackObjectUrls } from './dom.js';
 import { INFO, run, sessionState, unstartedState } from './state.js';
 
-/** @typedef {import('../../../src/web/js/lib/store.js').AppState} AppState */
+/** @typedef {import('../../../src/web/js/lib/state.js').AppState} AppState */
 
 installDom();
 const { createComposer } = await import('../../../src/web/js/ui/composer.js');
@@ -388,7 +388,7 @@ describe('pasting and dropping images', () => {
   });
 
   it('still keeps the browser from opening a drop it cannot attach', async () => {
-    show(sessionState([{ type: 'ui/help', open: true }]));
+    show(sessionState([{ type: 'ui/open', name: 'help', open: true }]));
     const event = drop([png()]);
     assert.equal(sliceSpy.mock.callCount(), 0);
     assert.equal(event.defaultPrevented, true);
@@ -800,7 +800,7 @@ describe('earlier messages', () => {
     press('ArrowUp');
     show(
       run(
-        [{ type: 'route/changed', route: { view: 'session', id: 'n1' } }],
+        [{ type: 'route/changed', value: { view: 'session', id: 'n1' } }],
         withPrompts(['first', 'second']),
       ),
     );

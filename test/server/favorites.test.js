@@ -6,14 +6,14 @@ import { MAX_FAVORITES } from '../../src/server/constants.js';
 import { loadFavorites } from '../../src/server/favorites.js';
 import { createProjectRoot } from '../../src/server/project-root.js';
 import { makeTmpDir } from '../helpers/tmp.js';
+import { createRecordingLogger } from '../helpers/log.js';
 
 /** @param {import('node:test').TestContext} t */
 async function setup(t) {
   const home = await makeTmpDir(t);
   const config = join(home, '.config', 'pitwall');
   await mkdir(config, { recursive: true });
-  /** @type {string[]} */
-  const warnings = [];
+  const { log, warnings } = createRecordingLogger();
   return {
     home,
     config,
@@ -26,7 +26,7 @@ async function setup(t) {
         flags,
         env: { HOME: home, ...env },
         root: createProjectRoot(home),
-        log: { warn: (message) => warnings.push(message) },
+        log,
       }),
   };
 }

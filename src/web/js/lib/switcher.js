@@ -2,7 +2,7 @@ import { SWITCHER_MAX_ENTRIES } from '../constants.js';
 import { groupByProject } from './projects.js';
 import { listedSessions, serverProjects } from './selectors.js';
 
-/** @typedef {import('./store.js').AppState} AppState */
+/** @typedef {import('./state.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').SessionStatus} SessionStatus */
 /**
  * @typedef {object} SwitcherEntry

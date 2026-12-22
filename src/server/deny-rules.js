@@ -28,6 +28,14 @@ function shellSpellings(path, home) {
 }
 
 /**
+ * @param {string} path
+ * @param {string} home
+ * @returns {string[]}
+ */
+const bashRules = (path, home) =>
+  shellSpellings(path, home).map((spelling) => `Bash(*${spelling}*)`);
+
+/**
  * Deny rules that keep the agent away from the token and the socket, from the commands that mint
  * a login link, and from rewriting the favorites file that the next start trusts. This is defense in depth (a shell can still build a
  * path some other way), not a sandbox.
@@ -38,13 +46,13 @@ export function buildDenyRules({ stateRoot, configDir, socketPath, home }) {
   const rules = [
     ...FILE_TOOLS.map((tool) => `${tool}(${absoluteRule(stateRoot)}/**)`),
     ...WRITE_TOOLS.map((tool) => `${tool}(${absoluteRule(configDir)}/**)`),
-    ...shellSpellings(stateRoot, home).map((spelling) => `Bash(*${spelling}*)`),
-    ...shellSpellings(configDir, home).map((spelling) => `Bash(*${spelling}*)`),
+    ...bashRules(stateRoot, home),
+    ...bashRules(configDir, home),
     ...COMMAND_RULES,
   ];
   if (socketPath && !isInside(stateRoot, socketPath)) {
     rules.push(...FILE_TOOLS.map((tool) => `${tool}(${absoluteRule(socketPath)})`));
-    rules.push(...shellSpellings(socketPath, home).map((spelling) => `Bash(*${spelling}*)`));
+    rules.push(...bashRules(socketPath, home));
   }
   return rules;
 }

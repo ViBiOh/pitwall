@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { mcpSummary, sameServers, statusLabel, statusTone } from '../../src/web/js/lib/mcp.js';
+import {
+  mcpSummary,
+  SHOWN_SERVER_FIELDS,
+  statusLabel,
+  statusTone,
+} from '../../src/web/js/lib/mcp.js';
+import { sameRows } from '../../src/web/js/lib/rows.js';
 
 /** @typedef {import('../../src/protocol.js').McpServerView} McpServerView */
 
@@ -16,7 +22,7 @@ const server = (name, status, extra = {}) => ({ name, status, toolCount: 0, ...e
 describe('mcp status', () => {
   const tones = new Map([
     ['connected', 'ok'],
-    ['failed', 'bad'],
+    ['failed', 'danger'],
     ['needs-auth', 'warn'],
     ['pending', 'warn'],
     ['disabled', 'none'],
@@ -68,7 +74,7 @@ describe('mcpSummary', () => {
       'failure beats waiting',
       {
         servers: [server('a', 'failed'), server('b', 'pending'), server('c', 'connected')],
-        tone: 'bad',
+        tone: 'danger',
         label: '1 of 3 MCP servers failed',
       },
     ],
@@ -86,7 +92,7 @@ describe('mcpSummary', () => {
   }
 });
 
-describe('sameServers', () => {
+describe('sameRows of servers', () => {
   const base = server('db', 'connected', { source: 'user', toolCount: 3, transport: 'stdio' });
   const cases = new Map([
     ['equal lists', [[base], [{ ...base }], true]],
@@ -102,7 +108,11 @@ describe('sameServers', () => {
   for (const [name, [left, right, want]] of cases) {
     it(name, () =>
       assert.equal(
-        sameServers(/** @type {McpServerView[]} */ (left), /** @type {McpServerView[]} */ (right)),
+        sameRows(
+          /** @type {McpServerView[]} */ (left),
+          /** @type {McpServerView[]} */ (right),
+          SHOWN_SERVER_FIELDS,
+        ),
         want,
       ),
     );

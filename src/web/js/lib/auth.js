@@ -1,7 +1,6 @@
-import { HTTP_TOO_MANY_REQUESTS, HTTP_UNAUTHORIZED } from '../constants.js';
-import { ApiError } from '../net/api.js';
-
-export const TOKEN_KEY = 'pitwall.token';
+import { CODE_INVALID_CODE, HTTP_TOO_MANY_REQUESTS, HTTP_UNAUTHORIZED } from '../constants.js';
+import { explain, isApiError } from '../net/api.js';
+import { STORAGE_KEYS } from './storage-keys.js';
 
 export const LOGIN_EXPIRED =
   'This login link expired or was already used. Run `make url` on the server for a new one.';
@@ -24,13 +23,13 @@ export function loginCodeIn(value) {
  * @returns {string}
  */
 function loginMessage(err) {
-  if (!(err instanceof ApiError)) {
-    return 'Something went wrong';
-  }
-  if (err.status === HTTP_UNAUTHORIZED || err.code === 'invalid_code') {
+  if (
+    isApiError(err, { status: HTTP_UNAUTHORIZED }) ||
+    isApiError(err, { code: CODE_INVALID_CODE })
+  ) {
     return LOGIN_EXPIRED;
   }
-  return err.status === HTTP_TOO_MANY_REQUESTS ? THROTTLED : err.message;
+  return isApiError(err, { status: HTTP_TOO_MANY_REQUESTS }) ? THROTTLED : explain(err);
 }
 
 /**
@@ -47,7 +46,7 @@ export function createAuth({ prefs, redeem }) {
     token: () => current,
     /** @returns {boolean} whether a token was stored */
     restore() {
-      current = prefs.read(TOKEN_KEY);
+      current = prefs.read(STORAGE_KEYS.token);
       return current !== null;
     },
     /**
@@ -61,7 +60,7 @@ export function createAuth({ prefs, redeem }) {
       try {
         const { token } = await redeem(code);
         current = token;
-        prefs.write(TOKEN_KEY, token);
+        prefs.write(STORAGE_KEYS.token, token);
         return { ok: true };
       } catch (err) {
         return { ok: false, message: loginMessage(err) };
@@ -69,11 +68,11 @@ export function createAuth({ prefs, redeem }) {
     },
     signOut() {
       current = null;
-      prefs.remove(TOKEN_KEY);
+      prefs.remove(STORAGE_KEYS.token);
     },
     /** @returns {'same'|'changed'|'removed'} what another tab did to the stored token */
     sync() {
-      const stored = prefs.read(TOKEN_KEY);
+      const stored = prefs.read(STORAGE_KEYS.token);
       if (stored === current) {
         return 'same';
       }

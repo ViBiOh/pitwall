@@ -2,16 +2,14 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { PID_FILE_NAME } from '../../src/server/constants.js';
 import {
-  pidFilePath,
   readServerPid,
   readStartTime,
   removePidFile,
   writePidFile,
 } from '../../src/server/pid-file.js';
+import { statePaths } from '../../src/server/state-paths.js';
 import { makeTmpDir } from '../helpers/tmp.js';
 
 const BIN = '/srv/pitwall/bin/pitwall.js';
@@ -32,36 +30,35 @@ test('writePidFile leaves a private record of the server and no temporary file',
     pid: 4242,
     startTime: async () => STARTED,
   });
-  assert.equal(pidFilePath(dir), join(dir, PID_FILE_NAME));
-  assert.deepEqual(JSON.parse(await readFile(pidFilePath(dir), 'utf8')), {
+  assert.deepEqual(JSON.parse(await readFile(statePaths(dir).pid, 'utf8')), {
     pid: 4242,
     start: STARTED,
     bin: BIN,
     instance: 'work',
   });
-  assert.equal((await stat(pidFilePath(dir))).mode & 0o777, 0o600);
-  assert.deepEqual(await readdir(dir), [PID_FILE_NAME]);
+  assert.equal((await stat(statePaths(dir).pid)).mode & 0o777, 0o600);
+  assert.deepEqual(await readdir(dir), ['pitwall.pid']);
   await writePidFile(dir, { bin: BIN, instance: null, pid: 4243, startTime: async () => null });
-  assert.deepEqual(JSON.parse(await readFile(pidFilePath(dir), 'utf8')), {
+  assert.deepEqual(JSON.parse(await readFile(statePaths(dir).pid, 'utf8')), {
     pid: 4243,
     start: null,
     bin: BIN,
     instance: null,
   });
-  assert.deepEqual(await readdir(dir), [PID_FILE_NAME]);
+  assert.deepEqual(await readdir(dir), ['pitwall.pid']);
 });
 
 test('writePidFile leaves no temporary file when the pid file cannot be replaced', async (t) => {
   const dir = await makeTmpDir(t);
-  await mkdir(pidFilePath(dir));
+  await mkdir(statePaths(dir).pid);
   await assert.rejects(writePidFile(dir, { bin: BIN, instance: null }), { code: /^E/ });
-  assert.deepEqual(await readdir(dir), [PID_FILE_NAME]);
+  assert.deepEqual(await readdir(dir), ['pitwall.pid']);
 });
 
 test('writePidFile records the running process by default', async (t) => {
   const dir = await makeTmpDir(t);
   await writePidFile(dir, { bin: BIN, instance: null });
-  const written = JSON.parse(await readFile(pidFilePath(dir), 'utf8'));
+  const written = JSON.parse(await readFile(statePaths(dir).pid, 'utf8'));
   assert.equal(written.pid, process.pid);
   assert.equal(written.start, await readStartTime(process.pid));
   assert.deepEqual(await readServerPid(dir, { bin: BIN, instance: null }), {
@@ -81,11 +78,11 @@ test('removePidFile only removes a file that still names the pid', async (t) => 
   for (const [name, { content, removed }] of Object.entries(cases)) {
     const dir = await makeTmpDir(t);
     if (content !== null) {
-      await writeFile(pidFilePath(dir), content);
+      await writeFile(statePaths(dir).pid, content);
     }
     await removePidFile(dir, 4242);
     const left = await readdir(dir);
-    assert.deepEqual(left, removed ? [] : [PID_FILE_NAME], name);
+    assert.deepEqual(left, removed ? [] : ['pitwall.pid'], name);
   }
 });
 
@@ -226,7 +223,7 @@ test('readServerPid trusts a pid only while the process started when the server 
   for (const [name, { content, now, instance = null, expected }] of Object.entries(cases)) {
     const dir = await makeTmpDir(t);
     if (content !== null) {
-      await writeFile(pidFilePath(dir), content);
+      await writeFile(statePaths(dir).pid, content);
     }
     /** @type {number[]} */
     const asked = [];
@@ -255,7 +252,7 @@ test('readServerPid asks for the start time only when the record could match', a
   };
   for (const [name, content] of Object.entries(cases)) {
     const dir = await makeTmpDir(t);
-    await writeFile(pidFilePath(dir), content);
+    await writeFile(statePaths(dir).pid, content);
     const result = await readServerPid(dir, {
       bin: BIN,
       instance: null,

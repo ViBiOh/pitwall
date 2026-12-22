@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
 import { all, fakeEvent, focused, installDom, one, pause } from './dom.js';
+import { overlayContract } from './overlay-contract.js';
 
 installDom();
 const { createDeleteDialog } = await import('../../../src/web/js/ui/delete-dialog.js');
 
-/** @typedef {import('../../../src/web/js/lib/store.js').Dialog} Dialog */
+/** @typedef {import('../../../src/web/js/lib/state.js').Dialog} Dialog */
 
 /** @type {Dialog} */
 const DIALOG = { kind: 'delete', id: 's-1', title: 'Fix the flaky test', cwd: '/work/app' };
@@ -60,6 +61,15 @@ beforeEach(() => {
 });
 
 describe('delete confirmation', () => {
+  overlayContract(() => ({
+    el: dialog.el,
+    panel: form(),
+    open: () => dialog.update(DIALOG),
+    close: () => dialog.update(null),
+    closeRequests: () => cancelled,
+    fallbacks: () => fallbacks,
+  }));
+
   it('stays hidden unless a delete dialog is open', () => {
     dialog.update(null);
     assert.equal(dialog.el.hidden, true);
@@ -168,27 +178,6 @@ describe('delete confirmation', () => {
     assert.equal(focused(), deleteButton());
   });
 
-  it('gives focus back to what opened it', () => {
-    dialog.update(null);
-    const opener = document.createElement('button');
-    opener.focus();
-    dialog.update(DIALOG);
-    assert.equal(focused(), cancelButton());
-    dialog.update(null);
-    assert.equal(focused(), opener);
-  });
-
-  it('stays open when a press that began inside the dialog ends on the backdrop', () => {
-    form().dispatchEvent(fakeEvent('pointerdown', { target: form() }));
-    dialog.el.dispatchEvent(fakeEvent('click', { target: dialog.el }));
-    assert.equal(cancelled, 0);
-  });
-
-  it('stays open when a click on the backdrop has no press of its own', () => {
-    dialog.el.dispatchEvent(fakeEvent('click', { target: dialog.el }));
-    assert.equal(cancelled, 0);
-  });
-
   describe('a session that was active in the last two minutes', () => {
     beforeEach(async () => {
       complaint = {
@@ -235,17 +224,5 @@ describe('delete confirmation', () => {
       [deleteButton().textContent, one(dialog.el, '.dialog-error').hidden],
       ['Delete', true],
     );
-  });
-
-  it('hands focus to a stable element when what opened it is gone', () => {
-    dialog.update(null);
-    const container = document.createElement('div');
-    const opener = document.createElement('button');
-    container.appendChild(opener);
-    opener.focus();
-    dialog.update(DIALOG);
-    opener.remove();
-    dialog.update(null);
-    assert.equal(fallbacks, 1);
   });
 });

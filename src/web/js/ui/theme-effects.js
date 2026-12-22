@@ -2,8 +2,8 @@ import { WAKE_EFFECT_MS } from '../constants.js';
 import { createTimer } from '../lib/timer.js';
 import { DEFAULT_THEME, currentTheme, isWakeCall, pickReply } from '../lib/theme.js';
 
-/** @typedef {import('../lib/store.js').AppState} AppState */
-/** @typedef {import('../lib/store.js').Action} Action */
+/** @typedef {import('../lib/state.js').AppState} AppState */
+/** @typedef {import('../lib/state.js').Action} Action */
 
 /**
  * What a theme does to the page itself: its id on the root element, the colour of the browser
@@ -36,7 +36,7 @@ export function createThemeEffects({ root, doc, getState, dispatch, timers, rand
       endWake();
       const shown = theme ?? DEFAULT_THEME.id;
       root.dataset.theme = shown;
-      dispatch({ type: 'theme/changed', theme: shown });
+      dispatch({ type: 'theme/changed', value: shown });
     },
     // The theme colors arrive with the server info, after the theme itself is shown
     syncColor() {

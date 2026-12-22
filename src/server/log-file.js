@@ -7,23 +7,19 @@ import {
   renameSync,
   writeSync,
 } from 'node:fs';
-import { join } from 'node:path';
 import {
-  GROUP_OTHER_ACCESS,
   LOG_FILE_KEEP,
   LOG_FILE_MAX_BYTES,
-  LOG_FILE_NAME,
   LOG_FILE_RETRY_MAX_MS,
   LOG_FILE_RETRY_MS,
   PRIVATE_FILE_MODE,
 } from './constants.js';
+import { isErrno } from './errors.js';
+import { assertOwned, isExposed } from './private-fs.js';
 
 // O_NOFOLLOW: a planted symlink cannot redirect the log somewhere else
 const OPEN_FLAGS =
   constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW;
-
-/** @param {string} stateDir */
-export const logFilePath = (stateDir) => join(stateDir, LOG_FILE_NAME);
 
 /**
  * @param {string} path
@@ -33,10 +29,8 @@ function openPrivate(path) {
   const descriptor = openSync(path, OPEN_FLAGS, PRIVATE_FILE_MODE);
   try {
     const stats = fstatSync(descriptor);
-    if (!stats.isFile() || stats.uid !== process.getuid?.()) {
-      throw new Error(`${path} must be a regular file owned by you`);
-    }
-    if ((stats.mode & GROUP_OTHER_ACCESS) !== 0) {
+    assertOwned(stats, path, 'file');
+    if (isExposed(stats)) {
       fchmodSync(descriptor, PRIVATE_FILE_MODE);
     }
     return { descriptor, size: stats.size };
@@ -55,7 +49,7 @@ function rotate(path, keep) {
     try {
       renameSync(index === 1 ? path : `${path}.${index - 1}`, `${path}.${index}`);
     } catch (err) {
-      if (/** @type {NodeJS.ErrnoException} */ (err).code !== 'ENOENT') {
+      if (!isErrno(err, 'ENOENT')) {
         throw err;
       }
     }

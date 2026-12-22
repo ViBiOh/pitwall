@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { initialState } from '../../src/web/js/lib/store.js';
-import { createStreamController } from '../../src/web/js/lib/stream-controller.js';
-import { summary } from './helpers/events.js';
+import { initialState } from '../../src/web/js/lib/state.js';
+import { createStreamController, needsNewStream } from '../../src/web/js/lib/stream-controller.js';
+import { summary } from './helpers/wire-events.js';
 
 /** @typedef {Parameters<Parameters<typeof createStreamController>[0]['open']>[0]} Options */
 
@@ -106,7 +106,7 @@ describe('createStreamController', () => {
     current.onFrame({ event: 'new', data: '', id: '' });
     current.onState('reconnecting');
     assert.deepEqual(log, ['frame:new']);
-    assert.deepEqual(dispatched, [{ type: 'stream/state', state: 'reconnecting' }]);
+    assert.deepEqual(dispatched, [{ type: 'connection/changed', value: 'reconnecting' }]);
   });
 
   it('hands an unauthorized stream to the owner instead of the store', () => {
@@ -152,4 +152,30 @@ describe('createStreamController', () => {
     controller.sync();
     assert.equal(opened.length, 2);
   });
+});
+
+describe('needsNewStream', () => {
+  /** @typedef {Parameters<typeof needsNewStream>} StreamArgs */
+  /** @type {StreamArgs[0]} */
+  const steady = { open: true, sessionId: 'a', trace: false, gone: false };
+  /** @type {StreamArgs[1]} */
+  const same = { sessionId: 'a', trace: false };
+  /** @type {Record<string, [StreamArgs[0], StreamArgs[1], string[], boolean]>} */
+  const cases = {
+    'nothing changed': [steady, same, ['a'], false],
+    'no stream yet': [{ ...steady, open: false }, same, [], true],
+    'another session on screen': [steady, { ...same, sessionId: 'b' }, ['a', 'b'], true],
+    'trace toggled': [steady, { ...same, trace: true }, ['a'], true],
+    'gone and still gone': [{ ...steady, gone: true }, same, [], false],
+    'gone, then resumed': [{ ...steady, gone: true }, same, ['a'], true],
+    'home view after a gone session': [
+      { ...steady, sessionId: null, gone: true },
+      { sessionId: null, trace: false },
+      ['a'],
+      false,
+    ],
+  };
+  for (const [name, [current, wanted, liveIds, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(needsNewStream(current, wanted, liveIds), want));
+  }
 });

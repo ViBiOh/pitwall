@@ -1,10 +1,11 @@
 import { ICON_SMALL, MCP_TICK_MS } from '../constants.js';
-import { hostOf, revealInvisible, safeHref } from '../lib/format.js';
+import { hostOf, plural, revealInvisible, safeHref } from '../lib/format.js';
 import { statusLabel, statusTone } from '../lib/mcp.js';
 import { IDLE, flowKey, nextFlow } from '../lib/mcp-flow.js';
 import { copyButton } from './copy-button.js';
 import { make, reconcile, resetReconcile, setChildren } from './dom.js';
 import { icon } from './icons.js';
+import { createPopover } from './popover.js';
 
 /** @typedef {import('../../../protocol.js').McpServerView} McpServerView */
 /** @typedef {import('../lib/mcp-flow.js').Flow} Flow */
@@ -29,19 +30,11 @@ const TERMINAL_STEPS = [
 export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSignOut }) {
   const summary = make('p', { class: 'muted mcp-summary' });
   const list = make('ul', { class: 'mcp-list' });
-  const root = make(
-    'div',
-    {
-      class: 'popover mcp-panel',
-      role: 'dialog',
-      'aria-label': 'MCP servers',
-      tabindex: -1,
-      hidden: true,
-    },
-    make('h2', { class: 'popover-title' }, 'MCP servers'),
-    summary,
-    list,
-  );
+  const popover = createPopover({
+    title: 'MCP servers',
+    className: 'mcp-panel',
+    children: [summary, list],
+  });
 
   /** @type {McpServerView[]} */
   let servers = [];
@@ -349,7 +342,7 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
     const signingOut = working === 'signout';
     const meta = [
       server.source === undefined ? null : revealInvisible(server.source),
-      `${server.toolCount} ${server.toolCount === 1 ? 'tool' : 'tools'}`,
+      plural(server.toolCount, 'tool'),
     ].filter((part) => part !== null);
     const problem = problems.get(name);
     const canSignIn = server.status === 'needs-auth' && server.signIn === 'browser';
@@ -359,11 +352,11 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
       make(
         'div',
         { class: 'mcp-head' },
-        make('span', { class: `mcp-dot mcp-${statusTone(server.status)}`, 'aria-hidden': 'true' }),
+        make('span', { class: `mcp-dot tone-${statusTone(server.status)}`, 'aria-hidden': 'true' }),
         make('span', { class: 'mcp-name' }, revealInvisible(name)),
         make(
           'span',
-          { class: `chip mcp-badge mcp-badge-${statusTone(server.status)}` },
+          { class: `chip mcp-badge tone-${statusTone(server.status)}` },
           statusLabel(server.status),
         ),
       ),
@@ -506,14 +499,15 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
   let ticker = null;
 
   return {
-    el: root,
+    el: popover.el,
     /**
-     * @param {string} sessionId
-     * @param {McpServerView[]} current
-     * @param {boolean} open
-     * @param {string} label summary line for the header
+     * @param {object} view
+     * @param {boolean} view.open
+     * @param {string} view.sessionId
+     * @param {McpServerView[]} view.servers
+     * @param {string} view.label summary line for the header
      */
-    update(sessionId, current, open, label) {
+    update({ open, sessionId, servers: current, label }) {
       if (sessionId !== shownFor) {
         shownFor = sessionId;
         for (const timer of expiries.values()) {
@@ -528,8 +522,6 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
         servers = [];
         resetReconcile(list);
       }
-      const wasHidden = root.hidden;
-      root.hidden = !open;
       shownOpen = open;
       servers = current;
       for (const server of current) {
@@ -548,14 +540,10 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
         clearInterval(ticker);
         ticker = null;
       }
-      if (!open) {
-        return;
-      }
-      setChildren(summary, label);
-      draw();
-      if (wasHidden) {
-        root.focus();
-      }
+      popover.toggle(open, () => {
+        setChildren(summary, label);
+        draw();
+      });
     },
   };
 }

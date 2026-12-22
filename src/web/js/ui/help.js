@@ -1,5 +1,5 @@
 import { make } from './dom.js';
-import { createOverlay, dialogHead } from './overlay.js';
+import { createDialog } from './overlay.js';
 import { ALLOW_KEYS, ALT, CLOSE_KEYS, DELETE_KEYS, IS_APPLE, KEYS, NEW_KEYS } from './platform.js';
 
 const SHIFT = IS_APPLE ? '⇧' : 'Shift+';
@@ -42,35 +42,36 @@ const SHORTCUTS = [
  * @param {() => void} deps.fallbackFocus takes the focus when the control that opened the help is gone
  */
 export function createHelp({ onClose, fallbackFocus }) {
-  const head = dialogHead({ title: 'Keyboard shortcuts', id: 'help-heading', onClose });
-  const panel = make(
-    'div',
-    { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'help-heading' },
-    head.el,
-    make(
-      'table',
-      { class: 'shortcuts' },
+  const dialog = createDialog({
+    name: 'help',
+    title: 'Keyboard shortcuts',
+    onClose,
+    fallbackFocus,
+    children: [
       make(
-        'tbody',
-        null,
-        SHORTCUTS.map(([keys, label]) =>
-          make(
-            'tr',
-            null,
-            make('th', null, make('span', { class: 'kbd' }, keys)),
-            make('td', null, label),
+        'table',
+        { class: 'shortcuts' },
+        make(
+          'tbody',
+          null,
+          SHORTCUTS.map(([keys, label]) =>
+            make(
+              'tr',
+              null,
+              make('th', null, make('span', { class: 'kbd' }, keys)),
+              make('td', null, label),
+            ),
           ),
         ),
       ),
-    ),
-  );
-  const overlay = createOverlay({ panel, onClose, fallbackFocus });
+    ],
+  });
   return {
-    el: overlay.el,
+    el: dialog.el,
     /** @param {boolean} open */
     update(open) {
-      if (overlay.toggle(open) === 'opened') {
-        head.closeButton.focus();
+      if (dialog.toggle(open) === 'opened') {
+        dialog.closeButton?.focus();
       }
     },
   };

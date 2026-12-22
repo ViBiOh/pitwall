@@ -7,7 +7,7 @@ import {
   MARKDOWN_WORK_BASE,
   MARKDOWN_WORK_PER_CHAR,
 } from '../../src/web/js/constants.js';
-import { parseMarkdown, splitLinks, splitWritten } from '../../src/web/js/lib/markdown.js';
+import { parseMarkdown } from '../../src/web/js/lib/markdown.js';
 import { renderMarkdown } from '../../src/web/js/lib/markdown-dom.js';
 import { createFakeDoc, elementsOf, textOf } from './helpers/fake-doc.js';
 
@@ -61,7 +61,7 @@ function render(src) {
 
 /**
  * @param {string} src
- * @returns {import('../../src/web/js/lib/markdown.js').Inline[]}
+ * @returns {import('../../src/web/js/lib/markdown-inline.js').Inline[]}
  */
 function firstInlines(src) {
   const [block] = parseMarkdown(src);
@@ -266,7 +266,7 @@ describe('markdown structure', () => {
     );
   });
 
-  /** @type {Record<string, [string, import('../../src/web/js/lib/markdown.js').Inline[]]>} */
+  /** @type {Record<string, [string, import('../../src/web/js/lib/markdown-inline.js').Inline[]]>} */
   const emphasis = {
     'snake_case_word stays literal': [
       'snake_case_word',
@@ -517,151 +517,5 @@ describe('renderMarkdown', () => {
       decorateCode: (_head, code) => seen.push(code.text),
     });
     assert.deepEqual(seen, ['x']);
-  });
-});
-
-describe('splitLinks', () => {
-  it('finds the links a reply would link, and leaves the rest as written', () => {
-    const cases = {
-      'no link': ['just text', [{ kind: 'text', value: 'just text' }]],
-      'a link between words': [
-        'see https://example.com/a?b=1 now',
-        [
-          { kind: 'text', value: 'see ' },
-          { kind: 'link', href: 'https://example.com/a?b=1' },
-          { kind: 'text', value: ' now' },
-        ],
-      ],
-      'trailing punctuation stays text': [
-        'go to http://example.com.',
-        [
-          { kind: 'text', value: 'go to ' },
-          { kind: 'link', href: 'http://example.com' },
-          { kind: 'text', value: '.' },
-        ],
-      ],
-      'a closing parenthesis outside the link': [
-        '(https://example.com/x)',
-        [
-          { kind: 'text', value: '(' },
-          { kind: 'link', href: 'https://example.com/x' },
-          { kind: 'text', value: ')' },
-        ],
-      ],
-      'two links on two lines': [
-        'https://a.example\nhttps://b.example',
-        [
-          { kind: 'link', href: 'https://a.example' },
-          { kind: 'text', value: '\n' },
-          { kind: 'link', href: 'https://b.example' },
-        ],
-      ],
-      'glued to a word': [
-        'xhttps://example.com',
-        [{ kind: 'text', value: 'xhttps://example.com' }],
-      ],
-      'not a web address': [
-        'javascript:alert(1) http:',
-        [{ kind: 'text', value: 'javascript:alert(1) http:' }],
-      ],
-    };
-    for (const [name, [text, wanted]] of Object.entries(cases)) {
-      assert.deepEqual(splitLinks(/** @type {string} */ (text)), wanted, name);
-    }
-  });
-});
-
-describe('splitWritten', () => {
-  it('picks out fenced blocks, code spans and links, and keeps the rest as typed', () => {
-    /** @type {Record<string, [string, import('../../src/web/js/lib/markdown.js').WrittenPart[]]>} */
-    const cases = {
-      'plain text': ['just *text*', [{ kind: 'text', value: 'just *text*' }]],
-      'a code span': [
-        'run `npm test` now',
-        [
-          { kind: 'text', value: 'run ' },
-          { kind: 'code', value: 'npm test' },
-          { kind: 'text', value: ' now' },
-        ],
-      ],
-      'a longer run holding a backtick': ['``a ` b``', [{ kind: 'code', value: 'a ` b' }]],
-      'a backtick left open': ['it`s fine', [{ kind: 'text', value: 'it`s fine' }]],
-      'a link next to a span, never inside it': [
-        '`https://a.example` and https://b.example',
-        [
-          { kind: 'code', value: 'https://a.example' },
-          { kind: 'text', value: ' and ' },
-          { kind: 'link', href: 'https://b.example' },
-        ],
-      ],
-      'a fenced block between lines, without their line breaks': [
-        'try this:\n```bash\nls -la\n```\nthen tell me',
-        [
-          { kind: 'text', value: 'try this:' },
-          { kind: 'block', lang: 'bash', text: 'ls -la' },
-          { kind: 'text', value: 'then tell me' },
-        ],
-      ],
-      'a fence left open runs to the end': [
-        '```py\nprint(1)',
-        [{ kind: 'block', lang: 'py', text: 'print(1)' }],
-      ],
-      'a three backtick span on one line': [
-        'run ```ls``` now',
-        [
-          { kind: 'text', value: 'run ' },
-          { kind: 'code', value: 'ls' },
-          { kind: 'text', value: ' now' },
-        ],
-      ],
-      'fences glued to the code after some words': [
-        'it failed: ```Domain checks\n  1x https://a.example```\nany idea?',
-        [
-          { kind: 'text', value: 'it failed: ' },
-          { kind: 'block', lang: '', text: 'Domain checks\n  1x https://a.example' },
-          { kind: 'text', value: 'any idea?' },
-        ],
-      ],
-      'fences glued to code longer than a reply span': [
-        `it failed: \`\`\`${'line\n'.repeat(MARKDOWN_MAX_SPAN)}end\`\`\``,
-        [
-          { kind: 'text', value: 'it failed: ' },
-          { kind: 'block', lang: '', text: `${'line\n'.repeat(MARKDOWN_MAX_SPAN)}end` },
-        ],
-      ],
-      'fences glued to the code at the start of a line': [
-        'look:\n```first line\nsecond```',
-        [
-          { kind: 'text', value: 'look:' },
-          { kind: 'block', lang: '', text: 'first line\nsecond' },
-        ],
-      ],
-      'a fenced block pasted after some words': [
-        'try ```bash\nls -la\n```\nthen tell me',
-        [
-          { kind: 'text', value: 'try ' },
-          { kind: 'block', lang: 'bash', text: 'ls -la' },
-          { kind: 'text', value: 'then tell me' },
-        ],
-      ],
-      'a fenced block without a language pasted after some words': [
-        'try ```\nls\n```',
-        [
-          { kind: 'text', value: 'try ' },
-          { kind: 'block', lang: '', text: 'ls' },
-        ],
-      ],
-      'backticks mentioned before a fence': [
-        'use ``` to open one:\n```\nls\n```',
-        [
-          { kind: 'text', value: 'use ``` to open one:' },
-          { kind: 'block', lang: '', text: 'ls' },
-        ],
-      ],
-    };
-
-    for (const [name, [text, want]] of Object.entries(cases)) {
-      assert.deepEqual(splitWritten(text), want, name);
-    }
   });
 });

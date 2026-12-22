@@ -1,12 +1,12 @@
 import { MAX_QUEUED_BYTES, MAX_QUEUED_MESSAGES } from './constants.js';
 import { payloadBytes, toContent } from './attachments.js';
 import { DomainError } from './errors.js';
-import { blankShellResult } from './shell.js';
+import { blankShellResult, shellOutcome } from './shell-result.js';
 import { shellContent } from './shell-tags.js';
 
 /** @typedef {import('../protocol.js').Attachment} Attachment */
 /** @typedef {import('./event-log.js').EventInput} EventInput */
-/** @typedef {import('./shell.js').ShellResult} ShellResult */
+/** @typedef {import('./shell-result.js').ShellResult} ShellResult */
 /** @typedef {import('./shell.js').ShellRunner} ShellRunner */
 /**
  * A message the server keeps until Claude Code is done with what came before it: a `!` command,
@@ -17,17 +17,6 @@ import { shellContent } from './shell-tags.js';
 /** @typedef {{uuid: string, command: string, kill: () => void, cancelled: boolean}} RunningShell */
 
 const neverRan = () => blankShellResult({ cancelled: true });
-
-/** @param {ShellResult} result */
-function shellOutcome({ exitCode, signal, timedOut, cancelled }) {
-  if (cancelled) {
-    return 'cancelled';
-  }
-  if (timedOut) {
-    return 'timed out';
-  }
-  return exitCode === null ? `signal ${signal ?? 'unknown'}` : `exit ${exitCode}`;
-}
 
 /**
  * What the server keeps back from Claude Code: a `!` command waits for everything sent before it,

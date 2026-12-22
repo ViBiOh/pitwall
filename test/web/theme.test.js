@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { initialState, reducer } from '../../src/web/js/lib/store.js';
 import {
   DEFAULT_THEME,
   currentTheme,
@@ -10,21 +9,19 @@ import {
   productName,
   themeChoices,
 } from '../../src/web/js/lib/theme.js';
-import { INFO } from './dom/state.js';
+import { INFO, run } from './dom/state.js';
 
-/** @typedef {import('../../src/web/js/lib/store.js').Action} Action */
+/** @typedef {import('../../src/web/js/lib/state.js').Action} Action */
 
-/** @param {Action[]} actions */
-const stateOf = (actions) => actions.reduce(reducer, initialState);
 const loaded = /** @type {Action} */ ({ type: 'info/loaded', info: INFO, preferredMode: null });
 
 describe('theme', () => {
   it('offers Default first, then the themes of the server', () => {
     assert.deepEqual(
-      themeChoices(stateOf([loaded])).map((theme) => theme.id),
+      themeChoices(run([loaded])).map((theme) => theme.id),
       ['default', 'hud', 'snow'],
     );
-    assert.deepEqual(themeChoices(initialState), [DEFAULT_THEME]);
+    assert.deepEqual(themeChoices(run([])), [DEFAULT_THEME]);
   });
 
   const cases = {
@@ -35,13 +32,13 @@ describe('theme', () => {
   };
   for (const [name, { actions, theme, want }] of Object.entries(cases)) {
     it(`resolves ${name}`, () => {
-      const state = stateOf([...actions, { type: 'theme/changed', theme }]);
+      const state = run([...actions, { type: 'theme/changed', value: theme }]);
       assert.equal(currentTheme(state).id, want);
     });
   }
 
   it('names the product after the theme, pitwall by default', () => {
-    assert.deepEqual(themeChoices(stateOf([loaded])).map(productName), [
+    assert.deepEqual(themeChoices(run([loaded])).map(productName), [
       'pitwall',
       'JARVIS',
       'pitwall',

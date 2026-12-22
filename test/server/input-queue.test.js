@@ -34,3 +34,31 @@ test('pushing after close throws', () => {
   queue.close();
   assert.throws(() => queue.push(1), /closed/);
 });
+
+test('fail delivers what was pushed, then throws the error to the consumer', async () => {
+  const queue = createInputQueue();
+  queue.push('a');
+  const boom = new Error('boom');
+  queue.fail(boom);
+  const iterator = queue.iterable[Symbol.asyncIterator]();
+  assert.deepEqual(await iterator.next(), { value: 'a', done: false });
+  await assert.rejects(iterator.next(), boom);
+  assert.equal((await iterator.next()).done, true);
+});
+
+test('fail wakes a waiting consumer and refuses later pushes', async () => {
+  const queue = createInputQueue();
+  const iterator = queue.iterable[Symbol.asyncIterator]();
+  const waiting = iterator.next();
+  const boom = new Error('boom');
+  queue.fail(boom);
+  await assert.rejects(waiting, boom);
+  assert.throws(() => queue.push(1), /closed/);
+});
+
+test('fail after close changes nothing', async () => {
+  const queue = createInputQueue();
+  queue.close();
+  queue.fail(new Error('late'));
+  assert.equal((await queue.iterable[Symbol.asyncIterator]().next()).done, true);
+});

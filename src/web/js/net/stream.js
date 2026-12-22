@@ -1,6 +1,7 @@
 import {
   BACKOFF_JITTER,
   BACKOFF_MS,
+  CODE_TOO_MANY_STREAMS,
   HELLO_TIMEOUT_MS,
   HTTP_TOO_MANY_REQUESTS,
   HTTP_UNAUTHORIZED,
@@ -8,23 +9,10 @@ import {
   STREAM_STABLE_MS,
 } from '../constants.js';
 import { createSseParser } from '../lib/sse-parser.js';
+import { createTimer } from '../lib/timer.js';
 
 /** @typedef {import('../lib/sse-parser.js').SseFrame} SseFrame */
 /** @typedef {'connecting'|'open'|'reconnecting'|'unauthorized'|'refused'} StreamState refused means the server holds all the streams it allows */
-/**
- * @typedef {object} Timers
- * @property {(callback: () => void, millis: number) => ReturnType<typeof setTimeout>} setTimeout
- * @property {(handle: ReturnType<typeof setTimeout>) => void} clearTimeout
- * @property {() => number} random
- */
-
-/** @type {Timers} */
-const REAL_TIMERS = {
-  setTimeout: (callback, millis) => setTimeout(callback, millis),
-  clearTimeout: (handle) => clearTimeout(handle),
-  random: () => Math.random(),
-};
-
 /**
  * @param {string} data
  * @returns {number|null}
@@ -53,6 +41,7 @@ async function errorCodeOf(response) {
 }
 
 /**
+ * @template Handle
  * @param {object} options
  * @param {typeof fetch} options.fetch
  * @param {() => string|null} options.getToken
@@ -62,7 +51,7 @@ async function errorCodeOf(response) {
  * @param {(frame: SseFrame) => void} options.onFrame
  * @param {(state: StreamState) => void} options.onState
  * @param {(error: unknown) => void} options.onError reports a failure; a frame handler failure does not stop reading
- * @param {Timers} [options.timers]
+ * @param {import('../lib/timer.js').RandomTimers<Handle>} options.timers
  * @returns {{close: () => void}}
  */
 export function openStream({
@@ -74,7 +63,7 @@ export function openStream({
   onFrame,
   onState,
   onError,
-  timers = REAL_TIMERS,
+  timers,
 }) {
   const session = sessionId === null ? '' : `?session=${encodeURIComponent(sessionId)}`;
   const url = `/api/stream${session}${session !== '' && trace ? '&trace=1' : ''}`;
@@ -84,30 +73,12 @@ export function openStream({
   let stallMillis = HELLO_TIMEOUT_MS;
   /** @type {AbortController|null} */
   let controller = null;
-  /** @type {ReturnType<typeof setTimeout>|null} */
-  let stallTimer = null;
-  /** @type {ReturnType<typeof setTimeout>|null} */
-  let retryTimer = null;
-  /** @type {ReturnType<typeof setTimeout>|null} */
-  let stableTimer = null;
-
-  function clearStall() {
-    if (stallTimer !== null) {
-      timers.clearTimeout(stallTimer);
-      stallTimer = null;
-    }
-  }
-
-  function clearStable() {
-    if (stableTimer !== null) {
-      timers.clearTimeout(stableTimer);
-      stableTimer = null;
-    }
-  }
+  const stallTimer = createTimer(timers);
+  const retryTimer = createTimer(timers);
+  const stableTimer = createTimer(timers);
 
   function armStall() {
-    clearStall();
-    stallTimer = timers.setTimeout(() => controller?.abort(), stallMillis);
+    stallTimer.start(() => controller?.abort(), stallMillis);
   }
 
   function scheduleReconnect() {
@@ -118,7 +89,7 @@ export function openStream({
     const jitter = 1 - BACKOFF_JITTER + timers.random() * 2 * BACKOFF_JITTER;
     attempt++;
     onState('reconnecting');
-    retryTimer = timers.setTimeout(connect, Math.round(base * jitter));
+    retryTimer.start(connect, Math.round(base * jitter));
   }
 
   /** @param {SseFrame} frame */
@@ -142,7 +113,6 @@ export function openStream({
   }
 
   async function connect() {
-    retryTimer = null;
     if (closed) {
       return;
     }
@@ -167,16 +137,16 @@ export function openStream({
       const response = await doFetch(url, { headers, signal: attemptController.signal });
       if (response.status === HTTP_UNAUTHORIZED) {
         closed = true;
-        clearStall();
+        stallTimer.cancel();
         onState('unauthorized');
         return;
       }
       if (
         response.status === HTTP_TOO_MANY_REQUESTS &&
-        (await errorCodeOf(response)) === 'too_many_streams'
+        (await errorCodeOf(response)) === CODE_TOO_MANY_STREAMS
       ) {
         closed = true;
-        clearStall();
+        stallTimer.cancel();
         onState('refused');
         return;
       }
@@ -184,8 +154,7 @@ export function openStream({
         throw new Error(`stream status ${response.status}`);
       }
       onState('open');
-      stableTimer = timers.setTimeout(() => {
-        stableTimer = null;
+      stableTimer.start(() => {
         attempt = 0;
       }, STREAM_STABLE_MS);
       const parser = createSseParser(handleFrame);
@@ -205,8 +174,8 @@ export function openStream({
         onError(error);
       }
     }
-    clearStall();
-    clearStable();
+    stallTimer.cancel();
+    stableTimer.cancel();
     attemptController.abort();
     await reader?.cancel().catch(() => undefined);
     scheduleReconnect();
@@ -217,11 +186,9 @@ export function openStream({
   return {
     close() {
       closed = true;
-      clearStall();
-      clearStable();
-      if (retryTimer !== null) {
-        timers.clearTimeout(retryTimer);
-      }
+      stallTimer.cancel();
+      stableTimer.cancel();
+      retryTimer.cancel();
       controller?.abort();
     },
   };

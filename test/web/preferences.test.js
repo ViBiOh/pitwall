@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { createPreferences } from '../../src/web/js/lib/preferences.js';
+import { createBrowserPreferences, createPreferences } from '../../src/web/js/lib/preferences.js';
 
 /**
  * @param {{get?: boolean, set?: boolean, remove?: boolean}} [broken]
@@ -82,6 +82,27 @@ describe('preferences', () => {
   it('removes even when the storage throws', () => {
     const prefs = createPreferences(fakeStorage({ remove: true }).storage);
     prefs.write('k', 'v');
+    assert.doesNotThrow(() => prefs.remove('k'));
+  });
+});
+
+describe('browser preferences', () => {
+  it('reads the storage through the getter on every access', () => {
+    const { storage, data } = fakeStorage();
+    const prefs = createBrowserPreferences(() => storage);
+    prefs.write('k', 'v');
+    assert.equal(data.get('k'), 'v');
+    assert.equal(prefs.read('k'), 'v');
+    prefs.remove('k');
+    assert.equal(data.has('k'), false);
+  });
+
+  it('falls back to memory when the storage global cannot be read', () => {
+    const prefs = createBrowserPreferences(() => {
+      throw new Error('blocked');
+    });
+    prefs.write('k', 'v');
+    assert.equal(prefs.read('k'), 'v');
     assert.doesNotThrow(() => prefs.remove('k'));
   });
 });

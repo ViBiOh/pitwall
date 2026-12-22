@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { MAX_QUEUED_BYTES, MAX_SESSIONS } from '../../src/server/constants.js';
 import { isDomainError } from '../helpers/errors.js';
-import { eventsOf } from '../helpers/events.js';
+import { eventsOf } from '../helpers/session-events.js';
 import { ROOT_DIR, WORK_DIR, setupManager } from '../helpers/manager.js';
 import { makeTmpDir } from '../helpers/tmp.js';
 import { init, result } from '../helpers/sdk-fixtures.js';
@@ -35,7 +35,7 @@ const assistantMessage = (uuid, text) => ({
   parent_tool_use_id: null,
 });
 
-/** @param {Parameters<typeof import('../helpers/fake-agent.js').createFakeAgent>[0]} [agentOptions] */
+/** @param {import('../helpers/fake-agent.js').FakeAgentOptions} [agentOptions] */
 const setup = (agentOptions) => setupManager({ agentOptions });
 
 const pastEntry = { sessionId: OLD_ID, summary: 'Old chat', lastModified: 5, cwd: WORK_DIR };
@@ -494,6 +494,21 @@ test('closeAll while a create is in flight spawns nothing and fails the create',
     assert.deepEqual(ctx.manager.ids(), new Set(), name);
     ctx.manager.lock(OLD_ID)();
   }
+});
+
+test('the last free slot goes to one of two creates that passed the first check together', async () => {
+  const ctx = /** @type {any} */ (setupManager());
+  for (let i = 0; i < MAX_SESSIONS - 1; i += 1) {
+    await ctx.manager.create({});
+  }
+  const held = holdCall(ctx.root, 'resolve', 1);
+  const first = ctx.manager.create({});
+  await waitFor(() => held.reached, 'the first create to stop at its directory check');
+  const second = await ctx.manager.create({});
+  held.open();
+  await assert.rejects(first, isDomainError('too_many_sessions'));
+  assert.equal(ctx.manager.get(second.id), second);
+  assert.equal(ctx.manager.snapshot().sessions.length, MAX_SESSIONS);
 });
 
 test('nothing can be created once closeAll has run', async () => {

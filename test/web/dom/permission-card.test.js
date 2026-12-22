@@ -104,7 +104,7 @@ describe('permission card input completeness', () => {
       for (const fragment of shown) {
         assert.ok(text.includes(fragment), `"${fragment}" is on the card`);
       }
-      const dangerous = all(pinned.el, '.badge-danger').map((badge) => badge.textContent);
+      const dangerous = all(pinned.el, '.badge.tone-danger').map((badge) => badge.textContent);
       assert.deepEqual(dangerous, danger);
     });
   }

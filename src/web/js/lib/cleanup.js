@@ -1,4 +1,5 @@
 import { CLEANUP_AGE_DAYS, CLEANUP_DEFAULT_DAYS, DELETE_CONFIRM_WORD } from '../constants.js';
+import { plural } from './format.js';
 
 /** @typedef {import('../../../protocol.js').CleanupBody} CleanupBody */
 /** @typedef {'archive'|'delete'} CleanupAction */
@@ -17,15 +18,6 @@ export const DELETE_WARNING = [
   'claude --resume',
   ". This can't be undone.",
 ];
-
-/**
- * @param {number} count
- * @param {string} noun
- * @returns {string}
- */
-function plural(count, noun) {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
-}
 
 /**
  * @param {number} count

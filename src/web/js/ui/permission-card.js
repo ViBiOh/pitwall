@@ -1,34 +1,30 @@
-import {
-  APPROVAL_GUARD_MS,
-  IME_KEY_CODE,
-  MAX_ANSWER_CHARS,
-  MAX_FEEDBACK_CHARS,
-  MIN_VISIBLE_RATIO,
-} from '../constants.js';
+import { APPROVAL_GUARD_MS, IME_KEY_CODE, MIN_VISIBLE_RATIO } from '../constants.js';
 import { revealInvisible, safeHref } from '../lib/format.js';
 import { openCwd } from '../lib/selectors.js';
 import { describeTool } from '../lib/tool-summary.js';
 import { isEditable, make, reconcile } from './dom.js';
 import { renderMd } from './md.js';
+import { buildQuestion } from './permission-question.js';
 import { ALLOW_KEYS, ALT } from './platform.js';
 import { detailView, flagViews } from './tool-card.js';
 
-/** @typedef {import('../lib/store.js').AppState} AppState */
+/** @typedef {import('../lib/state.js').AppState} AppState */
 /** @typedef {import('../lib/transcript.js').PermissionEntry} PermissionEntry */
 /** @typedef {import('../../../protocol.js').PermissionRequest} PermissionRequest */
 /** @typedef {import('../../../protocol.js').DecisionBody} DecisionBody */
+/** @typedef {Pick<import('../../../protocol.js').ServerLimits, 'maxAnswerChars'|'maxFeedbackChars'>} TextLimits */
 /** @typedef {'allow'|'allowSession'|'deny'} DecisionAction */
 /**
  * @typedef {object} CardDeps
  * @property {string} cwd
  * @property {boolean} truncated the server cut the request short
+ * @property {TextLimits|null} limits null before the server info arrives, when no request can be pending
  * @property {() => boolean} isGuarded true while the card list has just changed
  * @property {(requestId: string, body: DecisionBody) => Promise<boolean>} decide resolves true when accepted
  */
 
 /** @type {Record<PermissionRequest['kind'], string>} */
 const DENY_LABELS = { tool: 'Deny', question: 'Deny', plan: 'Keep planning', link: 'Decline' };
-let questionCounter = 0;
 
 /**
  * @param {string} keys
@@ -95,6 +91,7 @@ function actionButton(label, action, variant, shortcut = null, rules = []) {
  * @property {HTMLButtonElement} deny
  * @property {HTMLButtonElement[]} approvals buttons that grant the request, disabled when it is too large to review
  * @property {{blocked: boolean}} review
+ * @property {TextLimits|null} limits
  * @property {string[]} rules
  * @property {import('../lib/tool-summary.js').ToolDescription|null} tool
  * @property {(decision: DecisionBody, afterStart?: () => void) => Promise<void>} submit
@@ -104,14 +101,14 @@ function actionButton(label, action, variant, shortcut = null, rules = []) {
 /**
  * @param {CardParts} parts
  */
-function addFeedbackField({ actions, feedback, submit }) {
+function addFeedbackField({ actions, feedback, submit, limits }) {
   const reveal = make('button', { type: 'button', class: 'link-button' }, 'Deny with feedback…');
   const input = /** @type {HTMLInputElement} */ (
     make('input', {
       type: 'text',
       placeholder: 'Tell Claude what to do instead',
       'aria-label': 'Feedback for Claude',
-      maxlength: MAX_FEEDBACK_CHARS,
+      maxlength: limits?.maxFeedbackChars,
       autocomplete: 'off',
     })
   );
@@ -206,9 +203,11 @@ function addLink({ request, body, actions, deny, submit }) {
 /**
  * @param {CardParts} parts
  */
-function addQuestions({ request, body, actions, deny, approvals, review, allowHandler }) {
+function addQuestions({ request, body, actions, deny, approvals, review, allowHandler, limits }) {
   const questions = Array.isArray(request.input.questions) ? request.input.questions : [];
-  const collectors = questions.map((question) => buildQuestion(question, () => refresh()));
+  const collectors = questions.map((question) =>
+    buildQuestion(question, () => refresh(), limits?.maxAnswerChars),
+  );
   for (const collector of collectors) {
     body.append(collector.element);
   }
@@ -245,11 +244,9 @@ function addQuestions({ request, body, actions, deny, approvals, review, allowHa
 
 /**
  * @param {PermissionRequest} request
- * @param {CardDeps} deps
- * @returns {HTMLElement}
+ * @returns {string}
  */
-function buildCard(request, deps) {
-  const titleId = `perm-title-${request.requestId}`;
+function titleOf(request) {
   const name = revealInvisible(request.displayName ?? request.toolName);
   /** @type {Record<PermissionRequest['kind'], string>} */
   const fallbackTitles = {
@@ -258,18 +255,28 @@ function buildCard(request, deps) {
     plan: 'Claude proposes a plan',
     link: `${name} needs you to sign in`,
   };
-  const title = revealInvisible(request.title ?? fallbackTitles[request.kind]);
-  const rules = rulesOf(request);
+  return revealInvisible(request.title ?? fallbackTitles[request.kind]);
+}
 
-  const body = make('div', { class: 'perm-body' });
-  const actions = make('div', { class: 'perm-actions' });
-  const feedback = make('div', { class: 'perm-feedback', hidden: true });
-  const error = make('p', { class: 'perm-error', role: 'alert', hidden: true });
-  const warning = make('p', { class: 'perm-warning', role: 'alert', hidden: true });
-  const announce = make('p', { class: 'sr-only', role: 'status' });
-  const tool =
-    request.kind === 'tool' ? describeTool(request.toolName, request.input, deps.cwd) : null;
-  const card = make(
+/** @returns {HTMLElement} an alert that stays hidden until a decision fails */
+function failureLine() {
+  return make('p', { class: 'perm-error', role: 'alert', hidden: true });
+}
+
+/** @param {HTMLElement} line */
+function showFailure(line) {
+  line.textContent = 'That did not go through. Try again.';
+  line.hidden = false;
+}
+
+/**
+ * @param {PermissionRequest} request
+ * @param {{title: string, tool: import('../lib/tool-summary.js').ToolDescription|null, warning: HTMLElement, announce: HTMLElement, body: HTMLElement, error: HTMLElement, actions: HTMLElement, feedback: HTMLElement}} slots
+ * @returns {HTMLElement}
+ */
+function cardShell(request, { title, tool, warning, announce, body, error, actions, feedback }) {
+  const titleId = `perm-title-${request.requestId}`;
+  return make(
     'section',
     {
       class: `perm-card perm-${request.kind}`,
@@ -299,17 +306,26 @@ function buildCard(request, deps) {
     actions,
     feedback,
   );
+}
 
-  const review = { blocked: deps.truncated };
-  /** @type {HTMLButtonElement[]} */
-  const approvals = [];
+/**
+ * @param {object} args
+ * @param {HTMLElement} args.card
+ * @param {HTMLElement} args.error
+ * @param {PermissionRequest} args.request
+ * @param {CardDeps} args.deps
+ * @param {{blocked: boolean}} args.review
+ * @param {HTMLButtonElement[]} args.approvals
+ * @returns {(decision: DecisionBody, afterStart?: () => void) => Promise<void>}
+ */
+function createSubmit({ card, error, request, deps, review, approvals }) {
   let submitting = false;
 
   /**
    * @param {DecisionBody} decision
    * @param {() => void} [afterStart] runs in the same tick as the click, once the decision request is on its way
    */
-  async function submit(decision, afterStart) {
+  return async function submit(decision, afterStart) {
     if (submitting || deps.isGuarded()) {
       return;
     }
@@ -333,10 +349,77 @@ function buildCard(request, deps) {
         input.disabled = false;
       }
       focused?.focus();
-      error.textContent = 'That did not go through. Try again.';
-      error.hidden = false;
+      showFailure(error);
+    }
+  };
+}
+
+/**
+ * @param {object} args
+ * @param {HTMLElement} args.card
+ * @param {PermissionRequest} args.request
+ * @param {string} args.title
+ * @param {HTMLElement} args.warning
+ * @param {HTMLElement} args.announce
+ * @param {HTMLButtonElement} args.deny
+ * @param {HTMLButtonElement[]} args.approvals
+ * @param {{blocked: boolean}} args.review
+ * @param {string[]} args.rules
+ */
+function settleCard({ card, request, title, warning, announce, deny, approvals, review, rules }) {
+  if (review.blocked) {
+    warning.hidden = false;
+    warning.textContent =
+      'This request is too large to review here, so it cannot be approved from the browser. Deny it, or handle it in the terminal.';
+    for (const button of approvals) {
+      button.disabled = true;
     }
   }
+  card.dataset.blocked = String(review.blocked);
+  card.dataset.rules = String(rules.length);
+
+  if (request.defaultToNo || review.blocked) {
+    setTimeout(() => {
+      if (isEditable(document.activeElement)) {
+        announce.textContent = `${title}. Needs your decision before it can go ahead.`;
+      } else {
+        deny.focus();
+      }
+    }, 0);
+  }
+}
+
+/**
+ * @param {PermissionRequest} request
+ * @param {CardDeps} deps
+ * @returns {HTMLElement}
+ */
+function buildCard(request, deps) {
+  const title = titleOf(request);
+  const rules = rulesOf(request);
+  const body = make('div', { class: 'perm-body' });
+  const actions = make('div', { class: 'perm-actions' });
+  const feedback = make('div', { class: 'perm-feedback', hidden: true });
+  const error = failureLine();
+  const warning = make('p', { class: 'perm-warning', role: 'alert', hidden: true });
+  const announce = make('p', { class: 'sr-only', role: 'status' });
+  const tool =
+    request.kind === 'tool' ? describeTool(request.toolName, request.input, deps.cwd) : null;
+  const card = cardShell(request, {
+    title,
+    tool,
+    warning,
+    announce,
+    body,
+    error,
+    actions,
+    feedback,
+  });
+
+  const review = { blocked: deps.truncated };
+  /** @type {HTMLButtonElement[]} */
+  const approvals = [];
+  const submit = createSubmit({ card, error, request, deps, review, approvals });
 
   const deny = actionButton(DENY_LABELS[request.kind], 'deny', 'secondary', `${ALT}D`);
   deny.addEventListener('click', () => submit({ decision: 'deny' }));
@@ -358,6 +441,7 @@ function buildCard(request, deps) {
     deny,
     approvals,
     review,
+    limits: deps.limits,
     rules,
     tool,
     submit,
@@ -370,27 +454,7 @@ function buildCard(request, deps) {
   } else {
     addQuestions(parts);
   }
-
-  if (review.blocked) {
-    warning.hidden = false;
-    warning.textContent =
-      'This request is too large to review here, so it cannot be approved from the browser. Deny it, or handle it in the terminal.';
-    for (const button of approvals) {
-      button.disabled = true;
-    }
-  }
-  card.dataset.blocked = String(review.blocked);
-  card.dataset.rules = String(rules.length);
-
-  if (request.defaultToNo || review.blocked) {
-    setTimeout(() => {
-      if (isEditable(document.activeElement)) {
-        announce.textContent = `${title}. Needs your decision before it can go ahead.`;
-      } else {
-        deny.focus();
-      }
-    }, 0);
-  }
+  settleCard({ card, request, title, warning, announce, deny, approvals, review, rules });
   return card;
 }
 
@@ -402,12 +466,7 @@ function buildCard(request, deps) {
  * @returns {HTMLElement}
  */
 function buildFallbackCard(request, deps) {
-  const error = make(
-    'p',
-    { class: 'perm-error', role: 'alert' },
-    'That did not go through. Try again.',
-  );
-  error.hidden = true;
+  const error = failureLine();
   const deny = actionButton(DENY_LABELS[request.kind], 'deny', 'secondary', `${ALT}D`);
   deny.addEventListener('click', async () => {
     if (deps.isGuarded()) {
@@ -417,7 +476,7 @@ function buildFallbackCard(request, deps) {
     error.hidden = true;
     if (!(await deps.decide(request.requestId, { decision: 'deny' }))) {
       deny.disabled = false;
-      error.hidden = false;
+      showFailure(error);
     }
   });
   const card = make(
@@ -440,97 +499,6 @@ function buildFallbackCard(request, deps) {
   card.dataset.blocked = 'true';
   card.dataset.rules = '0';
   return card;
-}
-
-/**
- * @param {unknown} raw
- * @param {() => void} onChange
- * @returns {{element: HTMLElement, question: string, answer: () => string|null}}
- */
-function buildQuestion(raw, onChange) {
-  /** @type {Record<string, unknown>} */
-  const data = typeof raw === 'object' && raw !== null ? { ...raw } : {};
-  const question = String(data.question ?? '');
-  const multi = data.multiSelect === true;
-  /** @type {{label?: unknown, description?: unknown, preview?: unknown}[]} */
-  const options = (Array.isArray(data.options) ? data.options : []).filter(
-    (option) => typeof option === 'object' && option !== null,
-  );
-  const group = `question-${questionCounter++}`;
-  const other = /** @type {HTMLInputElement} */ (
-    make('input', {
-      type: 'text',
-      placeholder: 'Other…',
-      'aria-label': `Other answer for ${question}`,
-      maxlength: MAX_ANSWER_CHARS,
-      autocomplete: 'off',
-    })
-  );
-
-  /** @type {HTMLInputElement[]} */
-  const inputs = [];
-  other.addEventListener('input', () => {
-    if (!multi && other.value.trim() !== '') {
-      for (const input of inputs) {
-        input.checked = false;
-      }
-    }
-    onChange();
-  });
-  const tiles = options.map((option) => {
-    const input = /** @type {HTMLInputElement} */ (
-      make('input', {
-        type: multi ? 'checkbox' : 'radio',
-        name: group,
-        value: String(option.label ?? ''),
-      })
-    );
-    input.addEventListener('change', () => {
-      if (!multi && input.checked) {
-        other.value = '';
-      }
-      onChange();
-    });
-    inputs.push(input);
-    return make(
-      'label',
-      { class: 'option' },
-      input,
-      make(
-        'span',
-        { class: 'option-text' },
-        make('span', { class: 'option-label' }, revealInvisible(String(option.label ?? ''))),
-        option.description
-          ? make('span', { class: 'option-desc' }, revealInvisible(String(option.description)))
-          : null,
-        typeof option.preview === 'string'
-          ? make('span', { class: 'option-preview' }, renderMd(option.preview))
-          : null,
-      ),
-    );
-  });
-
-  const element = make(
-    'div',
-    { class: 'question', role: 'group', 'aria-label': question },
-    data.header ? make('span', { class: 'chip' }, revealInvisible(String(data.header))) : null,
-    make('p', { class: 'question-text' }, revealInvisible(question)),
-    make('div', { class: 'options' }, tiles),
-    other,
-  );
-
-  return {
-    element,
-    question,
-    answer() {
-      const labels = inputs.filter((input) => input.checked).map((input) => input.value);
-      const free = other.value.trim();
-      if (free !== '') {
-        return multi ? [...labels, free].join(', ') : free;
-      }
-      return labels.length > 0 ? labels.join(', ') : null;
-    },
-  };
 }
 
 /**
@@ -599,6 +567,7 @@ export function createPinned({ decide }) {
           const deps = {
             cwd: openCwd(state) ?? state.info?.defaultCwd ?? '',
             truncated: entry.truncated,
+            limits: state.info?.limits ?? null,
             isGuarded,
             decide: (/** @type {string} */ requestId, /** @type {DecisionBody} */ body) =>
               decide(sessionId, requestId, body),

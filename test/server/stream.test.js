@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { startTestApp } from '../helpers/app.js';
-import { createFakeAgent } from '../helpers/fake-agent.js';
 import { LOCAL_HOST, openSse, openStalled, request } from '../helpers/http.js';
 import {
   assistantText,
@@ -18,11 +17,10 @@ const SESSION_QUERY = (sessionId) => `/api/stream?session=${sessionId}`;
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {Parameters<typeof createFakeAgent>[0]} [agentOptions]
+ * @param {import('../helpers/fake-agent.js').FakeAgentOptions} [agentOptions]
  */
 async function start(t, agentOptions) {
-  const fake = createFakeAgent(agentOptions);
-  const app = await startTestApp(t, { agent: fake.agent });
+  const app = await startTestApp(t, { agentOptions });
   const summary = await app.createSession();
   const { open } = app;
   const session = {
@@ -42,7 +40,7 @@ async function start(t, agentOptions) {
         json: { text },
       }),
   };
-  return { ...fake, ...app, session, open };
+  return { ...app, session, open };
 }
 
 /**
@@ -336,8 +334,7 @@ test('the models are replayed, then pushed once Claude Code lists them', async (
 });
 
 test('a stream following a session nothing was sent to keeps it open until the stream ends', async (t) => {
-  const fake = createFakeAgent();
-  const app = await startTestApp(t, { agent: fake.agent, unstartedIdleMs: 200 });
+  const app = await startTestApp(t, { unstartedIdleMs: 200 });
   const liveIds = async () =>
     (await app.call({ path: '/api/sessions' })).json.sessions.map(
       (/** @type {{id: string}} */ session) => session.id,
@@ -370,10 +367,10 @@ test('summaries are pushed to every stream when a session changes', async (t) =>
 test('a change to the past sessions is pushed with a new historyRevision', async (t) => {
   const dir = await makeTmpDir(t);
   const sessionId = '66666666-6666-4666-8666-666666666666';
-  const fake = createFakeAgent({
-    past: [{ sessionId, summary: 'old', lastModified: 10, cwd: dir }],
+  const app = await startTestApp(t, {
+    agentOptions: { past: [{ sessionId, summary: 'old', lastModified: 10, cwd: dir }] },
+    dir,
   });
-  const app = await startTestApp(t, { agent: fake.agent, dir });
   const stream = await openSse(app.socketPath, { token: app.token });
   t.after(() => stream.close());
   assert.deepEqual((await stream.nextEvent('sessions')).data, {

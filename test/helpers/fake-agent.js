@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createInputQueue } from '../../src/server/input-queue.js';
 import { planUsage } from './sdk-fixtures.js';
 
 /** @typedef {import('../../src/server/sdk.js').Agent} Agent */
@@ -21,7 +22,8 @@ import { planUsage } from './sdk-fixtures.js';
  * @property {Error | undefined} settingsError makes applyFlagSettings reject
  * @property {any[] | Error} commands what supportedCommands answers
  * @property {Record<string, any> | Error} contextUsage what getContextUsage answers
- * @property {Record<string, any> | Error} usage what the experimental plan usage request answers
+ * @property {Record<string, any> | Error} usage what readUsage answers
+ * @property {boolean} canRename false makes session.js rename the transcript instead, as a Claude Code without the control request
  * @property {Error | undefined} interruptError
  * @property {Error | undefined} stopTaskError
  * @property {{cancelQueued?: boolean}[]} interruptOptions what each interrupt was asked
@@ -29,6 +31,8 @@ import { planUsage } from './sdk-fixtures.js';
  */
 
 /** @typedef {ReturnType<typeof createFakeQuery>} FakeQueryHandle */
+/** @typedef {ReturnType<typeof createFakeAgent>} FakeAgent */
+/** @typedef {Parameters<typeof createFakeAgent>[0]} FakeAgentOptions */
 
 /**
  * What the fake Claude Code answers for the MCP control requests, and what it was asked.
@@ -73,37 +77,12 @@ const createFakeMcp = () => ({
  * @returns {FakeQuery & AsyncIterable<any> & Record<string, any>}
  */
 function createFakeQuery({ prompt, options }, mcp, answers) {
-  /** @type {({message: object} | {error: Error} | {done: true})[]} */
-  const buffer = [];
-  let wake = () => {};
+  /** @type {ReturnType<typeof createInputQueue<object>>} */
+  const outgoing = createInputQueue();
   /** @type {AbortController | null} */
   let asking = null;
   const promptIterator = prompt[Symbol.asyncIterator]();
 
-  /** @param {{message: object} | {error: Error} | {done: true}} item */
-  const enqueue = (item) => {
-    buffer.push(item);
-    wake();
-  };
-
-  async function* messages() {
-    for (;;) {
-      const item = buffer.shift();
-      if (!item) {
-        await new Promise((resolve) => {
-          wake = () => resolve(undefined);
-        });
-      } else if ('done' in item) {
-        return;
-      } else if ('error' in item) {
-        throw item.error;
-      } else {
-        yield item.message;
-      }
-    }
-  }
-
-  const iterator = messages();
   const fake = {
     options,
     calls: {
@@ -156,14 +135,14 @@ function createFakeQuery({ prompt, options }, mcp, answers) {
     interruptReceipt: /** @type {{still_queued: string[], cancelled?: string[]} | undefined} */ (
       undefined
     ),
-    [Symbol.asyncIterator]: () => iterator,
+    [Symbol.asyncIterator]: () => outgoing.iterable[Symbol.asyncIterator](),
     async nextUserMessage() {
       const { value } = await promptIterator.next();
       return value;
     },
-    emit: (/** @type {object[]} */ ...items) => items.forEach((message) => enqueue({ message })),
-    finish: () => enqueue({ done: true }),
-    fail: (/** @type {Error} */ error) => enqueue({ error }),
+    emit: (/** @type {object[]} */ ...items) => items.forEach((message) => outgoing.push(message)),
+    finish: () => outgoing.close(),
+    fail: (/** @type {Error} */ error) => outgoing.fail(error),
     ask(
       /** @type {string} */ toolName,
       /** @type {Record<string, unknown>} */ input,
@@ -238,7 +217,7 @@ function createFakeQuery({ prompt, options }, mcp, answers) {
       }
       return structuredClone(fake.commands);
     },
-    async renameSession(/** @type {string} */ title, /** @type {string | undefined} */ sessionId) {
+    async rename(/** @type {string} */ title, /** @type {string | undefined} */ sessionId) {
       fake.calls.rename.push({ title, sessionId });
     },
     async getContextUsage() {
@@ -248,17 +227,17 @@ function createFakeQuery({ prompt, options }, mcp, answers) {
       }
       return structuredClone(fake.contextUsage);
     },
-    ...(answers.usage !== null && {
-      async usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET(
-        /** @type {{skipBehaviors?: boolean} | undefined} */ options,
-      ) {
-        fake.calls.usage.push(options);
-        if (fake.usage instanceof Error) {
-          throw fake.usage;
-        }
-        return structuredClone(fake.usage);
-      },
-    }),
+    canRename: true,
+    async readUsage(/** @type {{skipBehaviors?: boolean} | undefined} */ options) {
+      if (answers.usage === null) {
+        return null;
+      }
+      fake.calls.usage.push(options);
+      if (fake.usage instanceof Error) {
+        throw fake.usage;
+      }
+      return structuredClone(fake.usage);
+    },
     async stopTask(/** @type {string} */ taskId) {
       fake.calls.stopTask.push(taskId);
       if (fake.stopTaskError) {
@@ -267,7 +246,7 @@ function createFakeQuery({ prompt, options }, mcp, answers) {
     },
     close() {
       fake.calls.close += 1;
-      enqueue({ done: true });
+      outgoing.close();
     },
     async mcpServerStatus() {
       mcp.calls.status += 1;

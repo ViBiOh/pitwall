@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAX_QUEUED_MESSAGES } from '../../src/server/constants.js';
 import { isDomainError } from '../helpers/errors.js';
-import { eventsOf } from '../helpers/events.js';
+import { eventsOf } from '../helpers/session-events.js';
 import { attachment } from '../helpers/images.js';
 import { SECRET, WORK_DIR, setupManager } from '../helpers/manager.js';
 import { result, sessionState } from '../helpers/sdk-fixtures.js';

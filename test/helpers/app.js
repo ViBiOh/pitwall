@@ -4,26 +4,13 @@ import { join } from 'node:path';
 import { createApp } from '../../src/server/app.js';
 import { PERMISSION_MODES } from '../../src/server/constants.js';
 import { listenOnSocket } from '../../src/server/listen.js';
+import { loadStatic } from '../../src/server/static.js';
+import { statePaths } from '../../src/server/state-paths.js';
+import { createFakeAgent } from './fake-agent.js';
 import { createFakeShell } from './fake-shell.js';
+import { createRecordingLogger } from './log.js';
 import { openSse, request } from './http.js';
-import { makeTmpDir } from './tmp.js';
-
-export function createRecordingLogger() {
-  /** @type {string[]} */
-  const lines = [];
-  const record = (/** @type {string} */ level) => (/** @type {string} */ message) => {
-    lines.push(`${level} ${message}`);
-  };
-  return {
-    lines,
-    log: {
-      debug: record('debug'),
-      info: record('info'),
-      warn: record('warn'),
-      error: record('error'),
-    },
-  };
-}
+import { makeTmpDir, makeWebRoot } from './tmp.js';
 
 /**
  * A web root where one page compresses, one file is noise that no encoding shrinks and one is too
@@ -46,18 +33,48 @@ export async function makeCompressibleWebRoot(t) {
 }
 
 /**
- * @param {import('node:test').TestContext} t
- * @param {object} options
- * @param {import('../../src/server/sdk.js').Agent} options.agent
- * @param {Map<string, import('../../src/server/static.js').StaticFile>} [options.files]
- * @param {Record<string, unknown>} [options.config]
- * @param {Record<string, string | undefined>} [options.env]
- * @param {() => number} [options.now]
- * @param {string} [options.dir] the project root; a new temporary directory by default
- * @param {import('../../src/server/shell.js').CreateShellRunner} [options.createShell] a fake by default, so no test spawns a shell by accident
- * @param {number} [options.unstartedIdleMs]
+ * @typedef {object} AppOptions
+ * @property {Map<string, import('../../src/server/static.js').StaticFile>} [files]
+ * @property {Record<string, unknown>} [config]
+ * @property {Record<string, string | undefined>} [env]
+ * @property {() => number} [now]
+ * @property {string} [dir] the project root; a new temporary directory by default
+ * @property {import('../../src/server/shell.js').CreateShellRunner} [createShell] a fake by default, so no test spawns a shell by accident
+ * @property {number} [unstartedIdleMs]
  */
-export async function startTestApp(
+/** @typedef {Awaited<ReturnType<typeof startApp>>} TestApp */
+/** @typedef {import('./fake-agent.js').FakeAgent} FakeAgent */
+
+/**
+ * @overload
+ * @param {import('node:test').TestContext} t
+ * @param {AppOptions & {agent: import('../../src/server/sdk.js').Agent}} options
+ * @returns {Promise<TestApp>}
+ */
+/**
+ * Without an agent, a fake one is created and its handle (queries, mcp, ...) is part of the result.
+ * @overload
+ * @param {import('node:test').TestContext} t
+ * @param {AppOptions & {agent?: undefined, agentOptions?: Parameters<typeof createFakeAgent>[0]}} [options]
+ * @returns {Promise<TestApp & FakeAgent>}
+ */
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {AppOptions & {agent?: import('../../src/server/sdk.js').Agent, agentOptions?: Parameters<typeof createFakeAgent>[0]}} [options]
+ */
+export async function startTestApp(t, { agent, agentOptions, ...options } = {}) {
+  if (agent) {
+    return startApp(t, { agent, ...options });
+  }
+  const fake = createFakeAgent(agentOptions);
+  return { ...fake, ...(await startApp(t, { agent: fake.agent, ...options })) };
+}
+
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {AppOptions & {agent: import('../../src/server/sdk.js').Agent}} options
+ */
+async function startApp(
   t,
   {
     agent,
@@ -72,7 +89,7 @@ export async function startTestApp(
 ) {
   const shell = createFakeShell();
   const dir = givenDir ?? (await makeTmpDir(t));
-  const socketPath = join(dir, 'tunnel.sock');
+  const socketPath = statePaths(dir).socket;
   const token = randomBytes(32).toString('base64url');
   const { log, lines } = createRecordingLogger();
   const fullConfig = {
@@ -145,3 +162,22 @@ export async function startTestApp(
     },
   };
 }
+
+/**
+ * @param {import('node:test').TestContext} t
+ * @param {{agentOptions?: (root: string) => Parameters<typeof createFakeAgent>[0], app?: AppOptions}} [options]
+ * @returns {Promise<TestApp & FakeAgent>}
+ */
+export async function startStaticTestApp(t, options = {}) {
+  const dir = await makeTmpDir(t);
+  const files = await loadStatic(await makeWebRoot(t));
+  return startTestApp(t, {
+    agentOptions: options.agentOptions?.(dir),
+    files,
+    dir,
+    ...options.app,
+  });
+}
+
+/** @param {{json: any}} response */
+export const errorCode = (response) => response.json.error.code;

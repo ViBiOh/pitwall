@@ -6,10 +6,10 @@ import { connect, Server } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { LOGIN_CODES_DIR_NAME } from '../../src/server/constants.js';
 import { consumeLoginCode, mintLoginCode } from '../../src/server/login-codes.js';
 import { main } from '../../src/server/main.js';
 import { readStartTime } from '../../src/server/pid-file.js';
+import { statePaths } from '../../src/server/state-paths.js';
 import { createFakeAgent } from '../helpers/fake-agent.js';
 import { request } from '../helpers/http.js';
 import { makeTmpDir, makeWebRoot } from '../helpers/tmp.js';
@@ -276,7 +276,7 @@ test('SIGINT, SIGTERM and SIGHUP all stop the server and clean up after it', asy
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     const ctx = await setup(t);
     const running = await start(t, ctx, []);
-    const pidFile = join(stateDirOf(ctx.env), 'pitwall.pid');
+    const pidFile = statePaths(stateDirOf(ctx.env)).pid;
     await stat(pidFile);
 
     ctx.signals.emit(signal);
@@ -315,7 +315,7 @@ test('a start removes the spent login codes that a crash left behind', async (t)
   const ctx = await setup(t);
   const stateDir = stateDirOf(ctx.env);
   const { code } = await mintLoginCode(stateDir);
-  const folder = join(stateDir, LOGIN_CODES_DIR_NAME);
+  const folder = statePaths(stateDir).loginCodes;
   await writeFile(
     join(folder, `${'a'.repeat(64)}.0123456789abcdef.used`),
     `${Date.now() + 60_000}\n`,
@@ -354,8 +354,8 @@ test('--port serves on 127.0.0.1 and nothing listens after the stop', async (t) 
     await runStatus(ctx, ['--port', String(port)]),
     [
       `listen 127.0.0.1:${port}`,
-      `logfile ${join(stateDirOf(ctx.env), 'pitwall.log')}`,
-      `pidfile ${join(stateDirOf(ctx.env), 'pitwall.pid')}`,
+      `logfile ${statePaths(stateDirOf(ctx.env)).log}`,
+      `pidfile ${statePaths(stateDirOf(ctx.env)).pid}`,
       `pid ${process.pid}`,
     ].join('\n') + '\n',
   );
@@ -387,7 +387,7 @@ test('a second instance on the same socket exits 1 and leaves the first one serv
   assert.match(second.stderr.text(), /already running/);
   assert.equal(second.stdout.text(), '');
   assert.equal((await running.info()).name.length > 0, true);
-  const pidFile = join(stateDirOf(ctx.env), 'pitwall.pid');
+  const pidFile = statePaths(stateDirOf(ctx.env)).pid;
   assert.equal(JSON.parse(await readFile(pidFile, 'utf8')).pid, process.pid);
   await running.stop();
 });
@@ -455,15 +455,15 @@ test('a rotating start revokes the login codes and a refused one keeps them and 
 });
 
 test('a start that fails after listening closes the server and keeps the login codes', async (t) => {
-  /** @type {Record<string, {args: string[], blocked: string}>} */
+  /** @type {Record<string, {args: string[], blocked: 'pid' | 'token'}>} */
   const cases = {
-    'the pid file path is a directory': { args: [], blocked: 'pitwall.pid' },
+    'the pid file path is a directory': { args: [], blocked: 'pid' },
     'the token file path is a directory': { args: ['--rotate-token'], blocked: 'token' },
   };
   for (const [name, { args, blocked }] of Object.entries(cases)) {
     const ctx = await setup(t);
     const stateDir = stateDirOf(ctx.env);
-    await mkdir(join(stateDir, blocked), { recursive: true, mode: 0o700 });
+    await mkdir(statePaths(stateDir)[blocked], { recursive: true, mode: 0o700 });
     const { code } = await mintLoginCode(stateDir);
     const socketPath = join(ctx.home, 't.sock');
 
@@ -483,7 +483,7 @@ test('a start that fails after listening closes the server and keeps the login c
 
 test('a log file that cannot be opened is reported once and the server still runs', async (t) => {
   const ctx = await setup(t);
-  await mkdir(join(stateDirOf(ctx.env), 'pitwall.log'), { recursive: true, mode: 0o700 });
+  await mkdir(statePaths(stateDirOf(ctx.env)).log, { recursive: true, mode: 0o700 });
   const running = await start(t, ctx, []);
   assert.match(ctx.stderr.text(), /warn server log file unavailable, will retry: EISDIR/);
   assert.equal((await running.info()).name.length > 0, true);
@@ -607,7 +607,7 @@ test('the server log goes to a private file that logfile prints', async (t) => {
   const logfile = capture();
   assert.equal(await main(['logfile'], { env: ctx.env, stdout: logfile, stderr: ctx.stderr }), 0);
   const path = logfile.text().trim();
-  assert.equal(path, join(stateDirOf(ctx.env), 'pitwall.log'));
+  assert.equal(path, statePaths(stateDirOf(ctx.env)).log);
   await running.stop();
   const text = await readFile(path, 'utf8');
   assert.match(text, /info not passing to Claude Code: CLAUDECODE\n/);
@@ -620,10 +620,10 @@ test('the server keeps a pid file while it runs and status reports it', async (t
   const ctx = await setup(t);
   const running = await start(t, ctx, []);
   const stateDir = stateDirOf(ctx.env);
-  const pidFile = join(stateDir, 'pitwall.pid');
+  const pidFile = statePaths(stateDir).pid;
   const listing = [
     `listen ${running.socketPath}`,
-    `logfile ${join(stateDir, 'pitwall.log')}`,
+    `logfile ${statePaths(stateDir).log}`,
     `pidfile ${pidFile}`,
   ];
   const status = (/** @type {Parameters<typeof main>[1]} */ deps = {}) =>
@@ -686,7 +686,7 @@ test('status trusts a pid file only when the start time, entry point and instanc
     text: { content: 'oops', startedAt: started, expected: 'stale unreadable' },
   };
   for (const [name, { content, startedAt, expected }] of Object.entries(cases)) {
-    await writeFile(join(stateDir, 'pitwall.pid'), content);
+    await writeFile(statePaths(stateDir).pid, content);
     const output = await runStatus(ctx, [], { startTime: async () => startedAt });
     assert.equal(output.trimEnd().split('\n').at(-1), expected, name);
   }
@@ -788,7 +788,7 @@ test('--instance keeps the socket, token, log and pid file of a second server ap
   const first = await start(t, ctx, []);
   const stateRoot = stateDirOf(ctx.env);
   const secondDir = join(stateRoot, 'instances', 'second');
-  const secondSocket = join(secondDir, 'tunnel.sock');
+  const secondSocket = statePaths(secondDir).socket;
 
   const other = freshOutput(ctx);
   const second = await boot(t, other, [
@@ -831,13 +831,13 @@ test('--instance keeps the socket, token, log and pid file of a second server ap
     }),
     0,
   );
-  assert.equal(logfile.text().trim(), join(secondDir, 'pitwall.log'));
+  assert.equal(logfile.text().trim(), statePaths(secondDir).log);
 
-  const pidRecord = JSON.parse(await readFile(join(secondDir, 'pitwall.pid'), 'utf8'));
+  const pidRecord = JSON.parse(await readFile(statePaths(secondDir).pid, 'utf8'));
   assert.equal(pidRecord.instance, 'second');
   assert.match(
     await runStatus(ctx, ['--instance', 'second']),
-    new RegExp(`^pidfile ${join(secondDir, 'pitwall.pid')}\\npid ${process.pid}$`, 'm'),
+    new RegExp(`^pidfile ${statePaths(secondDir).pid}\\npid ${process.pid}$`, 'm'),
   );
 
   other.signals.emit('SIGINT');
@@ -851,7 +851,7 @@ test('neither the banner nor the log of a debug run holds the token or a login c
   const running = await start(t, ctx, ['--debug', '--rotate-token']);
   const { code } = await mintUrl(ctx);
   await running.stop();
-  const logText = await readFile(join(stateDirOf(ctx.env), 'pitwall.log'), 'utf8');
+  const logText = await readFile(statePaths(stateDirOf(ctx.env)).log, 'utf8');
   for (const [name, text] of Object.entries({
     stdout: ctx.stdout.text(),
     stderr: ctx.stderr.text(),

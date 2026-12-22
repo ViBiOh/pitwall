@@ -3,8 +3,11 @@ import { beforeEach, describe, it } from 'node:test';
 
 import { PAST_REFRESH_MAX_PAGES } from '../../src/web/js/constants.js';
 import { createPastLoader } from '../../src/web/js/lib/past-loader.js';
-import { createStore, initialState, reducer } from '../../src/web/js/lib/store.js';
-import { pastSession } from './helpers/events.js';
+import { createStore, reducer } from '../../src/web/js/lib/store.js';
+import { initialState } from '../../src/web/js/lib/state.js';
+import { serverInfo } from './helpers/server-info.js';
+import { pastSession } from './helpers/wire-events.js';
+import { settle } from '../helpers/wait.js';
 
 /** @typedef {import('../../src/protocol.js').HistoryPage} HistoryPage */
 
@@ -22,7 +25,7 @@ import { pastSession } from './helpers/events.js';
 let calls;
 /** @type {unknown[]} */
 let errors;
-/** @type {ReturnType<typeof createStore<import('../../src/web/js/lib/store.js').AppState, import('../../src/web/js/lib/store.js').Action>>} */
+/** @type {ReturnType<typeof createStore<import('../../src/web/js/lib/state.js').AppState, import('../../src/web/js/lib/state.js').Action>>} */
 let store;
 /** @type {ReturnType<typeof createPastLoader>} */
 let loader;
@@ -42,12 +45,10 @@ const page = (ids, nextOffset = ids.length, hasMore = false) => ({
 /** @param {number} count */
 const ids = (count) => Array.from({ length: count }, (_unused, index) => `s${index}`);
 const listed = () => store.getState().past.items.map((item) => item.id);
-const settle = () => new Promise((resolve) => setImmediate(resolve));
-
 beforeEach(() => {
   calls = [];
   errors = [];
-  store = createStore(reducer, initialState);
+  store = createStore(reducer, { ...initialState, info: serverInfo() });
   loader = createPastLoader({
     history: (offset, limit, cwd, archived) =>
       new Promise((resolve, reject) => {
@@ -78,8 +79,8 @@ describe('past list loader', () => {
   });
 
   it('asks for archived sessions and one project when the sidebar does', async () => {
-    store.dispatch({ type: 'archived/changed', show: true });
-    store.dispatch({ type: 'filter/changed', cwd: '/work/a' });
+    store.dispatch({ type: 'archived/changed', value: true });
+    store.dispatch({ type: 'filter/changed', value: '/work/a' });
     const done = loader.load(false);
     calls[0].resolve(page([]));
     await done;
@@ -97,27 +98,25 @@ describe('past list loader', () => {
     assert.deepEqual(listed(), ['a', 'b', 'c']);
   });
 
-  it('drops an older answer that arrives after a newer one', async () => {
-    const older = loader.load(false);
-    const newer = loader.load(false);
-    calls[1].resolve(page(['new']));
-    await newer;
-    calls[0].resolve(page(['old']));
-    await older;
-    assert.deepEqual(listed(), ['new']);
-  });
-
-  it('keeps a newer success when an older request fails afterwards', async () => {
-    const older = loader.load(false);
-    const newer = loader.load(false);
-    calls[1].resolve(page(['new']));
-    await newer;
-    calls[0].reject(new Error('boom'));
-    await older;
-    assert.deepEqual(listed(), ['new']);
-    assert.deepEqual(errors, []);
-    assert.equal(store.getState().past.loading, false);
-  });
+  /** @type {Record<string, (call: Call) => void>} */
+  const olderOutcomes = {
+    'drops an older answer that arrives after a newer one': (call) => call.resolve(page(['old'])),
+    'keeps a newer success when an older request fails afterwards': (call) =>
+      call.reject(new Error('boom')),
+  };
+  for (const [name, settleOlder] of Object.entries(olderOutcomes)) {
+    it(name, async () => {
+      const older = loader.load(false);
+      const newer = loader.load(false);
+      calls[1].resolve(page(['new']));
+      await newer;
+      settleOlder(calls[0]);
+      await older;
+      assert.deepEqual(listed(), ['new']);
+      assert.deepEqual(errors, []);
+      assert.equal(store.getState().past.loading, false);
+    });
+  }
 
   it('reports the failure of the newest request and keeps the list', async () => {
     const first = loader.load(false);
@@ -226,7 +225,7 @@ describe('past list loader', () => {
 
   it('drops a refresh that was started under another filter', async () => {
     const stale = loader.load(false);
-    store.dispatch({ type: 'filter/changed', cwd: '/work/a' });
+    store.dispatch({ type: 'filter/changed', value: '/work/a' });
     calls[0].resolve(page(['old']));
     await stale;
     assert.deepEqual(listed(), []);

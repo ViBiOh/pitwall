@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { all, fakeEvent, focused, installDom, one } from './dom.js';
+import { settle } from '../../helpers/wait.js';
 
 installDom();
 const { createMcpPanel } = await import('../../../src/web/js/ui/mcp-panel.js');
 const { EXPIRED } = await import('../../../src/web/js/lib/mcp-flow.js');
 
 /** @typedef {import('../../../src/protocol.js').McpServerView} McpServerView */
-
-const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
  * @param {string} name
@@ -45,7 +44,7 @@ const ANSWERED = { ok: true, result: { servers: [] } };
  * @param {{open?: boolean, session?: string}} [options]
  */
 const show = (servers, { open = true, session = 's1' } = {}) =>
-  panel.update(session, servers, open, 'summary line');
+  panel.update({ open, sessionId: session, servers, label: 'summary line' });
 /** @param {string} name */
 const row = (name) => one(panel.el, `[data-server="${name}"]`);
 /**

@@ -3,6 +3,7 @@
   "compilerOptions": { "lib": ["ES2023"], "types": ["node"] },
   "include": [
     "bin/**/*.js",
+    "scripts/**/*.js",
     "src/protocol.js",
     "src/server/**/*.js",
     "src/web/js/lib/**/*.js",

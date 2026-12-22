@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { REQUEST_TIMEOUT_MS } from '../../src/web/js/constants.js';
 import { ApiError, createApi, explain } from '../../src/web/js/net/api.js';
-import { asFetch } from './helpers/fake-net.js';
+import { asFetch, createFakeTimers } from './helpers/fake-net.js';
 
 /** @typedef {{url: string, method: string, headers: Record<string, string>, body: string|undefined}} Call */
 /** @typedef {ReturnType<typeof createApi>} Api */
@@ -28,6 +27,7 @@ function setup(reply) {
       return reply;
     }),
     getToken: () => 'secret-token',
+    timers: createFakeTimers().timers,
   });
   return { api, calls };
 }
@@ -348,6 +348,7 @@ describe('createApi', () => {
       let refused = 0;
       const api = createApi({
         fetch: asFetch(async () => json({ error: { code: 'unauthorized', message: 'no' } }, 401)),
+        timers: createFakeTimers().timers,
         getToken: () => 'stale',
         onUnauthorized: () => {
           refused += 1;
@@ -362,6 +363,7 @@ describe('createApi', () => {
       const api = createApi({
         fetch: asFetch(async () => json({ error: { code: 'invalid_code', message: 'no' } }, 401)),
         getToken: () => null,
+        timers: createFakeTimers().timers,
         onUnauthorized: () => {
           refused += 1;
         },
@@ -375,8 +377,8 @@ describe('createApi', () => {
   });
 
   describe('timeout', () => {
-    it('gives up on a request the server never answers', async (t) => {
-      t.mock.timers.enable({ apis: ['setTimeout'] });
+    it('gives up on a request the server never answers', async () => {
+      const fake = createFakeTimers();
       const api = createApi({
         fetch: asFetch(
           (_url, init) =>
@@ -387,21 +389,29 @@ describe('createApi', () => {
             }),
         ),
         getToken: () => 'secret-token',
+        timers: fake.timers,
         timeoutMs: 5000,
       });
       const outcome = assert.rejects(
         api.send('abc', 'hello'),
         (err) => err instanceof ApiError && err.status === 0 && err.code === 'timeout',
       );
-      t.mock.timers.tick(5000);
+      assert.equal(
+        fake.fire((millis) => millis === 5000),
+        5000,
+      );
       await outcome;
     });
 
-    it('does not cut off an answer that arrives in time', async (t) => {
-      t.mock.timers.enable({ apis: ['setTimeout'] });
-      const { api } = setup(json({ ok: true }));
+    it('does not cut off an answer that arrives in time', async () => {
+      const fake = createFakeTimers();
+      const api = createApi({
+        fetch: asFetch(async () => json({ ok: true })),
+        getToken: () => 'secret-token',
+        timers: fake.timers,
+      });
       assert.deepEqual(await api.info(), { ok: true });
-      t.mock.timers.tick(REQUEST_TIMEOUT_MS * 2);
+      assert.equal(fake.pending().length, 0);
     });
   });
 });
@@ -414,52 +424,43 @@ describe('explain', () => {
 });
 
 describe('request timeouts', () => {
-  /**
-   * @param {number} timeoutMs
-   * @param {number} uploadTimeoutMs
-   */
-  function slowApi(timeoutMs, uploadTimeoutMs) {
-    return createApi({
-      fetch: asFetch(
-        (_url, init) =>
-          new Promise((resolve, reject) => {
-            const wait = setTimeout(() => resolve(json({ uuid: 'u' })), 60);
-            init.signal?.addEventListener('abort', () => {
-              clearTimeout(wait);
-              reject(new DOMException('aborted', 'AbortError'));
-            });
-          }),
-      ),
-      getToken: () => 'tok',
-      timeoutMs,
-      uploadTimeoutMs,
+  const SHORT_MS = 10;
+  const UPLOAD_MS = 1000;
+  const image = /** @type {any} */ ({ mediaType: 'image/png', data: 'AAAA' });
+
+  /** @type {Record<string, [(api: Api) => Promise<unknown>, number]>} */
+  const cases = {
+    'a plain message gets the short limit': [(api) => api.send('s1', 'hi'), SHORT_MS],
+    'a message with attachments gets the upload limit': [
+      (api) => api.send('s1', 'hi', [image]),
+      UPLOAD_MS,
+    ],
+    'a new session with attachments gets the upload limit': [
+      (api) => api.createSession({ prompt: 'x', images: [image] }),
+      UPLOAD_MS,
+    ],
+    'a new session without attachments gets the short limit': [
+      (api) => api.createSession({ prompt: 'x' }),
+      SHORT_MS,
+    ],
+  };
+  for (const [name, [call, want]] of Object.entries(cases)) {
+    it(name, async () => {
+      const fake = createFakeTimers();
+      /** @type {number[]} */
+      const limits = [];
+      const api = createApi({
+        fetch: asFetch(async () => {
+          limits.push(...fake.pending().map(([, timer]) => timer.millis));
+          return json({ uuid: 'u' });
+        }),
+        getToken: () => 'tok',
+        timers: fake.timers,
+        timeoutMs: SHORT_MS,
+        uploadTimeoutMs: UPLOAD_MS,
+      });
+      await call(api);
+      assert.deepEqual(limits, [want]);
     });
   }
-
-  const image = { mediaType: 'image/png', data: 'AAAA' };
-
-  it('gives a plain message the short limit', async () => {
-    await assert.rejects(
-      slowApi(10, 1000).send('s1', 'hi'),
-      (err) => err instanceof ApiError && err.code === 'timeout',
-    );
-  });
-
-  it('gives a message with attachments the upload limit', async () => {
-    const api = slowApi(10, 1000);
-    assert.deepEqual(await api.send('s1', 'hi', [/** @type {any} */ (image)]), { uuid: 'u' });
-    assert.deepEqual(
-      await api.createSession({ prompt: 'x', images: [/** @type {any} */ (image)] }),
-      {
-        uuid: 'u',
-      },
-    );
-  });
-
-  it('gives a new session without attachments the short limit', async () => {
-    await assert.rejects(
-      slowApi(10, 1000).createSession({ prompt: 'x' }),
-      (err) => err instanceof ApiError && err.code === 'timeout',
-    );
-  });
 });

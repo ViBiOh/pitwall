@@ -1,5 +1,5 @@
 import { FILE_NAME_MAX_CHARS, SNIFF_BYTES } from '../constants.js';
-import { formatBytes, oneLine, revealInvisible } from './format.js';
+import { formatBytes, oneLine, plural, revealInvisible } from './format.js';
 
 /** @typedef {{name: string, type: string, size: number}} FileLike */
 /** @typedef {{kind: string, getAsFile: () => FileLike|null}} TransferItem */
@@ -149,7 +149,7 @@ function fileProblem(file, limits) {
  * @param {number} max
  * @param {string} noun
  */
-const atMost = (max, noun) => `At most ${max} ${noun}${max === 1 ? '' : 's'} per message`;
+const atMost = (max, noun) => `At most ${plural(max, noun)} per message`;
 
 /**
  * @template {FileLike} T

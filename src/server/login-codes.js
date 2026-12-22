@@ -4,26 +4,18 @@ import { join } from 'node:path';
 import {
   LOGIN_CODE_BYTES,
   LOGIN_CODE_TTL_MS,
-  LOGIN_CODES_DIR_NAME,
   MAX_LOGIN_CODES,
   PRIVATE_DIR_MODE,
   PRIVATE_FILE_MODE,
   RANDOM_ID_BYTES,
 } from './constants.js';
+import { isErrno } from './errors.js';
+import { statePaths } from './state-paths.js';
 
 const USED_SUFFIX = '.used';
 
-/** @param {string} stateDir */
-const codesDir = (stateDir) => join(stateDir, LOGIN_CODES_DIR_NAME);
-
 /** @param {string} code */
 const fileOf = (code) => createHash('sha256').update(code).digest('hex');
-
-/**
- * @param {unknown} err
- * @returns {boolean}
- */
-const isMissing = (err) => /** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT';
 
 /**
  * @param {string} file
@@ -48,7 +40,7 @@ async function readExpiry(file) {
  * @returns {Promise<{code: string, expiresAt: number}>}
  */
 export async function mintLoginCode(stateDir, { now = Date.now } = {}) {
-  const dir = codesDir(stateDir);
+  const dir = statePaths(stateDir).loginCodes;
   await mkdir(dir, { recursive: true, mode: PRIVATE_DIR_MODE });
   const live = [];
   for (const name of await readdir(dir)) {
@@ -83,12 +75,12 @@ export async function mintLoginCode(stateDir, { now = Date.now } = {}) {
  * @returns {Promise<boolean>} true when the code was valid and is now spent
  */
 export async function consumeLoginCode(stateDir, code, { now = Date.now } = {}) {
-  const file = join(codesDir(stateDir), fileOf(code));
+  const file = join(statePaths(stateDir).loginCodes, fileOf(code));
   const claimed = `${file}.${randomBytes(RANDOM_ID_BYTES).toString('hex')}${USED_SUFFIX}`;
   try {
     await rename(file, claimed);
   } catch (err) {
-    if (isMissing(err)) {
+    if (isErrno(err, 'ENOENT')) {
       return false;
     }
     throw err;
@@ -103,12 +95,12 @@ export async function consumeLoginCode(stateDir, code, { now = Date.now } = {}) 
  * @param {(name: string) => boolean} selected
  */
 async function removeLoginCodeFiles(stateDir, selected) {
-  const dir = codesDir(stateDir);
+  const dir = statePaths(stateDir).loginCodes;
   let names;
   try {
     names = await readdir(dir);
   } catch (err) {
-    if (isMissing(err)) {
+    if (isErrno(err, 'ENOENT')) {
       return;
     }
     throw err;

@@ -1,6 +1,6 @@
 /** @typedef {import('../../../protocol.js').McpServerView} McpServerView */
 /** @typedef {import('../../../protocol.js').McpStatus} McpStatus */
-/** @typedef {'none'|'ok'|'warn'|'bad'} McpTone */
+/** @typedef {'none'|'ok'|'warn'|'danger'} McpTone */
 /** @typedef {import('../../../protocol.js').McpAuthResult} McpAuthStart */
 
 /** @type {Record<McpStatus, string>} */
@@ -29,7 +29,7 @@ export function statusTone(status) {
     return 'ok';
   }
   if (status === 'failed') {
-    return 'bad';
+    return 'danger';
   }
   return status === 'disabled' ? 'none' : 'warn';
 }
@@ -49,7 +49,7 @@ export function mcpSummary(servers) {
   }
   const failed = active.filter((server) => server.status === 'failed').length;
   if (failed > 0) {
-    return { tone: 'bad', label: `${failed} of ${active.length} MCP servers failed` };
+    return { tone: 'danger', label: `${failed} of ${active.length} MCP servers failed` };
   }
   const waiting = active.filter((server) => server.status !== 'connected').length;
   if (waiting > 0) {
@@ -58,24 +58,5 @@ export function mcpSummary(servers) {
   return { tone: 'ok', label: `${active.length} MCP servers connected` };
 }
 
-/**
- * @param {McpServerView[]} a
- * @param {McpServerView[]} b
- * @returns {boolean}
- */
-export function sameServers(a, b) {
-  return (
-    a.length === b.length &&
-    a.every((server, index) => {
-      const other = b[index];
-      return (
-        server.name === other.name &&
-        server.status === other.status &&
-        server.source === other.source &&
-        server.toolCount === other.toolCount &&
-        server.error === other.error &&
-        server.transport === other.transport
-      );
-    })
-  );
-}
+/** @type {(keyof McpServerView)[]} what a view shows of a server */
+export const SHOWN_SERVER_FIELDS = ['name', 'status', 'source', 'toolCount', 'error', 'transport'];

@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'pitwall.notify';
+import { STORAGE_KEYS } from '../lib/storage-keys.js';
 
 /** @typedef {'off'|'on'|'denied'|'unsupported'} NotifyState */
 /** @typedef {{read: (key: string) => string|null, write: (key: string, value: string) => void}} Preferences */
@@ -14,7 +14,9 @@ export function initialNotifyState(prefs) {
   if (Notification.permission === 'denied') {
     return 'denied';
   }
-  return Notification.permission === 'granted' && prefs.read(STORAGE_KEY) === 'on' ? 'on' : 'off';
+  return Notification.permission === 'granted' && prefs.read(STORAGE_KEYS.notify) === 'on'
+    ? 'on'
+    : 'off';
 }
 
 /**
@@ -26,7 +28,7 @@ export function initialNotifyState(prefs) {
 export async function toggleNotify(current, prefs) {
   try {
     if (current === 'on') {
-      prefs.write(STORAGE_KEY, 'off');
+      prefs.write(STORAGE_KEYS.notify, 'off');
       return 'off';
     }
     if (current !== 'off') {
@@ -36,7 +38,7 @@ export async function toggleNotify(current, prefs) {
     if (permission !== 'granted') {
       return permission === 'denied' ? 'denied' : 'off';
     }
-    prefs.write(STORAGE_KEY, 'on');
+    prefs.write(STORAGE_KEYS.notify, 'on');
     return 'on';
   } catch {
     return current;

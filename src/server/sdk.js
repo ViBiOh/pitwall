@@ -23,7 +23,7 @@ import {
 /** @typedef {import('@anthropic-ai/claude-agent-sdk').HookJSONOutput} HookJSONOutput */
 /**
  * Claude Code serves this control request and the SDK wrapper exposes it, but sdk.d.ts does not
- * declare it, so every use checks that it exists.
+ * declare it.
  * @typedef {object} RenameControl
  * @property {(title: string, sessionId?: string) => Promise<void>} [renameSession]
  */
@@ -35,11 +35,18 @@ import {
  * @property {(options?: {cancelQueued?: boolean}) => Promise<import('@anthropic-ai/claude-agent-sdk').SDKControlInterruptResponse | undefined>} interrupt
  */
 /**
- * The SDK may drop or rename this experimental request in any release, so every use checks
- * that it exists.
+ * The SDK may drop or rename this experimental request in any release.
  * @typedef {Partial<Pick<Query, 'usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET'>>} UsageControl
  */
-/** @typedef {AsyncIterable<SDKMessage> & InterruptControl & Pick<Query, 'setPermissionMode' | 'setModel' | 'applyFlagSettings' | 'supportedModels' | 'supportedCommands' | 'getContextUsage' | 'stopTask' | 'close' | 'mcpServerStatus' | 'reconnectMcpServer' | 'toggleMcpServer'> & import('./mcp-auth.js').McpAuthControls & RenameControl & UsageControl} AgentQuery */
+/**
+ * What this module adds to the SDK query, so that nothing else names an optional or experimental
+ * member.
+ * @typedef {object} Capabilities
+ * @property {boolean} canRename Claude Code takes the rename control request
+ * @property {(title: string, sessionId: string) => Promise<void>} rename
+ * @property {(options?: {skipBehaviors?: boolean}) => Promise<Record<string, unknown> | null>} readUsage the plan usage, null when this SDK has no such request
+ */
+/** @typedef {AsyncIterable<SDKMessage> & InterruptControl & Pick<Query, 'setPermissionMode' | 'setModel' | 'applyFlagSettings' | 'supportedModels' | 'supportedCommands' | 'getContextUsage' | 'stopTask' | 'close' | 'mcpServerStatus' | 'reconnectMcpServer' | 'toggleMcpServer'> & import('./mcp-auth.js').McpAuthControls & RenameControl & Capabilities} AgentQuery */
 /**
  * @typedef {object} Agent
  * @property {(params: {prompt: AsyncIterable<SDKUserMessage>, options: Options}) => AgentQuery} query
@@ -55,10 +62,29 @@ import {
  * @property {typeof filterEscalatingDefaultMode} filterEscalatingDefaultMode
  */
 
+/**
+ * @param {Omit<AgentQuery, keyof Capabilities> & UsageControl} raw
+ * @returns {AgentQuery}
+ */
+export function withCapabilities(raw) {
+  return Object.assign(raw, {
+    canRename: typeof raw.renameSession === 'function',
+    async rename(/** @type {string} */ title, /** @type {string} */ sessionId) {
+      await raw.renameSession?.(title, sessionId);
+    },
+    async readUsage(/** @type {{skipBehaviors?: boolean} | undefined} */ options) {
+      if (typeof raw.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET !== 'function') {
+        return null;
+      }
+      return raw.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET(options);
+    },
+  });
+}
+
 /** @returns {Agent} */
 export function createSdkAgent() {
   return {
-    query,
+    query: (params) => withCapabilities(/** @type {any} */ (query(params))),
     listSessions,
     getSessionInfo,
     getSessionMessages,

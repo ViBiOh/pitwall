@@ -99,7 +99,7 @@
  * @property {number} lastModified
  * @property {number|null} createdAt
  * @property {string|null} gitBranch
- * @property {boolean} recentlyActive    lastModified within 120 s (may be open in a terminal)
+ * @property {boolean} recentlyActive    lastModified within `limits.recentMs` (may be open in a terminal)
  * @property {boolean} archived          hidden from the default list; see ArchivedFilter
  */
 
@@ -143,6 +143,10 @@
  * @property {number} traceMaxEntries    size of the per session trace ring
  * @property {number} cleanupMaxSessions  most sessions one cleanup call acts on; a count equal to it means there may be more
  * @property {number} maxTitleChars      longest session title, after trimming
+ * @property {number} maxAnswerChars     longest question or answer of an AskUserQuestion reply
+ * @property {number} maxFeedbackChars   longest message that comes with a deny
+ * @property {number} historyMaxLimit    largest `limit` of GET /api/history
+ * @property {number} recentMs           a session modified within it counts as recently active
  */
 
 /** @typedef {{oldStart: number, oldLines: number, newStart: number, newLines: number, lines: string[]}} PatchHunk */
@@ -201,9 +205,13 @@
 /** @typedef {{sessionId: string, logId: string, trimmed: boolean}} ResetData */
 /** @typedef {{sessionId: string}} SessionGoneData */
 /** @typedef {{toolUseId: string, elapsedSeconds: number}} ProgressData */
+/** @typedef {{sessionId: string, models: ModelOption[]}} ModelsData  empty until Claude Code answered; a frame is sent once it lists them, and after every (re)connect replay */
 /** @typedef {{sessionId: string, tasks: BackgroundTask[]}} TasksData  full snapshot, sent after every (re)connect replay and on every change */
 /** @typedef {{sessionId: string, servers: McpServerView[]}} McpData  full snapshot, sent after the tasks frame on every (re)connect replay and on every change */
 /** @typedef {{sessionId: string, entry: TraceEntry}} TraceData  only with ?trace=1; the whole retained ring is replayed oldest first after the models frame on every connect, then live entries */
+/** @typedef {{id?: undefined} & ({event: 'hello', data: HelloData} | {event: 'sessions', data: SessionsData} | {event: 'reset', data: ResetData} | {event: 'tasks', data: TasksData} | {event: 'mcp', data: McpData} | {event: 'models', data: ModelsData} | {event: 'trace', data: TraceData} | {event: 'progress', data: ProgressData} | {event: 'session_gone', data: SessionGoneData})} UnnumberedFrame  no id: it never moves the client's last event id */
+/** @typedef {{id: string, event: 'event', data: SessionEvent}} EventFrame  id is <logId>-<seq> */
+/** @typedef {EventFrame|UnnumberedFrame} StreamFrame  every frame of GET /api/stream after the retry line */
 
 /** Request and response bodies */
 /** @typedef {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string}} CreateSessionBody  cwd is absolute and not allowed with resume; without prompt the session starts with nothing sent, so its models and skills can be read and its model, effort and mode set first; prompt may be blank only with images or files; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images or files */
@@ -217,7 +225,7 @@
 /** @typedef {'include'|'only'|'exclude'} ArchivedFilter  GET /api/history?archived=, default exclude */
 /** @typedef {{code: string}} LoginBody  POST /api/login, no Authorization header; one use code from the login link fragment (#login=<code>) */
 /** @typedef {{token: string}} LoginResult  200; every other outcome is 401 invalid_code (unknown, expired or used), 429 rate_limited, 400 bad_request */
-/** @typedef {{archived: boolean, force?: boolean}} ArchiveBody  POST /api/history/:id/archive, 200 {}; false unarchives and never needs force. Archiving a session modified in the last 2 minutes answers 409 recently_active unless force is true. DELETE /api/history/:id?force=true answers 204, with the same 409 without it */
+/** @typedef {{archived: boolean, force?: boolean}} ArchiveBody  POST /api/history/:id/archive, 200 {}; false unarchives and never needs force. Archiving a session modified within `limits.recentMs` answers 409 recently_active unless force is true. DELETE /api/history/:id?force=true answers 204, with the same 409 without it */
 /** @typedef {{url: string}} McpCallbackBody  POST /api/sessions/:id/mcp/:name/auth/callback; the address the browser ended on, at most MCP_AUTH_URL_MAX_CHARS. Answers 200 McpServersResult, or 400 bad_callback or state_mismatch, 409 no_auth_flow or auth_failed */
 /** @typedef {{status: 'pending', authUrl: string, paste: boolean, openedOnHost: boolean, expiresAt: number, servers: McpServerView[]} | {status: 'authorized', servers: McpServerView[]}} McpAuthResult  POST /api/sessions/:id/mcp/:name/auth, no body; paste is false for a claude.ai connector, which finishes on claude.ai; openedOnHost is true when the host's browser opener took the sign in page; 409 auth_unavailable when the server refuses OAuth here, 429 rate_limited */
 /** @typedef {{servers: McpServerView[]}} McpServersResult  GET /api/sessions/:id/mcp and the answer of POST .../mcp/:name/reconnect, POST .../mcp/:name/enabled ({enabled: boolean}) and DELETE .../mcp/:name/auth (sign out, then reconnect; 409 auth_unavailable for a server without signOut, auth_failed when Claude Code refuses); 404 not_found for an unknown session or server, 409 not_live, 429 rate_limited for reconnects and sign outs of one server */

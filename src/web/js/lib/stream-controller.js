@@ -1,7 +1,5 @@
-import { needsNewStream } from './selectors.js';
-
-/** @typedef {import('./store.js').AppState} AppState */
-/** @typedef {import('./store.js').Action} Action */
+/** @typedef {import('./state.js').AppState} AppState */
+/** @typedef {import('./state.js').Action} Action */
 /** @typedef {import('./sse-parser.js').SseFrame} SseFrame */
 /** @typedef {import('../net/stream.js').StreamState} StreamState */
 /**
@@ -12,6 +10,27 @@ import { needsNewStream } from './selectors.js';
  * @property {(frame: SseFrame) => void} onFrame
  * @property {(state: StreamState) => void} onState
  */
+
+/**
+ * The server answers `session_gone` once and never attaches that stream to the session again,
+ * so a session that comes back (resumed by a send or from another tab) needs a fresh stream.
+ * @param {object} current
+ * @param {boolean} current.open
+ * @param {string|null} current.sessionId
+ * @param {boolean} current.trace
+ * @param {boolean} current.gone the server reported the stream's session gone
+ * @param {object} wanted
+ * @param {string|null} wanted.sessionId
+ * @param {boolean} wanted.trace
+ * @param {string[]} liveIds
+ * @returns {boolean}
+ */
+export function needsNewStream(current, wanted, liveIds) {
+  if (!current.open || current.sessionId !== wanted.sessionId || current.trace !== wanted.trace) {
+    return true;
+  }
+  return current.gone && wanted.sessionId !== null && liveIds.includes(wanted.sessionId);
+}
 
 /**
  * Keeps one event stream open on what the screen shows: the open session, and the activity trace
@@ -62,7 +81,7 @@ export function createStreamController({
       onUnauthorized();
       return;
     }
-    dispatch({ type: 'stream/state', state });
+    dispatch({ type: 'connection/changed', value: state });
   }
 
   function sync() {

@@ -1,297 +1,19 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { readFile, writeFile } from 'node:fs/promises';
-import { connect } from 'node:net';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { createApp } from '../../src/server/app.js';
-import {
-  MAX_BODY_BYTES,
-  MAX_CONCURRENT_LARGE_BODIES,
-  MAX_SESSIONS,
-} from '../../src/server/constants.js';
-import { LIVE_LIST_FILE } from '../../src/server/live-list.js';
-import { loadStatic } from '../../src/server/static.js';
-import { SECURITY_HEADERS } from '../../src/server/security.js';
-import { createRecordingLogger, makeCompressibleWebRoot, startTestApp } from '../helpers/app.js';
-import { createFakeAgent } from '../helpers/fake-agent.js';
-import { holdOpen, LOCAL_HOST, openSse, rawExchange, request } from '../helpers/http.js';
+import { MAX_SESSIONS } from '../../src/server/constants.js';
+import { statePaths } from '../../src/server/state-paths.js';
+import { errorCode, startStaticTestApp } from '../helpers/app.js';
+import { createRecordingLogger } from '../helpers/log.js';
 import { imageBytes } from '../helpers/images.js';
 import { backgroundTasks, init } from '../helpers/sdk-fixtures.js';
-import { makeTmpDir, makeWebRoot } from '../helpers/tmp.js';
-import { settle, waitFor } from '../helpers/wait.js';
+import { settle } from '../helpers/wait.js';
 
 const UUID = '33333333-3333-4333-8333-333333333333';
 
-/**
- * @param {import('node:test').TestContext} t
- * @param {{agentOptions?: (root: string) => Parameters<typeof createFakeAgent>[0], app?: {config?: Record<string, unknown>, env?: Record<string, string | undefined>, files?: Awaited<ReturnType<typeof loadStatic>>, now?: () => number}}} [options]
- */
-async function start(t, options = {}) {
-  const dir = await makeTmpDir(t);
-  const fake = createFakeAgent(options.agentOptions?.(dir));
-  const files = await loadStatic(await makeWebRoot(t));
-  const app = await startTestApp(t, { agent: fake.agent, files, dir, ...options.app });
-  return { ...fake, ...app };
-}
-
-/** @param {{json: any}} response */
-const errorCode = (response) => response.json.error.code;
-
-/**
- * @param {string} token
- * @param {string} lengthHeader
- */
-const oversizedHead = (token, lengthHeader) =>
-  [
-    `POST /api/sessions/${UUID}/interrupt HTTP/1.1`,
-    'Host: localhost:33044',
-    'Origin: http://localhost:33044',
-    `Authorization: Bearer ${token}`,
-    'Content-Type: application/json',
-    lengthHeader,
-    '',
-    '',
-  ].join('\r\n');
-
-test('auth: /api needs the exact bearer token', async (t) => {
-  const { socketPath, token, call } = await start(t);
-  const cases = {
-    missing: undefined,
-    wrong: `Bearer ${'B'.repeat(43)}`,
-    'lowercase scheme': `bearer ${token}`,
-    'extra space': `Bearer  ${token}`,
-    'token too long': `Bearer ${token}A`,
-    basic: `Basic ${token}`,
-  };
-  for (const [name, authorization] of Object.entries(cases)) {
-    const response = await request(socketPath, {
-      path: '/api/info',
-      headers: authorization ? { Authorization: authorization } : {},
-    });
-    assert.equal(response.status, 401, name);
-    assert.equal(response.headers['www-authenticate'], 'Bearer', name);
-    assert.equal(errorCode(response), 'unauthorized', name);
-  }
-  assert.equal((await call({ path: '/api/info' })).status, 200);
-});
-
-test('auth: static files need no token', async (t) => {
-  const { socketPath } = await start(t);
-  assert.equal((await request(socketPath, { path: '/' })).status, 200);
-});
-
-test('host: allowed and rejected values apply to static and API requests', async (t) => {
-  const { socketPath, call } = await start(t);
-  for (const host of ['localhost', 'localhost:33044', '127.0.0.1:1', '[::1]:80']) {
-    const response = await call({ path: '/api/info', headers: { Host: host } });
-    assert.equal(response.status, 200, host);
-  }
-  for (const host of ['evil.com', 'localhost.evil.com', '127.0.0.1.nip.io', '']) {
-    for (const path of ['/', '/api/info']) {
-      const response = await call({ path, headers: { Host: host } });
-      assert.equal(response.status, 403, `${host} ${path}`);
-      assert.equal(errorCode(response), 'forbidden_host');
-    }
-  }
-  const missing = await request(socketPath, { path: '/', setHost: false });
-  assert.equal(missing.status, 403);
-});
-
-test('origin: non-GET requests must come from the page itself', async (t) => {
-  const { call } = await start(t);
-  /** @type {Record<string, [string | null | undefined, number]>} */
-  const cases = {
-    missing: [null, 403],
-    null: ['null', 403],
-    'other port': ['http://localhost:9999', 403],
-    foreign: ['http://evil.com', 403],
-    'same origin': [undefined, 202],
-    'other case': ['HTTP://LOCALHOST:33044', 202],
-  };
-  const { json: created } = await call({ method: 'POST', path: '/api/sessions', json: {} });
-  const path = `/api/sessions/${created.session.id}/interrupt`;
-  for (const [name, [origin, status]] of Object.entries(cases)) {
-    const response = await call({ method: 'POST', path, origin, json: {} });
-    assert.equal(response.status, status, name);
-    if (status === 403) {
-      assert.equal(errorCode(response), 'forbidden_origin', name);
-    }
-  }
-  assert.equal((await call({ path: '/api/info', origin: null })).status, 200);
-});
-
-test('headers: every response carries the security headers', async (t) => {
-  const { socketPath, token, call } = await start(t);
-  const responses = {
-    200: await call({ path: '/api/info' }),
-    static: await request(socketPath, { path: '/' }),
-    401: await request(socketPath, { path: '/api/info' }),
-    403: await call({ path: '/api/info', headers: { Host: 'evil.com' } }),
-    404: await call({ path: '/api/nope' }),
-    405: await call({ method: 'PUT', path: '/api/info' }),
-    413: await rawExchange(socketPath, [oversizedHead(token, 'Content-Length: 2000000')]),
-  };
-  for (const [name, response] of Object.entries(responses)) {
-    for (const [header, value] of Object.entries(SECURITY_HEADERS)) {
-      assert.equal(response.headers[header.toLowerCase()], value, `${name} ${header}`);
-    }
-  }
-});
-
-test('static: a file is never kept by the browser, even with an If-None-Match', async (t) => {
-  const { socketPath } = await start(t);
-  const served = await request(socketPath, {
-    path: '/styles.css',
-    headers: { 'If-None-Match': '*' },
-  });
-  assert.equal(served.status, 200);
-  assert.equal(served.headers['cache-control'], 'no-store');
-  assert.equal(served.headers.etag, undefined);
-  assert.equal(served.text, 'body{}');
-});
-
-test('static compression: the best accepted encoding is served with Vary', async (t) => {
-  const files = await loadStatic(await makeCompressibleWebRoot(t));
-  const { socketPath } = await start(t, { app: { files } });
-  const identity = await request(socketPath, { path: '/index.html' });
-  const decoders = { br: brotliDecompressSync, gzip: gunzipSync };
-  /** @type {Record<string, {header: string | undefined, encoding: 'br' | 'gzip' | null}>} */
-  const cases = {
-    'br preferred over gzip': { header: 'gzip, br', encoding: 'br' },
-    'gzip only': { header: 'gzip', encoding: 'gzip' },
-    'br refused': { header: 'br;q=0, gzip', encoding: 'gzip' },
-    wildcard: { header: '*', encoding: 'br' },
-    'wildcard with br refused': { header: 'br;q=0, *', encoding: 'gzip' },
-    'everything refused': { header: 'br;q=0, gzip;q=0', encoding: null },
-    'identity only': { header: 'identity', encoding: null },
-    'no header': { header: undefined, encoding: null },
-  };
-  assert.equal(identity.headers['content-encoding'], undefined);
-  assert.equal(identity.headers.vary, 'Accept-Encoding');
-  for (const [name, { header, encoding }] of Object.entries(cases)) {
-    const headers = header === undefined ? {} : { 'Accept-Encoding': header };
-    const served = await request(socketPath, { path: '/', headers });
-    assert.equal(served.status, 200, name);
-    assert.equal(served.headers['content-encoding'], encoding ?? undefined, name);
-    assert.equal(served.headers.vary, 'Accept-Encoding', name);
-    assert.equal(served.headers['content-length'], String(served.body.length), name);
-    assert.deepEqual(encoding ? decoders[encoding](served.body) : served.body, identity.body, name);
-  }
-});
-
-test('static compression: noise and tiny files stay identity for every Accept-Encoding', async (t) => {
-  const files = await loadStatic(await makeCompressibleWebRoot(t));
-  const { socketPath } = await start(t, { app: { files } });
-  for (const path of ['/noise.js', '/tiny.css']) {
-    const expected = files.get(path);
-    assert.ok(expected, path);
-    const served = await request(socketPath, {
-      path,
-      headers: { 'Accept-Encoding': 'br, gzip, *' },
-    });
-    assert.equal(served.status, 200, path);
-    assert.equal(served.headers['content-encoding'], undefined, path);
-    assert.equal(served.headers.vary, 'Accept-Encoding', path);
-    assert.deepEqual(served.body, expected.body, path);
-  }
-});
-
-test('headers: the SSE response carries them too', async (t) => {
-  const { socketPath, token } = await start(t);
-  const stream = await openSse(socketPath, { token });
-  t.after(() => stream.close());
-  assert.equal(stream.status, 200);
-  assert.equal(stream.headers['content-type'], 'text/event-stream; charset=utf-8');
-  assert.equal(stream.headers['x-accel-buffering'], 'no');
-  for (const [header, value] of Object.entries(SECURITY_HEADERS)) {
-    assert.equal(stream.headers[header.toLowerCase()], value, header);
-  }
-});
-
-test('static: exact paths are served and everything else is 404', async (t) => {
-  const { socketPath } = await start(t);
-  const served = {
-    '/': 'text/html; charset=utf-8',
-    '/index.html': 'text/html; charset=utf-8',
-    '/styles.css': 'text/css; charset=utf-8',
-    '/js/main.js': 'text/javascript; charset=utf-8',
-    '/styles.css?v=2': 'text/css; charset=utf-8',
-  };
-  for (const [path, type] of Object.entries(served)) {
-    const response = await request(socketPath, { path });
-    assert.equal(response.status, 200, path);
-    assert.equal(response.headers['content-type'], type, path);
-  }
-  const missing = [
-    '/../package.json',
-    '/%2e%2e/package.json',
-    '/js/../../bin/pitwall.js',
-    '/js/main.js%00',
-    '/JS/MAIN.JS',
-    '//etc/passwd',
-    '/files.json',
-    '/js/',
-    '/js/main.js/',
-    '/api',
-  ];
-  for (const path of missing) {
-    const response = await request(socketPath, { path });
-    assert.equal(response.status, 404, path);
-  }
-});
-
-test('static: other methods are 405', async (t) => {
-  const { socketPath } = await start(t);
-  for (const method of ['POST', 'PUT', 'DELETE', 'HEAD']) {
-    const response = await request(socketPath, { method, path: '/' });
-    assert.equal(response.status, 405, method);
-    assert.equal(response.headers.allow, 'GET', method);
-  }
-});
-
-test('body: media type, size and syntax checks', async (t) => {
-  const { call } = await start(t);
-  /** @param {Omit<NonNullable<Parameters<typeof request>[1]>, 'method' | 'path' | 'token'>} extra */
-  const post = (extra) => call({ method: 'POST', path: '/api/sessions', ...extra });
-
-  const wrongType = await post({ raw: '{}', headers: { 'Content-Type': 'text/plain' } });
-  assert.equal(wrongType.status, 415);
-  assert.equal(errorCode(wrongType), 'unsupported_media_type');
-
-  const charset = await post({
-    raw: '{}',
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
-  });
-  assert.equal(charset.status, 201);
-
-  const bad = await post({ raw: '{nope', headers: { 'Content-Type': 'application/json' } });
-  assert.equal(bad.status, 400);
-  assert.equal(errorCode(bad), 'invalid_json');
-
-  const empty = await post({});
-  assert.equal(empty.status, 201);
-});
-
-test('body: more than 1 MiB is 413 by content-length and when chunked', async (t) => {
-  const { socketPath, token } = await start(t);
-  const declared = await rawExchange(socketPath, [
-    oversizedHead(token, `Content-Length: ${MAX_BODY_BYTES + 1}`),
-  ]);
-  assert.equal(declared.status, 413);
-  assert.equal(JSON.parse(declared.body).error.code, 'payload_too_large');
-
-  const chunk = 'a'.repeat(400_000);
-  const chunked = await rawExchange(socketPath, [
-    oversizedHead(token, 'Transfer-Encoding: chunked'),
-    ...Array.from({ length: 3 }, () => `${chunk.length.toString(16)}\r\n${chunk}\r\n`),
-  ]);
-  assert.equal(chunked.status, 413);
-});
-
 test('validation: strict bodies', async (t) => {
-  const { call } = await start(t);
+  const { call } = await startStaticTestApp(t);
   const cases = {
     'unknown key': { json: { prompt: 'hi', extra: 1 } },
     'wrong type': { json: { prompt: 5 } },
@@ -316,7 +38,7 @@ test('validation: strict bodies', async (t) => {
 });
 
 test('validation: bypassPermissions needs --allow-bypass', async (t) => {
-  const { call } = await start(t);
+  const { call } = await startStaticTestApp(t);
   const created = await call({
     method: 'POST',
     path: '/api/sessions',
@@ -346,7 +68,7 @@ test('validation: bypassPermissions needs --allow-bypass', async (t) => {
 
 test('with --allow-bypass the mode is accepted', async (t) => {
   const modes = ['default', 'bypassPermissions'];
-  const { call } = await start(t, {
+  const { call } = await startStaticTestApp(t, {
     app: { config: { permissionModes: modes, allowBypass: true } },
   });
   const response = await call({
@@ -359,7 +81,7 @@ test('with --allow-bypass the mode is accepted', async (t) => {
 });
 
 test('the shell flag of a body runs a command instead of sending a message', async (t) => {
-  const { call, shell, queries } = await start(t);
+  const { call, shell, queries } = await startStaticTestApp(t);
   const created = await call({
     method: 'POST',
     path: '/api/sessions',
@@ -395,32 +117,8 @@ test('the shell flag of a body runs a command instead of sending a message', asy
   }
 });
 
-test('router: wrong methods are 405 with Allow, unknown paths are 404 JSON', async (t) => {
-  const { call } = await start(t);
-  const put = await call({ method: 'PUT', path: '/api/sessions' });
-  assert.equal(put.status, 405);
-  assert.equal(put.headers.allow, 'GET, POST');
-  assert.equal(errorCode(put), 'method_not_allowed');
-
-  const options = await call({ method: 'OPTIONS', path: '/api/info' });
-  assert.equal(options.status, 405);
-
-  const unknown = await call({ path: '/api/unknown' });
-  assert.equal(unknown.status, 404);
-  assert.equal(unknown.headers['content-type'], 'application/json; charset=utf-8');
-  assert.equal(errorCode(unknown), 'not_found');
-
-  for (const path of [
-    '/api/sessions/not-a-uuid/messages',
-    `/api/sessions/${UUID}/nope`,
-    '/api/sessions/',
-  ]) {
-    assert.equal((await call({ method: 'POST', path, json: { text: 'x' } })).status, 404, path);
-  }
-});
-
 test('routes: info and session lifecycle', async (t) => {
-  const { call, config, queries } = await start(t);
+  const { call, config, queries } = await startStaticTestApp(t);
   const info = await call({ path: '/api/info' });
   assert.deepEqual(info.json, {
     version: '0.0.0-test',
@@ -447,6 +145,10 @@ test('routes: info and session lifecycle', async (t) => {
       traceMaxEntries: 500,
       cleanupMaxSessions: 1000,
       maxTitleChars: 80,
+      maxAnswerChars: 4000,
+      maxFeedbackChars: 2000,
+      historyMaxLimit: 100,
+      recentMs: 120_000,
     },
     themes: [],
   });
@@ -588,10 +290,10 @@ test('routes: info and session lifecycle', async (t) => {
 });
 
 test('routes: sending to a failed session is a 409 not_live', async (t) => {
-  const { call, queries } = await start(t);
+  const { call, queries } = await startStaticTestApp(t);
   const { json } = await call({ method: 'POST', path: '/api/sessions', json: {} });
   queries[0].fail(new Error('dead'));
-  await new Promise((resolve) => setImmediate(resolve));
+  await settle();
   const response = await call({
     method: 'POST',
     path: `/api/sessions/${json.session.id}/messages`,
@@ -602,7 +304,7 @@ test('routes: sending to a failed session is a 409 not_live', async (t) => {
 });
 
 test('routes: resume errors', async (t) => {
-  const { call } = await start(t, {
+  const { call } = await startStaticTestApp(t, {
     agentOptions: (root) => ({
       past: [{ sessionId: UUID, summary: 's', lastModified: 1, cwd: root }],
     }),
@@ -627,7 +329,7 @@ test('routes: resume errors', async (t) => {
 });
 
 test('routes: one session more than MAX_SESSIONS is a 429', async (t) => {
-  const { call } = await start(t);
+  const { call } = await startStaticTestApp(t);
   for (let i = 0; i < MAX_SESSIONS; i += 1) {
     assert.equal((await call({ method: 'POST', path: '/api/sessions', json: {} })).status, 201);
   }
@@ -637,7 +339,7 @@ test('routes: one session more than MAX_SESSIONS is a 429', async (t) => {
 });
 
 test('routes: permission decisions validate against the request', async (t) => {
-  const { call, queries, open, createSession } = await start(t);
+  const { call, queries, open, createSession } = await startStaticTestApp(t);
   const session = await createSession();
   const base = `/api/sessions/${session.id}/permissions`;
   const stream = await open({ path: `/api/stream?session=${session.id}` });
@@ -682,7 +384,7 @@ test('routes: history', async (t) => {
     { length: 3 },
     (_item, i) => `0000000${i}-0000-4000-8000-000000000000`,
   );
-  const { call } = await start(t, {
+  const { call } = await startStaticTestApp(t, {
     agentOptions: (root) => ({
       past: sessionIds.map((sessionId, i) => ({
         sessionId,
@@ -748,7 +450,7 @@ test('routes: an image of a transcript message, for a past or a live session', a
     type: 'image',
     source: { type: 'base64', media_type: mediaType, data },
   });
-  const { call } = await start(t, {
+  const { call } = await startStaticTestApp(t, {
     agentOptions: (root) => ({
       past: [{ sessionId, summary: 'with images', lastModified: 1, cwd: root }],
       messages: {
@@ -805,7 +507,7 @@ test('routes: an image of a transcript message, for a past or a live session', a
 
 test('routes: rename a past or a live session, with the title checked', async (t) => {
   const sessionId = '00000000-0000-4000-8000-000000000000';
-  const { call, mutations, queries } = await start(t, {
+  const { call, mutations, queries } = await startStaticTestApp(t, {
     agentOptions: (root) => ({
       past: [{ sessionId, summary: 'old name', lastModified: 1, cwd: root }],
     }),
@@ -855,7 +557,7 @@ test('routes: rename a past or a live session, with the title checked', async (t
 test('routes: fork a past or a live session up to a message', async (t) => {
   const sessionId = '00000000-0000-4000-8000-000000000000';
   const message = '11111111-1111-4111-8111-111111111111';
-  const { call, mutations } = await start(t, {
+  const { call, mutations } = await startStaticTestApp(t, {
     agentOptions: (root) => ({
       past: [{ sessionId, summary: 'source', lastModified: 1, cwd: root }],
     }),
@@ -899,7 +601,7 @@ test('routes: fork a past or a live session up to a message', async (t) => {
 });
 
 test('routes: the skills of a live session', async (t) => {
-  const { call, queries } = await start(t);
+  const { call, queries } = await startStaticTestApp(t);
   const created = await call({ method: 'POST', path: '/api/sessions', json: {} });
   const sessionId = created.json.session.id;
   queries[0].commands = [
@@ -921,7 +623,7 @@ test('routes: the skills of a live session', async (t) => {
 });
 
 test('a session created without a prompt takes a model and lists its skills before any message', async (t) => {
-  const { call, queries } = await start(t);
+  const { call, queries } = await startStaticTestApp(t);
   const created = await call({ method: 'POST', path: '/api/sessions', json: {} });
   assert.equal(created.status, 201);
   const { id: sessionId, started } = created.json.session;
@@ -944,7 +646,7 @@ test('a session created without a prompt takes a model and lists its skills befo
 });
 
 test('closing a session only while nothing was sent to it spares one that got a message', async (t) => {
-  const { call } = await start(t);
+  const { call } = await startStaticTestApp(t);
   /** @param {string} sessionId */
   const closeUnstarted = (sessionId) =>
     call({ method: 'DELETE', path: `/api/sessions/${sessionId}?unstarted=true` });
@@ -966,7 +668,7 @@ test('closing a session only while nothing was sent to it spares one that got a 
 
 test('restart: the live sessions are resumed with their mode and effort, unless restore is off', async (t) => {
   const sessionId = '00000000-0000-4000-8000-000000000000';
-  const { app, call, config, agent, queries } = await start(t, {
+  const { app, call, config, agent, queries } = await startStaticTestApp(t, {
     agentOptions: (root) => ({
       past: [{ sessionId, summary: 'kept', lastModified: 1, cwd: root }],
     }),
@@ -983,7 +685,7 @@ test('restart: the live sessions are resumed with their mode and effort, unless 
   });
   assert.equal(mode.status, 200);
   await app.close();
-  const file = join(config.stateDir, LIVE_LIST_FILE);
+  const file = statePaths(config.stateDir).liveList;
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [
     { id: sessionId, permissionMode: 'plan', model: null, effort: 'medium', costUsd: null },
   ]);
@@ -1033,7 +735,7 @@ test('restart: the live sessions are resumed with their mode and effort, unless 
 
 test('restart: a stop during the restore keeps the whole list for the next start', async (t) => {
   const sessionIds = ['00000000-0000-4000-8000-000000000000', UUID];
-  const { app, config, queries } = await start(t, {
+  const { app, config, queries } = await startStaticTestApp(t, {
     agentOptions: (root) => ({
       past: sessionIds.map((sessionId) => ({
         sessionId,
@@ -1043,7 +745,7 @@ test('restart: a stop during the restore keeps the whole list for the next start
       })),
     }),
   });
-  const file = join(config.stateDir, LIVE_LIST_FILE);
+  const file = statePaths(config.stateDir).liveList;
   const entries = sessionIds.map((sessionId) => ({
     id: sessionId,
     permissionMode: 'default',
@@ -1065,7 +767,7 @@ test('routes: archive, delete and the archived filter', async (t) => {
     { length: 3 },
     (_item, i) => `0000000${i}-0000-4000-8000-000000000000`,
   );
-  const { call, logLines, mutations } = await start(t, {
+  const { call, logLines, mutations } = await startStaticTestApp(t, {
     agentOptions: (root) => ({
       past: sessionIds.map((sessionId, i) => ({
         sessionId,
@@ -1160,7 +862,7 @@ test('routes: archive, delete and the archived filter', async (t) => {
 test('routes: a recently changed past session needs force to be archived or deleted', async (t) => {
   const now = 1_000_000_000;
   const ids = Array.from({ length: 3 }, (_item, i) => `1000000${i}-0000-4000-8000-000000000000`);
-  const { call, mutations } = await start(t, {
+  const { call, mutations } = await startStaticTestApp(t, {
     agentOptions: (root) => ({
       past: ids.map((sessionId) => ({
         sessionId,
@@ -1240,7 +942,7 @@ test('routes: a recently changed past session needs force to be archived or dele
 
 test('routes: cleanup', async (t) => {
   const ids = Array.from({ length: 4 }, (_item, i) => `0000000${i}-0000-4000-8000-000000000000`);
-  const { call, mutations, dir } = await start(t, {
+  const { call, mutations, dir } = await startStaticTestApp(t, {
     agentOptions: (root) => ({
       past: ids.map((sessionId, i) => ({
         sessionId,
@@ -1284,7 +986,7 @@ test('routes: cleanup', async (t) => {
 });
 
 test('routes: cleanup and archive validate their input', async (t) => {
-  const { call, mutations } = await start(t);
+  const { call, mutations } = await startStaticTestApp(t);
   const valid = { action: 'archive', olderThanDays: 1 };
   /** @type {Record<string, unknown>} */
   const badCleanups = {
@@ -1346,44 +1048,8 @@ test('routes: cleanup and archive validate their input', async (t) => {
   assert.equal(mutations.length, 0);
 });
 
-test('large uploads: the next one is a 429 with Retry-After while the budget is taken, and the budget comes back', async (t) => {
-  const { call, socketPath, token } = await start(t);
-  const head = [
-    'POST /api/sessions HTTP/1.1',
-    `Host: ${LOCAL_HOST}`,
-    `Origin: http://${LOCAL_HOST}`,
-    `Authorization: Bearer ${token}`,
-    'Content-Type: application/json',
-    'Content-Length: 1000',
-    '',
-    '{',
-  ].join('\r\n');
-  const held = await Promise.all(
-    Array.from({ length: MAX_CONCURRENT_LARGE_BODIES }, () => holdOpen(socketPath, head)),
-  );
-  t.after(() => held.forEach((upload) => upload.close()));
-  const probe = () =>
-    call({ method: 'POST', path: `/api/sessions/${UUID}/messages`, json: { text: 'hi' } });
-  await waitFor(async () => (await probe()).status === 429, 'the upload budget to be taken');
-
-  const refused = await probe();
-  assert.equal(errorCode(refused), 'rate_limited');
-  assert.equal(refused.headers['retry-after'], '1');
-  const unaffected = {
-    'a read': () => call({ path: '/api/info' }),
-    'a small body': () => call({ method: 'POST', path: `/api/sessions/${UUID}/interrupt` }),
-  };
-  for (const [name, send] of Object.entries(unaffected)) {
-    assert.notEqual((await send()).status, 429, name);
-  }
-
-  held.forEach((upload) => upload.close());
-  await waitFor(async () => (await probe()).status !== 429, 'the upload budget to be released');
-  assert.equal((await probe()).status, 404);
-});
-
 test('a stream without a session says hello and lists the sessions, nothing more', async (t) => {
-  const { open, createSession } = await start(t);
+  const { open, createSession } = await startStaticTestApp(t);
   const stream = await open();
   const frames = await stream.take(3);
   assert.deepEqual(frames[0], { retry: '2000' });
@@ -1400,105 +1066,4 @@ test('a stream without a session says hello and lists the sessions, nothing more
     (await stream.nextEvent('sessions')).data.sessions.map((/** @type {any} */ row) => row.id),
     [created.id],
   );
-});
-
-test('an unexpected handler failure is a generic 500 and is logged', async (t) => {
-  const { call, agent, logLines } = await start(t);
-  agent.listSessions = async () => {
-    throw new Error('secret detail');
-  };
-  const response = await call({ path: '/api/history' });
-  assert.equal(response.status, 500);
-  assert.deepEqual(response.json, {
-    error: { code: 'internal', message: 'Internal server error' },
-  });
-  assert.equal(response.text.includes('secret detail'), false);
-  assert.ok(logLines.some((line) => line.startsWith('error ') && line.includes('secret detail')));
-});
-
-test('a 500 is logged without the token or the values of secret variables', async (t) => {
-  const password = 'pg-pass-4f9a1c7e';
-  const { call, agent, logLines, token } = await start(t, {
-    app: { env: { DB_PASSWORD: password } },
-  });
-  agent.listSessions = async () => {
-    throw new Error(`cannot reach db with ${password} and ${token}`);
-  };
-  assert.equal((await call({ path: '/api/history' })).status, 500);
-  const logged = logLines.join('\n');
-  assert.equal(logged.includes(password), false);
-  assert.equal(logged.includes(token), false);
-  assert.ok(
-    logLines.some((line) => line.includes('cannot reach db with [redacted] and [redacted]')),
-  );
-});
-
-test('a client that aborts mid-body is not logged as an error', async (t) => {
-  const { socketPath, token, logLines } = await start(t);
-  const socket = connect(socketPath);
-  await once(socket, 'connect');
-  socket.write(`${oversizedHead(token, 'Content-Length: 100')}{"pro`);
-  await settle();
-  socket.destroy();
-  await waitFor(() => logLines.some((line) => line.includes('aborted by the client')), 'the abort');
-  assert.equal(
-    logLines.some((line) => line.startsWith('error ')),
-    false,
-  );
-  assert.equal((await request(socketPath, { path: '/' })).status, 200);
-});
-
-test('values of secret variables are redacted from stderr, failure reasons and the trace', async (t) => {
-  const password = 'pg-pass-4f9a1c7e';
-  const url = `postgres://app:${password}@db.internal/prod`;
-  const { call, createSession, logLines, open, queries, token } = await start(t, {
-    app: { env: { DB_PASSWORD: password, PLAIN_SETTING: 'visible-value-1' } },
-  });
-  const created = await createSession();
-  queries[0].options.stderr(`connecting to ${url}\n`);
-  queries[0].fail(new Error(`cannot reach ${url} with ${token}`));
-  await waitFor(() => logLines.some((line) => line.startsWith('warn session')), 'the failure log');
-
-  const failed = logLines.find((line) => line.startsWith('warn session')) ?? '';
-  assert.match(
-    failed,
-    /failed: cannot reach postgres:\/\/app:\[redacted\]@db\.internal\/prod with \[redacted\]$/,
-  );
-  const stderrLine = logLines.find((line) => line.includes('connecting to')) ?? '';
-  assert.match(stderrLine, /connecting to postgres:\/\/app:\[redacted\]@db\.internal\/prod$/);
-
-  const listed = await call({ path: '/api/sessions' });
-  const summary = listed.json.sessions.find(
-    (/** @type {{id: string}} */ item) => item.id === created.id,
-  );
-  assert.equal(
-    summary.error,
-    'cannot reach postgres://app:[redacted]@db.internal/prod with [redacted]',
-  );
-
-  const stream = await open({ path: `/api/stream?session=${created.id}&trace=1` });
-  /** @type {any[]} */
-  const frames = [];
-  for (;;) {
-    const frame = await stream.next();
-    frames.push(frame);
-    if (frame.event === 'trace' && frame.data.entry.kind === 'error') {
-      break;
-    }
-  }
-  const everything = JSON.stringify(frames);
-  assert.equal(everything.includes(password), false);
-  assert.equal(everything.includes(token), false);
-  assert.match(
-    everything,
-    /cannot reach postgres:\/\/app:\[redacted\]@db\.internal\/prod with \[redacted\]/,
-  );
-  assert.equal(
-    frames.some((frame) => frame.event === 'trace' && frame.data.entry.kind === 'stderr'),
-    true,
-  );
-  for (const output of [JSON.stringify(logLines), JSON.stringify(summary)]) {
-    assert.equal(output.includes(password), false);
-    assert.equal(output.includes(token), false);
-  }
 });

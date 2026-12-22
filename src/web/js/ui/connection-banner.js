@@ -1,10 +1,11 @@
+import { CONNECTION_LABELS } from '../lib/format.js';
 import { make } from './dom.js';
 
-/** @typedef {import('../lib/store.js').AppState} AppState */
+/** @typedef {import('../lib/state.js').AppState} AppState */
 
 const MESSAGES = {
   outdated: 'This page is out of date: the server was updated. Reload to continue.',
-  refused: 'Too many tabs open on this server',
+  refused: CONNECTION_LABELS.refused.long,
 };
 
 /**

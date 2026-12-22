@@ -1,7 +1,5 @@
 /** @typedef {import('../../../protocol.js').ThemeInfo} ThemeInfo */
-/** @typedef {import('./store.js').AppState} AppState */
-
-export const THEME_KEY = 'pitwall.theme';
+/** @typedef {import('./state.js').AppState} AppState */
 
 /** @type {ThemeInfo} the look of styles.css, which follows the system light or dark setting */
 export const DEFAULT_THEME = {

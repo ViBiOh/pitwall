@@ -7,9 +7,10 @@ import {
   MCP_POLL_MS,
   MCP_RECONNECT_MIN_INTERVAL_MS,
   MCP_SOURCE_MAX_CHARS,
-  MILLIS_PER_SECOND,
 } from './constants.js';
 import { DomainError } from './errors.js';
+import { createIntervalGate } from './interval-gate.js';
+import { createListeners } from './listeners.js';
 import { createAuthFlows } from './mcp-auth.js';
 import { createScrubber } from './scrub.js';
 import { cleanText } from './text.js';
@@ -119,10 +120,13 @@ export function createMcpPanel({ query, secrets, now, openUrl = null }) {
   let published = '[]';
   /** @type {Map<string, string>} the name shown, and the name Claude Code knows */
   let realNames = new Map();
-  /** @type {Map<string, number>} */
-  const lastReconnect = new Map();
-  /** @type {Set<(servers: McpServerView[]) => void>} */
-  const listeners = new Set();
+  const reconnectGate = createIntervalGate({
+    minMs: MCP_RECONNECT_MIN_INTERVAL_MS,
+    now,
+    message: 'That server was reconnected a moment ago',
+  });
+  /** @type {import('./listeners.js').Listeners<[McpServerView[]]>} */
+  const listeners = createListeners();
   let watchers = 0;
   /** @type {ReturnType<typeof setInterval> | null} */
   let timer = null;
@@ -163,9 +167,7 @@ export function createMcpPanel({ query, secrets, now, openUrl = null }) {
     const json = JSON.stringify(next);
     if (json !== published && !closed) {
       published = json;
-      for (const listener of listeners) {
-        listener(next);
-      }
+      listeners.emit(next);
     }
     return next;
   }
@@ -197,17 +199,6 @@ export function createMcpPanel({ query, secrets, now, openUrl = null }) {
     return real;
   }
 
-  /** @param {string} real */
-  function claimReconnect(real) {
-    const wait = (lastReconnect.get(real) ?? -Infinity) + MCP_RECONNECT_MIN_INTERVAL_MS - now();
-    if (wait > 0) {
-      throw new DomainError('rate_limited', 'That server was reconnected a moment ago', {
-        retryAfterSeconds: Math.ceil(wait / MILLIS_PER_SECOND),
-      });
-    }
-    lastReconnect.set(real, now());
-  }
-
   return {
     servers: () => views,
 
@@ -216,7 +207,7 @@ export function createMcpPanel({ query, secrets, now, openUrl = null }) {
     /** @param {string} shown */
     async reconnect(shown) {
       const real = await resolve(shown);
-      claimReconnect(real);
+      reconnectGate.claim(real);
       await settleWithin(query.reconnectMcpServer(real), MCP_ACTION_TIMEOUT_MS);
       return refresh();
     },
@@ -231,7 +222,7 @@ export function createMcpPanel({ query, secrets, now, openUrl = null }) {
       if (!views.some((view) => view.name === shown && view.signOut === true)) {
         throw new DomainError('auth_unavailable', 'This server has no sign in to clear here');
       }
-      claimReconnect(real);
+      reconnectGate.claim(real);
       await auth.signOut(real);
       await settleWithin(query.reconnectMcpServer(real), MCP_ACTION_TIMEOUT_MS);
       return refresh();
@@ -266,8 +257,7 @@ export function createMcpPanel({ query, secrets, now, openUrl = null }) {
 
     /** @param {(servers: McpServerView[]) => void} listener */
     onChange(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
+      return listeners.add(listener);
     },
 
     /**

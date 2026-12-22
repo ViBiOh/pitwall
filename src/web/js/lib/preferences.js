@@ -50,3 +50,15 @@ export function createPreferences(storage) {
     },
   };
 }
+
+/**
+ * Reading the storage global itself can throw (blocked cookies), so every access goes through the getter inside the guarded wrapper.
+ * @param {() => StorageLike} getStorage
+ */
+export function createBrowserPreferences(getStorage) {
+  return createPreferences({
+    getItem: (key) => getStorage().getItem(key),
+    setItem: (key, value) => getStorage().setItem(key, value),
+    removeItem: (key) => getStorage().removeItem(key),
+  });
+}

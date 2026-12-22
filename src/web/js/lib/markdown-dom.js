@@ -5,7 +5,7 @@ import { highlightNodes } from './highlight.js';
 /** @typedef {NodeLike & {setAttribute(name: string, value: string): void, appendChild(child: NodeLike): unknown}} ElementLike */
 /** @typedef {{createElement(tag: string): ElementLike, createTextNode(text: string): NodeLike}} DocLike */
 /** @typedef {import('./markdown.js').Block} Block */
-/** @typedef {import('./markdown.js').Inline} Inline */
+/** @typedef {import('./markdown-inline.js').Inline} Inline */
 /** @typedef {Extract<Block, {type: 'code'}>} CodeBlock */
 /** @typedef {{decorateCode?: (head: ElementLike, block: CodeBlock) => void}} RenderOptions */
 

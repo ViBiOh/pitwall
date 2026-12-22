@@ -1,7 +1,7 @@
 import { TOAST_MS, UNDO_MS } from '../constants.js';
 import { createTimer } from './timer.js';
 
-/** @typedef {import('./store.js').Action} Action */
+/** @typedef {import('./state.js').Action} Action */
 
 /**
  * @template Handle

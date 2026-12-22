@@ -10,11 +10,13 @@ import { promisify } from 'node:util';
 import {
   APP_DIR_NAME,
   DEFAULT_URL_PORT,
+  FORWARD_LINE_PREFIX,
   INSTANCE_NAME_RE,
   INSTANCES_DIR_NAME,
   LOGIN_LINK_MARKER,
 } from '../../src/server/constants.js';
 import { STRIPPED_ENV } from '../../src/server/env.js';
+import { SOCKET_FILE_NAME } from '../../src/server/state-paths.js';
 import { makeFileTmpDir } from '../helpers/tmp.js';
 
 const exec = promisify(execFile);
@@ -64,12 +66,12 @@ const LOGS = {
 const PLATFORM = `${process.platform}-${process.arch}`;
 const SDK_SCOPE = join(CHECKOUT, 'node_modules', '@anthropic-ai');
 const HOME_WARNING = 'warning: ROOT is your home directory; narrow ROOT in .env\n';
-const URL_LINE = 'http://localhost:33044/#token=stub';
+const URL_LINE = 'http://127.0.0.1:33044/#token=stub';
 const BANNER = [
   'pitwall 0.1.0 · devbox',
   'root /home/me · default directory /home/me · permission mode auto',
   'listening on /tmp/t.sock',
-  'laptop ~/.ssh/config:  LocalForward 127.0.0.1:33044 /tmp/t.sock',
+  `${FORWARD_LINE_PREFIX}~/.ssh/config:  LocalForward 127.0.0.1:33044 /tmp/t.sock`,
   `${LOGIN_LINK_MARKER} run \`node bin/pitwall.js url\` (or \`make url\`)`,
 ].join('\n');
 
@@ -87,6 +89,11 @@ if (!skip) {
     { mode: 0o755 },
   );
   await copyFile(join(REPO, 'scripts', 'pitwall.sh'), SCRIPT);
+  await Promise.all(
+    ['stripped-env.js', 'sdk-binary.js'].map((file) =>
+      copyFile(join(REPO, 'scripts', file), join(CHECKOUT, 'scripts', file)),
+    ),
+  );
   await copyFile(join(REPO, 'Makefile'), join(CHECKOUT, 'Makefile'));
   await copyFile(join(STUBS, 'tmux'), join(TMUX_DIR, 'tmux'));
   await copyFile(join(STUBS, 'node-stub.sh'), STUB_NODE);
@@ -107,27 +114,32 @@ if (!skip) {
     'sed',
     'sleep',
     'tail',
+    'tr',
     'uname',
     'wc',
   ];
   await Promise.all(names.map((name) => symlink(locate(name), join(TOOLS, name))));
 }
 
-const SETTING_NAMES = [
-  'DIR',
-  'ROOT',
-  'PROJECTS',
-  'MODE',
-  'EFFORT',
-  'NAME',
-  'SESSION',
-  'ARGS',
-  'ENV_DENY',
-  'NODE',
-  'WAIT',
-  'LAST',
-  'FOLLOW',
-];
+const SCRIPT_TEXT = await readFile(join(REPO, 'scripts', 'pitwall.sh'), 'utf8');
+
+/**
+ * The items of a bash array assigned on one line, where "${CONFIG_KEYS[@]}" stands for the items
+ * of CONFIG_KEYS.
+ * @param {string} text
+ * @param {string} name
+ * @returns {string[]}
+ */
+function bashArray(text, name) {
+  const items = new RegExp(`^${name}=\\((.*)\\)$`, 'm').exec(text)?.[1] ?? '';
+  return items
+    .split(' ')
+    .flatMap((item) => (item === '"${CONFIG_KEYS[@]}"' ? bashArray(text, 'CONFIG_KEYS') : [item]));
+}
+
+const CONFIG_KEYS = bashArray(SCRIPT_TEXT, 'CONFIG_KEYS');
+const SETTING_NAMES = bashArray(SCRIPT_TEXT, 'SETTING_NAMES');
+const KEYS_MESSAGE = `the keys are ${CONFIG_KEYS.join(' ')}`;
 
 /**
  * `env` gives settings the way make hands them over, as PW_<NAME>; `raw` is the environment
@@ -349,6 +361,17 @@ const SETTINGS = {
     envFile: 'PROJECTS=/p/* /p/two\nARGS=* ?',
     expected: [`--cwd=${HOME_DIR}`, '--project=/p/*', '--project=/p/two', '*', '?'],
   },
+  'words on several lines of a command line value are all kept': {
+    env: { PROJECTS: '/p/a\n/p/b', ARGS: '--debug\n--url-port 33045' },
+    expected: [
+      `--cwd=${HOME_DIR}`,
+      '--project=/p/a',
+      '--project=/p/b',
+      '--debug',
+      '--url-port',
+      '33045',
+    ],
+  },
   'the default SESSION adds no instance': {
     envFile: 'SESSION=pitwall',
     expected: [`--cwd=${HOME_DIR}`],
@@ -429,26 +452,25 @@ const SETTINGS = {
 test(
   'settings reach the server as typed, from PW_ variables, .env and the defaults, never from the shell',
   { skip },
-  async () => {
+  async (t) => {
     for (const [name, { envFile = null, env = {}, raw = {}, expected }] of Object.entries(
       SETTINGS,
     )) {
-      await reset(envFile);
-      const { status, stdout, stderr } = await runScript(['url'], { env, raw });
-      assert.equal(status, 0, `${name}: ${stderr}`);
-      assert.equal(stdout, `${URL_LINE}\n`, name);
-      assert.deepEqual(await nodeCalls(), [[SERVER_JS, 'url', ...expected]], name);
-      assert.equal(existsSync(join(WORK, 'pwned')), false, name);
+      await t.test(name, async () => {
+        await reset(envFile);
+        const { status, stdout, stderr } = await runScript(['url'], { env, raw });
+        assert.equal(status, 0, `${name}: ${stderr}`);
+        assert.equal(stdout, `${URL_LINE}\n`, name);
+        assert.deepEqual(await nodeCalls(), [[SERVER_JS, 'url', ...expected]], name);
+        assert.equal(existsSync(join(WORK, 'pwned')), false, name);
+      });
     }
   },
 );
 
 /** @type {Record<string, [string, RegExp]>} */
 const ENV_FILE_ERRORS = {
-  'an unknown key': [
-    'FOO=1',
-    /^\.env line 1: unknown key FOO; the keys are DIR ROOT PROJECTS MODE EFFORT NAME SESSION ARGS ENV_DENY\n$/,
-  ],
+  'an unknown key': ['FOO=1', new RegExp(`^\\.env line 1: unknown key FOO; ${KEYS_MESSAGE}\\n$`)],
   'a lowercase key': ['\n\ndir=/x', /^\.env line 3: unknown key dir;/],
   'a shell style export': ['export DIR=/x', /^\.env line 1: unknown key export\\ DIR;/],
   'a setting of the environment only': ['NODE=node', /unknown key NODE;/],
@@ -463,38 +485,42 @@ const ENV_FILE_ERRORS = {
   'a hostile key': ['$(touch pwned)=1', /unknown key /],
 };
 
-test('a malformed .env is refused before anything runs', { skip }, async () => {
+test('a malformed .env is refused before anything runs', { skip }, async (t) => {
   for (const [name, [envFile, error]] of Object.entries(ENV_FILE_ERRORS)) {
-    for (const command of ['url', 'start', 'restart', 'serve', 'stop']) {
-      await reset(envFile);
-      const { status, stderr } = await runScript([command]);
-      assert.equal(status, 1, `${name}: ${command}`);
-      assert.match(stderr, error, `${name}: ${command}`);
-      assert.deepEqual(await nodeCalls(), [], `${name}: ${command}`);
-      assert.deepEqual(await tmuxCalls(), [], `${name}: ${command}`);
-      assert.equal(existsSync(join(WORK, 'pwned')), false, name);
-    }
+    await t.test(name, async () => {
+      for (const command of ['url', 'start', 'restart', 'serve', 'stop']) {
+        await reset(envFile);
+        const { status, stderr } = await runScript([command]);
+        assert.equal(status, 1, `${name}: ${command}`);
+        assert.match(stderr, error, `${name}: ${command}`);
+        assert.deepEqual(await nodeCalls(), [], `${name}: ${command}`);
+        assert.deepEqual(await tmuxCalls(), [], `${name}: ${command}`);
+        assert.equal(existsSync(join(WORK, 'pwned')), false, name);
+      }
+    });
   }
 });
 
-test('status, logs and attach skip a bad .env line and warn', { skip }, async () => {
+test('status, logs and attach skip a bad .env line and warn', { skip }, async (t) => {
   for (const [name, [envFile]] of Object.entries(ENV_FILE_ERRORS)) {
-    for (const command of ['status', 'logs', 'attach']) {
-      await reset(`SESSION=work\n${envFile}`);
-      const { status, stderr } = await runScript([command], { env: { STUB_LOGFILE: LOGS.pane } });
-      const label = `${name}: ${command}`;
-      assert.equal(status, 0, label);
-      assert.match(
-        stderr,
-        /^warning: \.env line \d+: .*; the lines with a problem are ignored\n$/,
-        label,
-      );
-      assert.equal(existsSync(join(WORK, 'pwned')), false, label);
-      if (command !== 'logs') {
-        const labels = (await tmuxCalls()).map((call) => call[1]);
-        assert.deepEqual([...new Set(labels)], ['pw-work'], `${label} keeps SESSION from .env`);
+    await t.test(name, async () => {
+      for (const command of ['status', 'logs', 'attach']) {
+        await reset(`SESSION=work\n${envFile}`);
+        const { status, stderr } = await runScript([command], { env: { STUB_LOGFILE: LOGS.pane } });
+        const label = `${name}: ${command}`;
+        assert.equal(status, 0, label);
+        assert.match(
+          stderr,
+          /^warning: \.env line \d+: .*; the lines with a problem are ignored\n$/,
+          label,
+        );
+        assert.equal(existsSync(join(WORK, 'pwned')), false, label);
+        if (command !== 'logs') {
+          const labels = (await tmuxCalls()).map((call) => call[1]);
+          assert.deepEqual([...new Set(labels)], ['pw-work'], `${label} keeps SESSION from .env`);
+        }
       }
-    }
+    });
   }
 });
 
@@ -630,20 +656,22 @@ const INVALID = {
   },
 };
 
-test('invalid settings are refused before anything runs', { skip }, async () => {
+test('invalid settings are refused before anything runs', { skip }, async (t) => {
   for (const [name, { envFile = null, env = {}, error, commands }] of Object.entries(INVALID)) {
-    for (const command of commands) {
-      await reset(envFile);
-      const { status, stderr } = await runScript([command], { env });
-      assert.equal(status, 1, `${name}: ${command}`);
-      assert.match(stderr, error, `${name}: ${command}`);
-      assert.deepEqual(await nodeCalls(), [], `${name}: ${command}`);
-      assert.deepEqual(await tmuxCalls(), [], `${name}: ${command}`);
-    }
+    await t.test(name, async () => {
+      for (const command of commands) {
+        await reset(envFile);
+        const { status, stderr } = await runScript([command], { env });
+        assert.equal(status, 1, `${name}: ${command}`);
+        assert.match(stderr, error, `${name}: ${command}`);
+        assert.deepEqual(await nodeCalls(), [], `${name}: ${command}`);
+        assert.deepEqual(await tmuxCalls(), [], `${name}: ${command}`);
+      }
+    });
   }
 });
 
-test('valid settings are accepted', { skip }, async () => {
+test('valid settings are accepted', { skip }, async (t) => {
   /** @type {{env: Record<string, string>, command: string}[]} */
   const cases = [
     { env: { SESSION: 'a_b-C9' }, command: 'url' },
@@ -654,22 +682,26 @@ test('valid settings are accepted', { skip }, async () => {
     { env: { STUB_NODE_VERSION: '100.2.3' }, command: 'url' },
   ];
   for (const { env, command } of cases) {
-    await reset();
-    await writeFile(join(WORK, 'server.log'), 'one\n');
-    const { status, stderr } = await runScript([command], {
-      env: { STUB_LOGFILE: join(WORK, 'server.log'), ...env },
+    await t.test(`${command} ${JSON.stringify(env)}`, async () => {
+      await reset();
+      await writeFile(join(WORK, 'server.log'), 'one\n');
+      const { status, stderr } = await runScript([command], {
+        env: { STUB_LOGFILE: join(WORK, 'server.log'), ...env },
+      });
+      assert.equal(status, 0, `${JSON.stringify(env)}: ${stderr}`);
     });
-    assert.equal(status, 0, `${JSON.stringify(env)}: ${stderr}`);
   }
 });
 
-test('start and attach need tmux, stop and status do not', { skip }, async () => {
+test('start and attach need tmux, stop and status do not', { skip }, async (t) => {
   const message = /^tmux is required; without it run "node bin\/pitwall\.js" in a terminal\n$/;
   for (const command of ['start', 'restart', 'attach']) {
-    await reset();
-    const { status, stderr } = await runScript([command], { tmux: false });
-    assert.equal(status, 1, command);
-    assert.match(stderr, message, command);
+    await t.test(command, async () => {
+      await reset();
+      const { status, stderr } = await runScript([command], { tmux: false });
+      assert.equal(status, 1, command);
+      assert.match(stderr, message, command);
+    });
   }
   await reset();
   const stop = await runScript(['stop'], { tmux: false, env: { STUB_STATUS: 'pidfile /p' } });
@@ -776,15 +808,17 @@ const REPLACED_PANES = {
   },
 };
 
-test('start replaces a tmux server whose pane does not run the server', { skip }, async () => {
+test('start replaces a tmux server whose pane does not run the server', { skip }, async (t) => {
   for (const [name, env] of Object.entries(REPLACED_PANES)) {
-    await reset();
-    await tmuxUp();
-    await writeFile(LOGS.pane, `${BANNER}\n`);
-    const { status } = await runScript(['start'], { env });
-    assert.equal(status, 0, name);
-    const verbs = (await tmuxCalls()).map(verbOf);
-    assert.deepEqual(verbs.slice(-3), ['kill-server', 'new-session', 'capture-pane'], name);
+    await t.test(name, async () => {
+      await reset();
+      await tmuxUp();
+      await writeFile(LOGS.pane, `${BANNER}\n`);
+      const { status } = await runScript(['start'], { env });
+      assert.equal(status, 0, name);
+      const verbs = (await tmuxCalls()).map(verbOf);
+      assert.deepEqual(verbs.slice(-3), ['kill-server', 'new-session', 'capture-pane'], name);
+    });
   }
 });
 
@@ -962,20 +996,22 @@ const START_FAILURES = {
   },
 };
 
-test('start fails clearly and leaves no tmux server behind', { skip }, async () => {
+test('start fails clearly and leaves no tmux server behind', { skip }, async (t) => {
   for (const [name, { pane, env, error, cleaned }] of Object.entries(START_FAILURES)) {
-    await reset();
-    await writeFile(LOGS.pane, pane);
-    const { status, stdout, stderr } = await runScript(['start'], {
-      env: { ROOT: NARROW_ROOT, ...env },
+    await t.test(name, async () => {
+      await reset();
+      await writeFile(LOGS.pane, pane);
+      const { status, stdout, stderr } = await runScript(['start'], {
+        env: { ROOT: NARROW_ROOT, ...env },
+      });
+      assert.equal(status, 1, name);
+      assert.equal(stdout, '', name);
+      assert.match(stderr, error, name);
+      const verbs = (await tmuxCalls()).map(verbOf);
+      assert.equal(verbs.at(-1) === 'kill-server', cleaned, name);
+      assert.equal(existsSync(LOGS.tmuxUp), false, name);
+      assert.equal(existsSync(join(WORK, 'pwned')), false, name);
     });
-    assert.equal(status, 1, name);
-    assert.equal(stdout, '', name);
-    assert.match(stderr, error, name);
-    const verbs = (await tmuxCalls()).map(verbOf);
-    assert.equal(verbs.at(-1) === 'kill-server', cleaned, name);
-    assert.equal(existsSync(LOGS.tmuxUp), false, name);
-    assert.equal(existsSync(join(WORK, 'pwned')), false, name);
   }
 });
 
@@ -1052,15 +1088,17 @@ test(
       },
     };
     for (const [name, { status: lines, tmux, stdout, stopped }] of Object.entries(cases)) {
-      await reset();
-      const result = await runScript(['stop'], { tmux, env: { STUB_STATUS: lines } });
-      assert.equal(result.status, 0, name);
-      assert.equal(result.stdout, stdout, name);
-      assert.deepEqual(await nodeCalls(), [[SERVER_JS, 'status', `--cwd=${HOME_DIR}`]], name);
-      const verbs = (await tmuxCalls()).map(verbOf);
-      assert.equal(verbs.includes('kill-server'), false, name);
-      assert.equal(isAlive(victim.pid), !stopped, name);
-      assert.equal(isAlive(other.pid), true, name);
+      await t.test(name, async () => {
+        await reset();
+        const result = await runScript(['stop'], { tmux, env: { STUB_STATUS: lines } });
+        assert.equal(result.status, 0, name);
+        assert.equal(result.stdout, stdout, name);
+        assert.deepEqual(await nodeCalls(), [[SERVER_JS, 'status', `--cwd=${HOME_DIR}`]], name);
+        const verbs = (await tmuxCalls()).map(verbOf);
+        assert.equal(verbs.includes('kill-server'), false, name);
+        assert.equal(isAlive(victim.pid), !stopped, name);
+        assert.equal(isAlive(other.pid), true, name);
+      });
     }
     assert.deepEqual((await victim.exited)[1], 'SIGTERM');
   },
@@ -1222,36 +1260,40 @@ const STATUS_CASES = {
 test(
   'status says where the server runs and how to stop it, and --check tells in its exit status',
   { skip },
-  async () => {
+  async (t) => {
     for (const [name, { up, env, check, lines }] of Object.entries(STATUS_CASES)) {
-      /** @type {[string[], number][]} */
-      const runs = [
-        [['status'], 0],
-        [['status', '--check'], check],
-      ];
-      for (const [args, expected] of runs) {
-        await reset();
-        if (up !== false) {
-          const session = env.SESSION ?? 'pitwall';
-          await tmuxUp(session, up === true ? tagFor(session) : up.tag);
+      await t.test(name, async () => {
+        /** @type {[string[], number][]} */
+        const runs = [
+          [['status'], 0],
+          [['status', '--check'], check],
+        ];
+        for (const [args, expected] of runs) {
+          await reset();
+          if (up !== false) {
+            const session = env.SESSION ?? 'pitwall';
+            await tmuxUp(session, up === true ? tagFor(session) : up.tag);
+          }
+          const result = await runScript(args, { env });
+          assert.equal(result.status, expected, `${name}: ${args.join(' ')}`);
+          assert.equal(result.stdout, `${lines.join('\n')}\n`, name);
+          assert.equal(result.stderr, '', name);
+          const verbs = (await tmuxCalls()).map(verbOf);
+          assert.equal(verbs.includes('kill-server'), false, name);
         }
-        const result = await runScript(args, { env });
-        assert.equal(result.status, expected, `${name}: ${args.join(' ')}`);
-        assert.equal(result.stdout, `${lines.join('\n')}\n`, name);
-        assert.equal(result.stderr, '', name);
-        const verbs = (await tmuxCalls()).map(verbOf);
-        assert.equal(verbs.includes('kill-server'), false, name);
-      }
+      });
     }
   },
 );
 
-test('--check only applies to status', { skip }, async () => {
+test('--check only applies to status', { skip }, async (t) => {
   await reset();
   for (const command of ['start', 'stop', 'url', 'logs']) {
-    const { status, stderr } = await runScript([command, '--check']);
-    assert.equal(status, 1, command);
-    assert.equal(stderr, '--check only applies to status\n', command);
+    await t.test(command, async () => {
+      const { status, stderr } = await runScript([command, '--check']);
+      assert.equal(status, 1, command);
+      assert.equal(stderr, '--check only applies to status\n', command);
+    });
   }
   assert.deepEqual(await tmuxCalls(), []);
 });
@@ -1319,7 +1361,7 @@ test(
   },
 );
 
-test('logs prints the end of the log file the server names', { skip }, async () => {
+test('logs prints the end of the log file the server names', { skip }, async (t) => {
   const file = join(WORK, 'server.log');
   const dashed = join(WORK, '-n');
   await writeFile(file, 'one\ntwo\nthree\n');
@@ -1338,10 +1380,12 @@ test('logs prints the end of the log file the server names', { skip }, async () 
     },
   };
   for (const [name, { env, expected }] of Object.entries(cases)) {
-    await reset();
-    const result = await runScript(['logs'], { env });
-    assert.equal(result.status, 0, name);
-    assert.equal(result.stdout, expected, name);
+    await t.test(name, async () => {
+      await reset();
+      const result = await runScript(['logs'], { env });
+      assert.equal(result.status, 0, name);
+      assert.equal(result.stdout, expected, name);
+    });
   }
   await reset();
   assert.equal((await runScript(['logs'], { env: { STUB_LOGFILE: '' } })).status, 1);
@@ -1378,34 +1422,27 @@ test('restart stops, then starts', { skip }, async () => {
   assert.equal(verbs.includes('new-session'), true);
 });
 
-test('help lists the commands and needs no valid .env', { skip }, async () => {
+test('help lists the commands and needs no valid .env', { skip }, async (t) => {
   for (const args of [[], ['help'], ['--help'], ['-h']]) {
-    await reset('FOO=1');
-    const { status, stdout } = await runScript(args);
-    assert.equal(status, 0, args.join(' '));
-    for (const word of [
-      'start',
-      'stop',
-      'restart',
-      'status',
-      'url',
-      'logs',
-      'attach',
-      'doctor',
-      'init',
-      'DIR',
-      'ROOT',
-      'PROJECTS',
-      'SESSION',
-      'ARGS',
-      'ENV_DENY',
-      'NODE',
-      'WAIT',
-      'LAST',
-      'FOLLOW',
-    ]) {
-      assert.match(stdout, new RegExp(`^ +${word} `, 'm'), `${args.join(' ')}: ${word}`);
-    }
+    await t.test(args.join(' ') || 'no argument', async () => {
+      await reset('FOO=1');
+      const { status, stdout } = await runScript(args);
+      assert.equal(status, 0, args.join(' '));
+      for (const word of [
+        'start',
+        'stop',
+        'restart',
+        'status',
+        'url',
+        'logs',
+        'attach',
+        'doctor',
+        'init',
+        ...SETTING_NAMES,
+      ]) {
+        assert.match(stdout, new RegExp(`^ +${word} `, 'm'), `${args.join(' ')}: ${word}`);
+      }
+    });
   }
 });
 
@@ -1490,13 +1527,15 @@ const OPTIONS = {
   },
 };
 
-test('settings can be given as options', { skip }, async () => {
+test('settings can be given as options', { skip }, async (t) => {
   for (const [name, { args, env = {}, envFile = null, expected }] of Object.entries(OPTIONS)) {
-    await reset(envFile);
-    const result = await runScript(['url', ...args], { env });
-    assert.equal(result.status, 0, `${name}: ${result.stderr}`);
-    assert.deepEqual(await nodeCalls(), [[SERVER_JS, 'url', ...expected]], name);
-    assert.equal(existsSync(join(WORK, 'pwned')), false, name);
+    await t.test(name, async () => {
+      await reset(envFile);
+      const result = await runScript(['url', ...args], { env });
+      assert.equal(result.status, 0, `${name}: ${result.stderr}`);
+      assert.deepEqual(await nodeCalls(), [[SERVER_JS, 'url', ...expected]], name);
+      assert.equal(existsSync(join(WORK, 'pwned')), false, name);
+    });
   }
 });
 
@@ -1521,19 +1560,22 @@ const BAD_OPTIONS = {
   'an uppercase option': [['--NAME', 'x'], /^unknown option --NAME/],
 };
 
-test('a bad option is refused before anything runs', { skip }, async () => {
+test('a bad option is refused before anything runs', { skip }, async (t) => {
   for (const [name, [args, error]] of Object.entries(BAD_OPTIONS)) {
-    await reset();
-    const { status, stderr } = await runScript(['url', ...args]);
-    assert.equal(status, 1, name);
-    assert.match(stderr, error, name);
-    assert.deepEqual(await nodeCalls(), [], name);
+    await t.test(name, async () => {
+      await reset();
+      const { status, stderr } = await runScript(['url', ...args]);
+      assert.equal(status, 1, name);
+      assert.match(stderr, error, name);
+      assert.deepEqual(await nodeCalls(), [], name);
+    });
   }
 });
 
-test('the script waits for the marker the server prints', { skip }, async () => {
+test('the script reads the banner lines the server prints', { skip }, async () => {
   const text = await readFile(join(REPO, 'scripts', 'pitwall.sh'), 'utf8');
   assert.equal(text.includes(`LOGIN_MARKER='${LOGIN_LINK_MARKER}'`), true);
+  assert.equal(text.includes(`FORWARD_PREFIX='${FORWARD_LINE_PREFIX}'`), true);
 });
 
 /** @param {string[]} args @param {{env?: Record<string, string>, raw?: Record<string, string>}} [options] */
@@ -1544,7 +1586,7 @@ function runMake(args, options = {}) {
   });
 }
 
-test('every make target runs the script with its own name', { skip: skipMake }, async () => {
+test('every make target runs the script with its own name', { skip: skipMake }, async (t) => {
   for (const target of [
     'help',
     'start',
@@ -1558,16 +1600,18 @@ test('every make target runs the script with its own name', { skip: skipMake }, 
     'init',
     'config',
   ]) {
-    const { status, stdout } = await runMake(['-n', target]);
-    assert.equal(status, 0, target);
-    assert.equal(stdout, `bash scripts/pitwall.sh ${target}\n`, target);
+    await t.test(target, async () => {
+      const { status, stdout } = await runMake(['-n', target]);
+      assert.equal(status, 0, target);
+      assert.equal(stdout, `bash scripts/pitwall.sh ${target}\n`, target);
+    });
   }
 });
 
 test(
   'make hands its command line variables to the script as typed',
   { skip: skipMake },
-  async () => {
+  async (t) => {
     const cases = {
       'a plain value': { args: ['NAME=devbox'], expected: [`--cwd=${HOME_DIR}`, '--name=devbox'] },
       spaces: {
@@ -1588,11 +1632,13 @@ test(
       'an empty value': { args: ['NAME='], expected: [`--cwd=${HOME_DIR}`] },
     };
     for (const [name, { args, expected }] of Object.entries(cases)) {
-      await reset();
-      const { status, stderr } = await runMake(['url', ...args]);
-      assert.equal(status, 0, `${name}: ${stderr}`);
-      assert.deepEqual(await nodeCalls(), [[SERVER_JS, 'url', ...expected]], name);
-      assert.equal(existsSync(join(WORK, 'pwned')), false, name);
+      await t.test(name, async () => {
+        await reset();
+        const { status, stderr } = await runMake(['url', ...args]);
+        assert.equal(status, 0, `${name}: ${stderr}`);
+        assert.deepEqual(await nodeCalls(), [[SERVER_JS, 'url', ...expected]], name);
+        assert.equal(existsSync(join(WORK, 'pwned')), false, name);
+      });
     }
   },
 );
@@ -1649,24 +1695,26 @@ const UNOWNED = {
 test('a tmux server that pitwall did not start is never touched', { skip }, async (t) => {
   const victim = await spawnVictim(t);
   for (const [name, { tag, error }] of Object.entries(UNOWNED)) {
-    for (const command of OWNERSHIP_COMMANDS) {
-      await reset();
-      await tmuxUp('pitwall', tag);
-      const result = await runScript([command], {
-        env: { STUB_PANE_PID: victim.pid, STUB_STATUS: `pidfile /s/p\npid ${victim.pid}` },
-      });
-      assert.equal(result.status, 1, `${name}: ${command}`);
-      assert.equal(result.stdout, '', `${name}: ${command}`);
-      assert.equal(result.stderr, error, `${name}: ${command}`);
-      assert.deepEqual(
-        await tmuxCalls(),
-        [tmuxCall(TAG_READ)],
-        `${name}: ${command} may only read the tag`,
-      );
-      assert.deepEqual(await nodeCalls(), [], `${name}: ${command}`);
-      assert.equal(existsSync(LOGS.tmuxUp), true, `${name}: ${command}`);
-      assert.equal(isAlive(victim.pid), true, `${name}: ${command}`);
-    }
+    await t.test(name, async () => {
+      for (const command of OWNERSHIP_COMMANDS) {
+        await reset();
+        await tmuxUp('pitwall', tag);
+        const result = await runScript([command], {
+          env: { STUB_PANE_PID: victim.pid, STUB_STATUS: `pidfile /s/p\npid ${victim.pid}` },
+        });
+        assert.equal(result.status, 1, `${name}: ${command}`);
+        assert.equal(result.stdout, '', `${name}: ${command}`);
+        assert.equal(result.stderr, error, `${name}: ${command}`);
+        assert.deepEqual(
+          await tmuxCalls(),
+          [tmuxCall(TAG_READ)],
+          `${name}: ${command} may only read the tag`,
+        );
+        assert.deepEqual(await nodeCalls(), [], `${name}: ${command}`);
+        assert.equal(existsSync(LOGS.tmuxUp), true, `${name}: ${command}`);
+        assert.equal(isAlive(victim.pid), true, `${name}: ${command}`);
+      }
+    });
   }
 });
 
@@ -1742,17 +1790,19 @@ const RELATIVE_SETTINGS = {
 test(
   'relative DIR, ROOT and PROJECTS are refused before anything is started',
   { skip },
-  async () => {
+  async (t) => {
     for (const [name, { env, error }] of Object.entries(RELATIVE_SETTINGS)) {
-      for (const command of ['url', 'start', 'restart']) {
-        await reset();
-        const result = await runScript([command], { env });
-        assert.equal(result.status, 1, `${name}: ${command}`);
-        assert.equal(result.stdout, '', `${name}: ${command}`);
-        assert.equal(result.stderr, error, `${name}: ${command}`);
-        assert.deepEqual(await nodeCalls(), [], `${name}: ${command}`);
-        assert.deepEqual(await tmuxCalls(), [], `${name}: ${command}`);
-      }
+      await t.test(name, async () => {
+        for (const command of ['url', 'start', 'restart']) {
+          await reset();
+          const result = await runScript([command], { env });
+          assert.equal(result.status, 1, `${name}: ${command}`);
+          assert.equal(result.stdout, '', `${name}: ${command}`);
+          assert.equal(result.stderr, error, `${name}: ${command}`);
+          assert.deepEqual(await nodeCalls(), [], `${name}: ${command}`);
+          assert.deepEqual(await tmuxCalls(), [], `${name}: ${command}`);
+        }
+      });
     }
     await reset('DIR=relative');
     const fromFile = await runScript(['url']);
@@ -1792,20 +1842,22 @@ test(
   },
 );
 
-test('start warns, without failing, when ROOT is the home directory', { skip }, async () => {
+test('start warns, without failing, when ROOT is the home directory', { skip }, async (t) => {
   for (const [name, { envFile = null, env = {}, warned }] of Object.entries(ROOT_WARNINGS)) {
-    await reset(envFile);
-    await writeFile(LOGS.pane, `${BANNER}\n`);
-    const { status, stdout, stderr } = await runScript(['start'], { env });
-    assert.equal(status, 0, `${name}: ${stderr}`);
-    assert.equal(stderr, warned ? HOME_WARNING : '', name);
-    assert.match(
-      stdout,
-      /^laptop .*\nhttp:\/\/localhost:33044\/#token=stub\nrunning in tmux server /,
-      name,
-    );
-    const verbs = (await tmuxCalls()).map(verbOf);
-    assert.equal(verbs.includes('new-session'), true, name);
+    await t.test(name, async () => {
+      await reset(envFile);
+      await writeFile(LOGS.pane, `${BANNER}\n`);
+      const { status, stdout, stderr } = await runScript(['start'], { env });
+      assert.equal(status, 0, `${name}: ${stderr}`);
+      assert.equal(stderr, warned ? HOME_WARNING : '', name);
+      assert.match(
+        stdout,
+        /^laptop .*\nhttp:\/\/127\.0\.0\.1:33044\/#token=stub\nrunning in tmux server /,
+        name,
+      );
+      const verbs = (await tmuxCalls()).map(verbOf);
+      assert.equal(verbs.includes('new-session'), true, name);
+    });
   }
 });
 
@@ -1848,6 +1900,7 @@ test('the script keeps its constants in step with the server', { skip }, async (
   assert.equal(text.split(INSTANCE_NAME_RE.source).length - 1, 1, 'the pattern has one home');
   assert.equal(constant('STATE_APP_DIR'), APP_DIR_NAME);
   assert.equal(constant('STATE_INSTANCES_DIR'), INSTANCES_DIR_NAME);
+  assert.equal(text.includes(`local path="$1/${SOCKET_FILE_NAME}"`), true, 'the socket file name');
   const packageJson = JSON.parse(await readFile(join(REPO, 'package.json'), 'utf8'));
   assert.equal(`>=${constant('MIN_NODE_MAJOR')}`, packageJson.engines.node);
   assert.notEqual(
@@ -1927,16 +1980,18 @@ const INIT_CASES = {
   },
 };
 
-test('init creates .env from .env.example only when there is none', { skip }, async () => {
+test('init creates .env from .env.example only when there is none', { skip }, async (t) => {
   await writeFile(EXAMPLE_FILE, EXAMPLE_TEXT);
   try {
     for (const [name, want] of Object.entries(INIT_CASES)) {
-      await reset(want.before);
-      const { status, stdout } = await runScript(['init']);
-      assert.equal(status, 0, name);
-      assert.equal(stdout, want.stdout, name);
-      assert.equal(await readFile(ENV_FILE, 'utf8'), want.after, name);
-      assert.deepEqual(await nodeCalls(), [], name);
+      await t.test(name, async () => {
+        await reset(want.before);
+        const { status, stdout } = await runScript(['init']);
+        assert.equal(status, 0, name);
+        assert.equal(stdout, want.stdout, name);
+        assert.equal(await readFile(ENV_FILE, 'utf8'), want.after, name);
+        assert.deepEqual(await nodeCalls(), [], name);
+      });
     }
   } finally {
     await rm(EXAMPLE_FILE, { force: true });
@@ -1955,12 +2010,14 @@ test('init makes .env readable by its owner only', { skip }, async () => {
   }
 });
 
-test('init refuses an argument and a missing .env.example', { skip }, async () => {
+test('init refuses an argument and a missing .env.example', { skip }, async (t) => {
   await reset();
   for (const args of [['--root=/x'], ['--ask', '--ask']]) {
-    const extra = await runScript(['init', ...args]);
-    assert.equal(extra.status, 1, args.join(' '));
-    assert.equal(extra.stderr, 'init takes no argument other than --ask\n', args.join(' '));
+    await t.test(args.join(' '), async () => {
+      const extra = await runScript(['init', ...args]);
+      assert.equal(extra.status, 1, args.join(' '));
+      assert.equal(extra.stderr, 'init takes no argument other than --ask\n', args.join(' '));
+    });
   }
   const missing = await runScript(['init']);
   assert.equal(missing.status, 1);
@@ -2064,28 +2121,30 @@ const CONFIG_CASES = {
   },
 };
 
-test('config saves the answers in .env and keeps the rest', { skip }, async () => {
+test('config saves the answers in .env and keeps the rest', { skip }, async (t) => {
   await mkdir(APP_DIR, { recursive: true });
   await mkdir(API_DIR, { recursive: true });
   await writeFile(EXAMPLE_FILE, '#ROOT=~/code\n#PROJECTS=~/a\n#ARGS=--x\n');
   try {
     for (const [name, want] of Object.entries(CONFIG_CASES)) {
-      await reset(want.before);
-      const { status, stdout, stderr } = await runScript(['config'], { input: want.input });
-      assert.equal(status, 0, `${name}: ${stderr}`);
-      assert.equal(stderr, want.stderr ?? '', name);
-      assert.ok(stdout.endsWith(want.tail), `${name}: ${stdout}`);
-      const saved = (await readFile(ENV_FILE, 'utf8'))
-        .split('\n')
-        .filter((line) => !['#ROOT=~/code', '#PROJECTS=~/a', '#ARGS=--x'].includes(line))
-        .join('\n');
-      const wanted = want.after
-        .split('\n')
-        .filter((line) => line !== '#ROOT=~/code')
-        .join('\n');
-      assert.equal(saved, wanted, name);
-      assert.equal((await stat(ENV_FILE)).mode & 0o777, 0o600, name);
-      assert.deepEqual(await nodeCalls(), [], name);
+      await t.test(name, async () => {
+        await reset(want.before);
+        const { status, stdout, stderr } = await runScript(['config'], { input: want.input });
+        assert.equal(status, 0, `${name}: ${stderr}`);
+        assert.equal(stderr, want.stderr ?? '', name);
+        assert.ok(stdout.endsWith(want.tail), `${name}: ${stdout}`);
+        const saved = (await readFile(ENV_FILE, 'utf8'))
+          .split('\n')
+          .filter((line) => !['#ROOT=~/code', '#PROJECTS=~/a', '#ARGS=--x'].includes(line))
+          .join('\n');
+        const wanted = want.after
+          .split('\n')
+          .filter((line) => line !== '#ROOT=~/code')
+          .join('\n');
+        assert.equal(saved, wanted, name);
+        assert.equal((await stat(ENV_FILE)).mode & 0o777, 0o600, name);
+        assert.deepEqual(await nodeCalls(), [], name);
+      });
     }
   } finally {
     await rm(EXAMPLE_FILE, { force: true });
@@ -2131,8 +2190,7 @@ const CONFIG_REFUSALS = {
   'a .env it cannot parse': {
     before: 'FOO=1\n',
     input: '',
-    stderr:
-      '.env line 1: unknown key FOO; the keys are DIR ROOT PROJECTS MODE EFFORT NAME SESSION ARGS ENV_DENY\n',
+    stderr: `.env line 1: unknown key FOO; ${KEYS_MESSAGE}\n`,
   },
   'a .env that is a symbolic link': {
     before: 'ROOT=/x\n',
@@ -2142,36 +2200,26 @@ const CONFIG_REFUSALS = {
   },
 };
 
-test('config changes nothing when it cannot finish', { skip }, async () => {
+test('config changes nothing when it cannot finish', { skip }, async (t) => {
   const target = join(WORK, 'env-target');
   for (const [name, want] of Object.entries(CONFIG_REFUSALS)) {
-    await reset(want.link ? null : want.before);
-    if (want.link) {
-      await writeFile(target, want.before);
-      await symlink(target, ENV_FILE);
-    }
-    const { status, stderr } = await runScript(['config'], { input: want.input });
-    assert.equal(status, 1, name);
-    assert.equal(stderr, want.stderr, name);
-    assert.equal(await readFile(ENV_FILE, 'utf8'), want.before, name);
-    await rm(target, { force: true });
+    await t.test(name, async () => {
+      await reset(want.link ? null : want.before);
+      if (want.link) {
+        await writeFile(target, want.before);
+        await symlink(target, ENV_FILE);
+      }
+      const { status, stderr } = await runScript(['config'], { input: want.input });
+      assert.equal(status, 1, name);
+      assert.equal(stderr, want.stderr, name);
+      assert.equal(await readFile(ENV_FILE, 'utf8'), want.before, name);
+      await rm(target, { force: true });
+    });
   }
 });
 
 test('.env.example documents every key and parses once uncommented', { skip }, async () => {
-  const text = await readFile(join(REPO, 'scripts', 'pitwall.sh'), 'utf8');
-  const keys = /^CONFIG_KEYS=\((.*)\)$/m.exec(text)?.[1]?.split(' ') ?? [];
-  assert.deepEqual(keys, [
-    'DIR',
-    'ROOT',
-    'PROJECTS',
-    'MODE',
-    'EFFORT',
-    'NAME',
-    'SESSION',
-    'ARGS',
-    'ENV_DENY',
-  ]);
+  const keys = CONFIG_KEYS;
   const example = await readFile(join(REPO, '.env.example'), 'utf8');
   const lines = example.split('\n');
   for (const key of keys) {
@@ -2657,7 +2705,7 @@ const DOCTOR_CASES = {
   'a .env with an unknown key': {
     envFile: 'FOO=1',
     lines: {
-      envFile: `✗ .env line 1: unknown key FOO; the keys are DIR ROOT PROJECTS MODE EFFORT NAME SESSION ARGS ENV_DENY; fix: correct that in ${ENV_FILE}`,
+      envFile: `✗ .env line 1: unknown key FOO; ${KEYS_MESSAGE}; fix: correct that in ${ENV_FILE}`,
     },
   },
   'a .env that is a directory': {
@@ -2818,37 +2866,37 @@ const isRoot = process.getuid?.() === 0;
 test(
   'doctor judges the install, the sign in and the settings, line by line',
   { skip },
-  async () => {
+  async (t) => {
     for (const [name, options] of Object.entries(DOCTOR_CASES)) {
-      if (name === 'a state directory that cannot be created' && isRoot) {
-        continue;
-      }
-      const expected = doctorOutput(options.lines ?? {});
-      const result = await runDoctor(options);
-      assert.equal(result.stdout, expected, name);
-      assert.equal(result.stderr, '', name);
-      assert.equal(result.status, expected.includes('✗') ? 1 : 0, name);
-      for (const secret of SECRETS) {
-        assert.equal(
-          `${result.stdout}${result.stderr}`.includes(secret),
-          false,
-          `${name}: ${secret}`,
+      const skipRoot = name === 'a state directory that cannot be created' && isRoot;
+      await t.test(name, { skip: skipRoot }, async () => {
+        const expected = doctorOutput(options.lines ?? {});
+        const result = await runDoctor(options);
+        assert.equal(result.stdout, expected, name);
+        assert.equal(result.stderr, '', name);
+        assert.equal(result.status, expected.includes('✗') ? 1 : 0, name);
+        for (const secret of SECRETS) {
+          assert.equal(
+            `${result.stdout}${result.stderr}`.includes(secret),
+            false,
+            `${name}: ${secret}`,
+          );
+        }
+        const asksServer = /the server (accepts|refuses) these settings/.test(expected);
+        const calls = await nodeCalls();
+        assert.equal(calls.length, asksServer ? 1 : 0, `${name}: only status asks the server CLI`);
+        assert.equal(calls[0]?.[1] ?? 'status', 'status', name);
+        const hasServerLine = (options.lines ?? {}).server !== null;
+        const readsTag = options.tmux !== false && hasServerLine;
+        assert.deepEqual(
+          await tmuxCalls(),
+          readsTag ? [tmuxCall(TAG_READ, serverSession(options))] : [],
+          name,
         );
-      }
-      const asksServer = /the server (accepts|refuses) these settings/.test(expected);
-      const calls = await nodeCalls();
-      assert.equal(calls.length, asksServer ? 1 : 0, `${name}: only status asks the server CLI`);
-      assert.equal(calls[0]?.[1] ?? 'status', 'status', name);
-      const hasServerLine = (options.lines ?? {}).server !== null;
-      const readsTag = options.tmux !== false && hasServerLine;
-      assert.deepEqual(
-        await tmuxCalls(),
-        readsTag ? [tmuxCall(TAG_READ, serverSession(options))] : [],
-        name,
-      );
-      const keychain = await readFile(LOGS.security, 'utf8').catch(() => '');
-      assert.equal(keychain, options.securityCall ?? '', name);
-      await chmod(join(SCRATCH, 'locked'), 0o700).catch(() => undefined);
+        const keychain = await readFile(LOGS.security, 'utf8').catch(() => '');
+        assert.equal(keychain, options.securityCall ?? '', name);
+        await chmod(join(SCRATCH, 'locked'), 0o700).catch(() => undefined);
+      });
     }
   },
 );
@@ -2886,7 +2934,7 @@ test('make doctor runs the checks', { skip: skipMake }, async () => {
   assert.equal(stdout, doctorOutput({}));
 });
 
-test('doctor colours its marks on a terminal that allows it', { skip: skipPty }, async () => {
+test('doctor colours its marks on a terminal that allows it', { skip: skipPty }, async (t) => {
   const plain = doctorOutput({
     ...DOCTOR_CASES['no tmux'].lines,
     ...DOCTOR_CASES['ROOT left at the home directory'].lines,
@@ -2903,15 +2951,80 @@ test('doctor colours its marks on a terminal that allows it', { skip: skipPty },
     'no TERM': { env: {}, want: plain },
   };
   for (const [name, { env, want }] of Object.entries(cases)) {
-    await reset();
-    await installDependencies();
-    await signIn(CLAUDE_HOME);
-    const result = await runScript([], {
-      env: { ROOT: '', ...env },
-      tmux: false,
-      command: [PTY, '-qec', `'${BASH}' '${SCRIPT}' doctor`, '/dev/null'],
+    await t.test(name, async () => {
+      await reset();
+      await installDependencies();
+      await signIn(CLAUDE_HOME);
+      const result = await runScript([], {
+        env: { ROOT: '', ...env },
+        tmux: false,
+        command: [PTY, '-qec', `'${BASH}' '${SCRIPT}' doctor`, '/dev/null'],
+      });
+      assert.equal(result.stdout.replaceAll('\r\n', '\n'), want, name);
+      assert.equal(result.status, 1, name);
     });
-    assert.equal(result.stdout.replaceAll('\r\n', '\n'), want, name);
-    assert.equal(result.status, 1, name);
   }
+});
+
+/** @param {string} text @param {RegExp} pattern */
+const firstGroups = (text, pattern) => [...text.matchAll(pattern)].map((match) => match[1] ?? '');
+
+test('the setting lists of every file agree', { skip }, async (t) => {
+  const extra = SETTING_NAMES.filter((name) => !CONFIG_KEYS.includes(name));
+  const byName = (/** @type {string[]} */ names) => [...names].sort();
+
+  await t.test('Makefile SETTINGS', async () => {
+    const makefile = await readFile(join(REPO, 'Makefile'), 'utf8');
+    const listed = /^SETTINGS := (.*)$/m.exec(makefile)?.[1]?.split(' ') ?? [];
+    assert.deepEqual(listed, SETTING_NAMES);
+  });
+
+  await t.test('usage text', async () => {
+    await reset();
+    const { stdout } = await runScript(['help']);
+    const [before = '', after = ''] = stdout.split('\nsettings that .env does not take:\n');
+    const configurable = before.split('\n\n').at(-1) ?? '';
+    const rest = after.split('\n\n')[0] ?? '';
+    const names = (/** @type {string} */ part) => firstGroups(part, /^ {2}([A-Z_]+) {2,}\S/gm);
+    assert.deepEqual(names(configurable), CONFIG_KEYS);
+    assert.deepEqual(names(rest), extra);
+  });
+
+  await t.test('options', async () => {
+    for (const name of SETTING_NAMES) {
+      await reset();
+      const option = `--${name.toLowerCase().replaceAll('_', '-')}`;
+      const { status, stderr } = await runScript(['url', option, 'x'], {
+        env: { STUB_NODE_VERSION: '26.0.0' },
+      });
+      assert.doesNotMatch(stderr, /unknown option/, `${option} (${status})`);
+    }
+  });
+
+  await t.test('.env.example', async () => {
+    const example = await readFile(join(REPO, '.env.example'), 'utf8');
+    assert.deepEqual(byName(firstGroups(example, /^#([A-Z_]+)=/gm)), byName(CONFIG_KEYS));
+  });
+
+  await t.test('README table', async () => {
+    const readme = await readFile(join(REPO, 'README.md'), 'utf8');
+    const rows = firstGroups(readme, /^\| `([A-Z_]+)` \|/gm);
+    assert.deepEqual(byName(rows), byName(CONFIG_KEYS));
+    assert.deepEqual(
+      extra.filter((name) => !readme.includes(`\`${name}`)),
+      [],
+      'the settings of the command line only are named in the README',
+    );
+  });
+});
+
+test('the minimum node major is the same in the script, the entry point and package.json', async () => {
+  const manifest = JSON.parse(await readFile(join(REPO, 'package.json'), 'utf8'));
+  const engines = /^>=(\d+)$/.exec(manifest.engines.node)?.[1];
+  const entry = await readFile(join(REPO, 'bin', 'pitwall.js'), 'utf8');
+  const fromEntry = /^const MIN_NODE_MAJOR = (\d+);$/m.exec(entry)?.[1];
+  const fromScript = /^MIN_NODE_MAJOR=(\d+)$/m.exec(SCRIPT_TEXT)?.[1];
+  assert.notEqual(engines, undefined);
+  assert.equal(fromEntry, engines);
+  assert.equal(fromScript, engines);
 });

@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { installDom, one } from './dom.js';
+import { settle } from '../../helpers/wait.js';
 
 installDom();
 const { copyButton, setCopyFailureHandler, setCopySuccessHandler } =
   await import('../../../src/web/js/ui/copy-button.js');
 
 const { COPIED_MS } = await import('../../../src/web/js/constants.js');
-
-const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /** @type {string[]} */
 let copied;

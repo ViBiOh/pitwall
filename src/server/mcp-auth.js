@@ -8,9 +8,9 @@ import {
   MCP_AUTH_MAX_ATTEMPTS,
   MCP_AUTH_MIN_INTERVAL_MS,
   MCP_AUTH_URL_MAX_CHARS,
-  MILLIS_PER_SECOND,
 } from './constants.js';
 import { DomainError } from './errors.js';
+import { createIntervalGate } from './interval-gate.js';
 
 /**
  * Claude Code serves these control requests and the SDK wrapper exposes them, but sdk.d.ts does
@@ -82,28 +82,18 @@ function expectedRedirect(authUrl, port) {
 export function createAuthFlows({ query, now, openUrl = null }) {
   /** @type {Map<string, Flow>} */
   const flows = new Map();
-  /** @type {Map<string, number>} */
-  const lastStart = new Map();
+  const startGate = createIntervalGate({
+    minMs: MCP_AUTH_MIN_INTERVAL_MS,
+    maxEntries: MCP_AUTH_THROTTLE_MAX_ENTRIES,
+    now,
+    message: 'Sign in was started a moment ago; wait a little',
+  });
 
   function prune() {
     for (const [name, flow] of flows) {
       if (flow.expiresAt <= now()) {
         flows.delete(name);
       }
-    }
-  }
-
-  /** @param {string} name */
-  function assertNotThrottled(name) {
-    const wait = (lastStart.get(name) ?? -Infinity) + MCP_AUTH_MIN_INTERVAL_MS - now();
-    if (wait > 0) {
-      throw new DomainError('rate_limited', 'Sign in was started a moment ago; wait a little', {
-        retryAfterSeconds: Math.ceil(wait / MILLIS_PER_SECOND),
-      });
-    }
-    lastStart.set(name, now());
-    if (lastStart.size > MCP_AUTH_THROTTLE_MAX_ENTRIES) {
-      lastStart.delete(/** @type {string} */ (lastStart.keys().next().value));
     }
   }
 
@@ -122,7 +112,7 @@ export function createAuthFlows({ query, now, openUrl = null }) {
       if (!query.mcpAuthenticate) {
         throw new DomainError('auth_unavailable', 'This Claude Code cannot start a sign in here');
       }
-      assertNotThrottled(name);
+      startGate.claim(name);
       let answer;
       try {
         answer = await query.mcpAuthenticate(name);

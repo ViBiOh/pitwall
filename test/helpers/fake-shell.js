@@ -1,20 +1,12 @@
-/** @typedef {import('../../src/server/shell.js').ShellResult} ShellResult */
+import { blankShellResult } from '../../src/server/shell-result.js';
+
+/** @typedef {import('../../src/server/shell-result.js').ShellResult} ShellResult */
 
 /**
  * @param {Partial<ShellResult>} [fields]
  * @returns {ShellResult}
  */
-const shellResult = (fields = {}) => ({
-  stdout: '',
-  stderr: '',
-  exitCode: 0,
-  signal: null,
-  timedOut: false,
-  cancelled: false,
-  truncated: false,
-  durationMs: 5,
-  ...fields,
-});
+const shellResult = (fields = {}) => blankShellResult({ exitCode: 0, durationMs: 5, ...fields });
 
 /**
  * A runner that never spawns anything: each run waits until the test finishes it.

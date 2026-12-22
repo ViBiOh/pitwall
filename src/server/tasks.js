@@ -1,4 +1,5 @@
 import { MAX_TASKS, TASK_TEXT_MAX_CHARS } from './constants.js';
+import { clipText } from './text.js';
 
 /** @typedef {import('./sdk.js').SDKMessage} SDKMessage */
 /** @typedef {import('../protocol.js').BackgroundTask} BackgroundTask */
@@ -24,8 +25,7 @@ const KINDS = new Map(
 const LIVE_STATUSES = ['pending', 'running', 'paused'];
 
 /** @param {string} text */
-export const clipTaskText = (text) =>
-  text.length > TASK_TEXT_MAX_CHARS ? `${text.slice(0, TASK_TEXT_MAX_CHARS - 1)}…` : text;
+export const clipTaskText = (text) => clipText(text, TASK_TEXT_MAX_CHARS);
 
 /**
  * Membership comes only from background_tasks_changed, which the SDK defines as the full level

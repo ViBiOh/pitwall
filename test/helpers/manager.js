@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { createHistory } from '../../src/server/history.js';
 import { createProjectRoot } from '../../src/server/project-root.js';
 import { createSessionManager } from '../../src/server/session-manager.js';
-import { createRecordingLogger } from './app.js';
+import { statePaths } from '../../src/server/state-paths.js';
+import { createRecordingLogger } from './log.js';
 import { createFakeAgent } from './fake-agent.js';
 import { createFakeShell } from './fake-shell.js';
 import { makeFileTmpDir } from './tmp.js';
@@ -17,6 +18,8 @@ await mkdir(WORK_DIR);
 
 /**
  * @param {object} [options]
+ * @param {string} [options.rootDir] the project root, which also holds the state and config directories; a directory shared by the helper by default
+ * @param {() => number} [options.now] a clock that ticks by 1 on every call by default
  * @param {Partial<{cwd: string, home: string, stateRoot: string, configDir: string, socketPath: string | null, allowBypass: boolean, claudePath: string | null, permissionMode: import('../../src/protocol.js').PermissionMode, effort: import('../../src/protocol.js').EffortLevel}>} [options.config]
  * @param {Record<string, string | undefined>} [options.env]
  * @param {Parameters<typeof createFakeAgent>[0]} [options.agentOptions]
@@ -27,6 +30,8 @@ await mkdir(WORK_DIR);
  * @param {number} [options.unstartedIdleMs]
  */
 export function setupManager({
+  rootDir = ROOT_DIR,
+  now: givenNow,
   config = {},
   env = {},
   agentOptions,
@@ -40,20 +45,21 @@ export function setupManager({
   const shell = createFakeShell();
   const { log, lines } = createRecordingLogger();
   let clock = 1_000;
-  const now = () => (clock += 1);
+  const now = givenNow ?? (() => (clock += 1));
+  const stateDir = join(rootDir, 'state');
   const fullConfig = {
     cwd: WORK_DIR,
-    home: ROOT_DIR,
-    stateRoot: STATE_DIR,
-    configDir: CONFIG_DIR,
-    socketPath: join(STATE_DIR, 'tunnel.sock'),
+    home: rootDir,
+    stateRoot: stateDir,
+    configDir: join(rootDir, 'config'),
+    socketPath: statePaths(stateDir).socket,
     allowBypass: false,
     claudePath: null,
     permissionMode: /** @type {import('../../src/protocol.js').PermissionMode} */ ('default'),
     effort: /** @type {import('../../src/protocol.js').EffortLevel} */ ('medium'),
     ...config,
   };
-  const root = createProjectRoot(ROOT_DIR);
+  const root = createProjectRoot(rootDir);
   const history = createHistory({ agent: fake.agent, root, now });
   const manager = createSessionManager({
     agent: fake.agent,

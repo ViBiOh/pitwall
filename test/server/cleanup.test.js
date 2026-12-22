@@ -7,19 +7,16 @@ import {
   CLEANUP_MAX_IDS,
   CLEANUP_MAX_SCAN,
   CLEANUP_MAX_SESSIONS,
-  MS_PER_DAY,
+  MILLIS_PER_DAY,
   RECENT_MS,
 } from '../../src/server/constants.js';
-import { createHistory } from '../../src/server/history.js';
-import { createProjectRoot } from '../../src/server/project-root.js';
-import { createSessionManager } from '../../src/server/session-manager.js';
 import { isDomainError } from '../helpers/errors.js';
-import { createFakeAgent } from '../helpers/fake-agent.js';
-import { createRecordingLogger } from '../helpers/app.js';
-import { makeFileTmpDir } from '../helpers/tmp.js';
+import { createRecordingLogger } from '../helpers/log.js';
+import { setupManager } from '../helpers/manager.js';
+import { makeFileTmpDir, makeTmpDir } from '../helpers/tmp.js';
 import { waitFor } from '../helpers/wait.js';
 
-const NOW = 1_000 * MS_PER_DAY;
+const NOW = 1_000 * MILLIS_PER_DAY;
 const ROOT = await makeFileTmpDir();
 const OUTSIDE = await makeFileTmpDir();
 const PROJECT_A = join(ROOT, 'a');
@@ -38,7 +35,7 @@ const row = (index, extra = {}) => ({
   sessionId: idOf(index),
   summary: `s${index}`,
   cwd: PROJECT_A,
-  lastModified: NOW - 30 * MS_PER_DAY,
+  lastModified: NOW - 30 * MILLIS_PER_DAY,
   ...extra,
 });
 
@@ -61,33 +58,16 @@ async function setup({
   refuseDelete = [],
   projectsDir = join(ROOT, 'none'),
 } = {}) {
-  const fake = createFakeAgent({
-    past,
-    failDelete: new Set(failDelete.map(idOf)),
-    refuseDelete: new Set(refuseDelete.map(idOf)),
-  });
   const { log, lines } = createRecordingLogger();
-  const root = createProjectRoot(ROOT);
-  const history = createHistory({ agent: fake.agent, root, now: () => NOW });
-  const manager = createSessionManager({
-    agent: fake.agent,
-    config: {
-      cwd: ROOT,
-      home: ROOT,
-      stateRoot: join(ROOT, 'state'),
-      configDir: join(ROOT, 'config'),
-      socketPath: null,
-      allowBypass: false,
-      claudePath: null,
-      permissionMode: 'default',
-      effort: 'medium',
-    },
-    env: {},
-    history,
-    root,
-    secrets: [],
-    log: createRecordingLogger().log,
+  const { manager, history, ...fake } = setupManager({
+    rootDir: ROOT,
     now: () => NOW,
+    config: { cwd: ROOT },
+    agentOptions: {
+      past,
+      failDelete: new Set(failDelete.map(idOf)),
+      refuseDelete: new Set(refuseDelete.map(idOf)),
+    },
   });
   for (const index of live) {
     await manager.create({ resume: idOf(index) });
@@ -164,8 +144,8 @@ test('one session is refused when it is unknown, outside the root, in a gone dir
   }
 });
 
-test('remove clears the subagent directory that Claude Code failed on, and reports it', async () => {
-  const projectsDir = join(await makeFileTmpDir(), 'projects');
+test('remove clears the subagent directory that Claude Code failed on, and reports it', async (t) => {
+  const projectsDir = join(await makeTmpDir(t), 'projects');
   const leftover = join(projectsDir, 'project', idOf(1));
   await mkdir(join(leftover, 'subagents'), { recursive: true });
   const { cleanup, lines, changes } = await setup({ past: [row(1)], failDelete: [1], projectsDir });
@@ -185,7 +165,7 @@ test('remove passes on a failure that left the transcript in place', async () =>
   assert.equal(changes.count, 0);
 });
 
-const DAY = MS_PER_DAY;
+const DAY = MILLIS_PER_DAY;
 /** @type {Record<string, {past: any[], live?: number[], body: object, expected: number[]}>} */
 const SELECTIONS = {
   'older than N days is strict': {
@@ -334,8 +314,8 @@ test('a session that fails is skipped with a warning and the rest are done', asy
   assert.equal(changes.count, 1);
 });
 
-test('cleanup of leftovers works for several sessions and leaves other directories', async () => {
-  const projectsDir = join(await makeFileTmpDir(), 'projects');
+test('cleanup of leftovers works for several sessions and leaves other directories', async (t) => {
+  const projectsDir = join(await makeTmpDir(t), 'projects');
   await Promise.all(
     [1, 2, 3].map((index) => mkdir(join(projectsDir, 'p', idOf(index), 'x'), { recursive: true })),
   );
@@ -540,8 +520,8 @@ test('a bulk run that does nothing says nothing changed', async () => {
   ]);
 });
 
-test('remove counts the delete as done when the leftovers cannot be removed', async () => {
-  const projectsDir = join(await makeFileTmpDir(), 'projects');
+test('remove counts the delete as done when the leftovers cannot be removed', async (t) => {
+  const projectsDir = join(await makeTmpDir(t), 'projects');
   await writeFile(projectsDir, 'not a directory');
   const { cleanup, lines, changes } = await setup({ past: [row(1)], failDelete: [1], projectsDir });
   await cleanup.remove(idOf(1));

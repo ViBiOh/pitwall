@@ -14,6 +14,9 @@ MIN_NODE_MAJOR=26
 LOCAL_PORT=33063
 LISTEN_FLAGS=(--port --url-port --socket)
 LOGIN_MARKER='login link:'
+FORWARD_PREFIX='laptop '
+POLLS_PER_SECOND=5
+POLL_INTERVAL=0.2
 TMUX_LABEL_PREFIX=pw-
 TAG_OPTION='@pitwall'
 KEEP_PREFIX=PITWALL_KEEP_
@@ -25,31 +28,14 @@ KEYCHAIN_SERVICE='Claude Code-credentials'
 # The pane shell expands $PITWALL_SELF, so the path of the checkout needs no quoting here.
 # shellcheck disable=SC2016
 PANE_COMMAND='exec bash "$PITWALL_SELF" serve'
+# Inline, because it must run on a node too old to parse the other scripts.
 NODE_VERSION_SCRIPT='process.stdout.write(process.versions.node)'
-STRIPPED_LISTING="import(require('node:url').pathToFileURL(process.argv[1]).href).then((env) => console.log(env.STRIPPED_ENV.map((name) => '-u ' + name).join(' ')))"
 STRIPPED_PATTERN='^-u [A-Za-z_][A-Za-z0-9_]*( -u [A-Za-z_][A-Za-z0-9_]*)*$'
-# Prints platform-arch, then the SDK package that holds a binary this machine can run, if any.
-SDK_BINARY_LISTING='const fs = require("node:fs");
-const path = require("node:path");
-const scope = path.join(process.argv[1], "node_modules", "@anthropic-ai");
-const libc = process.platform === "linux" ? (process.report.getReport().header.glibcVersionRuntime ? "glibc" : "musl") : null;
-const allows = (list, value) => !Array.isArray(list) || list.length === 0 || list.includes(value);
-console.log(process.platform + "-" + process.arch);
-let names = [];
-try { names = fs.readdirSync(scope).sort(); } catch {}
-for (const name of names) {
-  if (!name.startsWith("claude-agent-sdk-")) continue;
-  let meta;
-  try { meta = JSON.parse(fs.readFileSync(path.join(scope, name, "package.json"), "utf8")); } catch { continue; }
-  const hasBinary = ["claude", "claude.exe"].some((file) => fs.existsSync(path.join(scope, name, file)));
-  if (hasBinary && allows(meta.os, process.platform) && allows(meta.cpu, process.arch) && (libc === null || allows(meta.libc, libc))) {
-    console.log(name);
-    break;
-  }
-}'
 
 CHECKOUT="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SELF="$CHECKOUT/scripts/pitwall.sh"
+STRIPPED_ENV_JS="$CHECKOUT/scripts/stripped-env.js"
+SDK_BINARY_JS="$CHECKOUT/scripts/sdk-binary.js"
 SERVER_JS="$CHECKOUT/bin/pitwall.js"
 ENV_FILE="$CHECKOUT/.env"
 ENV_EXAMPLE="$CHECKOUT/.env.example"
@@ -81,7 +67,7 @@ commands:
 
 make only:
   install   npm ci, then init --ask, then doctor
-  check     format check, lint, typecheck and tests (npm run check)
+  check     format check, lint, shell lint, typecheck and tests (npm run check)
 
 settings, taken from make VAR=value (or the options and PW_<NAME> variables below), then from .env,
 then the defaults. Variables of your shell are never read:
@@ -176,7 +162,6 @@ load_env_line() {
     env_error ".env line $number: unknown key $(printf '%q' "$key"); the keys are ${CONFIG_KEYS[*]}"
     return 0
   fi
-  # Explicit, because doctor runs this where a failing substitution does not stop the function.
   if ! value="$(unquote "$(trim "${line#*=}")" "$number")"; then
     env_error "$value"
     return 0
@@ -274,12 +259,22 @@ load_config_lenient() {
   fi
 }
 
-check_session() {
+# Prints what is wrong with SESSION and fails, or prints nothing.
+session_problem() {
   if [[ ! "$SESSION" =~ $SESSION_PATTERN ]]; then
-    die 'SESSION must be 1 to 32 letters, digits, dashes or underscores'
+    printf 'SESSION must be 1 to 32 letters, digits, dashes or underscores'
+    return 1
   fi
   if [[ "$SESSION" == "$RESERVED_SESSION" ]]; then
-    die "SESSION $RESERVED_SESSION is reserved, it is the name tmux gives its own server; use another name"
+    printf 'SESSION %s is reserved, it is the name tmux gives its own server; use another name' "$RESERVED_SESSION"
+    return 1
+  fi
+}
+
+check_session() {
+  local problem
+  if ! problem="$(session_problem)"; then
+    die "$problem"
   fi
 }
 
@@ -357,7 +352,8 @@ expand_home() {
   case "$1" in
     '~' | '~/'*)
       if [[ -z "${HOME:-}" ]]; then
-        die "HOME is not set; use an absolute path for $2 instead of ~"
+        printf 'HOME is not set; use an absolute path for %s instead of ~' "$2"
+        return 1
       fi
       rest="${1:1}"
       printf '%s%s' "$HOME" "$rest"
@@ -366,9 +362,28 @@ expand_home() {
       printf '%s' "$1"
       ;;
     *)
-      die "$2 must be an absolute path or start with ~, not '$1'"
+      printf "%s must be an absolute path or start with ~, not '%s'" "$2" "$1"
+      return 1
       ;;
   esac
+}
+
+# Sets RESOLVED_ROOT (empty when ROOT is not set), EFFECTIVE_ROOT (ROOT, else the home directory)
+# and RESOLVED_DIR (DIR, else ROOT, else the home directory), with the leading ~ expanded. A value
+# it refuses leaves the reason in DIRECTORY_PROBLEM and fails.
+resolve_directories() {
+  local dir root
+  if ! dir="$(expand_home "$DIR" DIR)"; then
+    DIRECTORY_PROBLEM="$dir"
+    return 1
+  fi
+  if ! root="$(expand_home "$ROOT" ROOT)"; then
+    DIRECTORY_PROBLEM="$root"
+    return 1
+  fi
+  RESOLVED_ROOT="$root"
+  EFFECTIVE_ROOT="${root:-${HOME:-}}"
+  RESOLVED_DIR="${dir:-$EFFECTIVE_ROOT}"
 }
 
 # True for the home directory, with or without a trailing slash.
@@ -382,46 +397,43 @@ is_home() {
   return 1
 }
 
+# Splits the text $2 on blanks and newlines into the array named $1, without any globbing. -d ''
+# reads past newlines, and fails at the end of the input, which is how it always ends.
+split_words() {
+  IFS=$' \t\n' read -r -d '' -a "$1" <<<"$2" || true
+}
+
 # Appends the words of $2 to SERVER_ARGS, each one glued to the prefix $1.
 add_words() {
   local word
-  set -f
-  # shellcheck disable=SC2086
-  for word in $2; do
+  local -a words
+  split_words words "$2"
+  for word in ${words[@]+"${words[@]}"}; do
     SERVER_ARGS+=("$1$word")
   done
-  set +f
 }
 
 # The main server (SESSION left at its default) uses the default state directory; any other
 # SESSION gets one of its own, so two servers never share a socket, token or log.
 build_server_args() {
-  local dir root word
-  # Explicit exits, because doctor runs this where a failing substitution does not stop the function.
-  if ! dir="$(expand_home "$DIR" DIR)" || ! root="$(expand_home "$ROOT" ROOT)"; then
-    exit 1
+  local word problem
+  local -a words
+  if ! resolve_directories; then
+    die "$DIRECTORY_PROBLEM"
   fi
-  if [[ -z "$dir" ]]; then
-    dir="$root"
-  fi
-  if [[ -z "$dir" ]]; then
-    dir="${HOME:-}"
-  fi
-  if [[ -z "$dir" ]]; then
+  if [[ -z "$RESOLVED_DIR" ]]; then
     die 'HOME is not set; set DIR in .env'
   fi
-  set -f
-  # shellcheck disable=SC2086
-  for word in $PROJECTS; do
-    if ! expand_home "$word" PROJECTS >/dev/null; then
-      exit 1
+  split_words words "$PROJECTS"
+  for word in ${words[@]+"${words[@]}"}; do
+    if ! problem="$(expand_home "$word" PROJECTS)"; then
+      die "$problem"
     fi
   done
-  set +f
   # --flag=value, so that a value that starts with a dash is never taken for a flag
-  SERVER_ARGS=("--cwd=$dir")
-  if [[ -n "$root" ]]; then
-    SERVER_ARGS+=("--root=$root")
+  SERVER_ARGS=("--cwd=$RESOLVED_DIR")
+  if [[ -n "$RESOLVED_ROOT" ]]; then
+    SERVER_ARGS+=("--root=$RESOLVED_ROOT")
   fi
   if [[ -n "$MODE" ]]; then
     SERVER_ARGS+=("--permission-mode=$MODE")
@@ -443,12 +455,10 @@ build_server_args() {
 }
 
 warn_broad_root() {
-  local root
-  root="$(expand_home "$ROOT" ROOT)"
-  if [[ -z "$root" ]]; then
-    root="${HOME:-}"
+  if ! resolve_directories; then
+    die "$DIRECTORY_PROBLEM"
   fi
-  if is_home "$root"; then
+  if is_home "$EFFECTIVE_ROOT"; then
     echo 'warning: ROOT is your home directory; narrow ROOT in .env' >&2
   fi
 }
@@ -546,14 +556,37 @@ pane_is_booting() {
   [[ "$args" == *"$SELF"* || "$args" == *"$SERVER_JS"* ]]
 }
 
+# Runs the command given as arguments every POLL_INTERVAL until it succeeds, for at most WAIT
+# seconds. A status of 2 or more from the command gives up at once. Fails without success.
+poll_until() {
+  local tries=$((WAIT * POLLS_PER_SECOND)) status=0
+  while [[ "$tries" -gt 0 ]]; do
+    "$@" || status=$?
+    if [[ "$status" -eq 0 ]]; then
+      return 0
+    fi
+    if [[ "$status" -ge 2 ]]; then
+      return 1
+    fi
+    status=0
+    sleep "$POLL_INTERVAL"
+    tries=$((tries - 1))
+  done
+  return 1
+}
+
+# Succeeds once the server is no longer booting; looks at the pid file again when it still is.
+boot_finished() {
+  if ! pane_is_booting; then
+    return 0
+  fi
+  read_server_info
+  return 1
+}
+
 # Waits, for at most WAIT seconds, until the booting server has written its pid file.
 wait_for_boot() {
-  local tries=$((WAIT * 5))
-  while [[ "$tries" -gt 0 ]] && pane_is_booting; do
-    sleep 0.2
-    tries=$((tries - 1))
-    read_server_info
-  done
+  poll_until boot_finished || true
 }
 
 print_url() {
@@ -596,7 +629,7 @@ read_server_info() {
 
 stripped_env_flags() {
   local listing
-  if ! listing="$("$NODE" -e "$STRIPPED_LISTING" "$CHECKOUT/src/server/env.js")"; then
+  if ! listing="$("$NODE" "$STRIPPED_ENV_JS")"; then
     die 'could not list the Claude Code variables to leave out of the server environment'
   fi
   if [[ ! "$listing" =~ $STRIPPED_PATTERN ]]; then
@@ -609,7 +642,7 @@ start_pane() {
   local flags
   local -a stripped
   flags="$(stripped_env_flags)"
-  read -r -a stripped <<<"$flags"
+  split_words stripped "$flags"
   # -f /dev/null: the user's tmux.conf can load plugins such as tmux-continuum, which restore a
   # saved session over the pane and leave a shell where the server should run.
   # The tag comes first, in the same tmux invocation, so that a start or stop that runs at the same
@@ -622,25 +655,29 @@ start_pane() {
   fi
 }
 
+# Keeps what the pane shows in PANE_TEXT. Gives up (status 2) once the pane has died.
+login_printed() {
+  if ! PANE_TEXT="$(tmux_session capture-pane -p -J -S - -t "$SESSION" 2>/dev/null)"; then
+    PANE_TEXT=''
+  fi
+  if grep -q "^$LOGIN_MARKER" <<<"$PANE_TEXT"; then
+    sed -n "/^$FORWARD_PREFIX/p" <<<"$PANE_TEXT"
+    print_url
+    return 0
+  fi
+  if [[ "$(pane_field pane_dead)" == 1 ]]; then
+    return 2
+  fi
+  return 1
+}
+
 wait_for_login() {
-  local tries=$((WAIT * 5)) pane=
-  while [[ "$tries" -gt 0 ]]; do
-    if ! pane="$(tmux_session capture-pane -p -J -S - -t "$SESSION" 2>/dev/null)"; then
-      pane=
-    fi
-    if grep -q "^$LOGIN_MARKER" <<<"$pane"; then
-      sed -n '/^laptop /p' <<<"$pane"
-      print_url
-      return 0
-    fi
-    if [[ "$(pane_field pane_dead)" == 1 ]]; then
-      break
-    fi
-    sleep 0.2
-    tries=$((tries - 1))
-  done
+  PANE_TEXT=''
+  if poll_until login_printed; then
+    return 0
+  fi
   echo 'pitwall did not start; its output was:' >&2
-  printf '%s\n' "$pane" >&2
+  printf '%s\n' "$PANE_TEXT" >&2
   read_tag
   if [[ "$TAG_STATE" == ours ]]; then
     tmux_session kill-server
@@ -659,19 +696,19 @@ signal_process() {
   fi
 }
 
+process_gone() {
+  ! kill -0 "$1" 2>/dev/null
+}
+
 terminate() {
-  local pid="$1" tries=$((WAIT * 5))
+  local pid="$1"
   if [[ ! "$pid" =~ ^[0-9]+$ ]]; then
     die 'could not read the server pid from tmux'
   fi
   signal_process TERM "$pid"
-  while [[ "$tries" -gt 0 ]]; do
-    if ! kill -0 "$pid" 2>/dev/null; then
-      return 0
-    fi
-    sleep 0.2
-    tries=$((tries - 1))
-  done
+  if poll_until process_gone "$pid"; then
+    return 0
+  fi
   echo 'pitwall ignored SIGTERM; killing it' >&2
   signal_process KILL "$pid"
 }
@@ -950,7 +987,8 @@ doctor_sdk_binary() {
     doctor_bad 'Claude Code binary: cannot look for it without a working node; fix: the node problem above'
     return 0
   fi
-  if ! listing="$("$NODE" -e "$SDK_BINARY_LISTING" "$CHECKOUT" 2>/dev/null)"; then
+  # Prints platform-arch, then the SDK package that holds a binary this machine can run, if any.
+  if ! listing="$("$NODE" "$SDK_BINARY_JS" "$CHECKOUT" 2>/dev/null)"; then
     doctor_bad 'Claude Code binary: could not look in node_modules; fix: npm ci'
     return 0
   fi
@@ -1093,7 +1131,7 @@ doctor_socket() {
 
 doctor_state() {
   local problem dir
-  if ! problem="$(check_session 2>&1)"; then
+  if ! problem="$(session_problem)"; then
     doctor_bad "SESSION: $problem; fix: change SESSION"
     return 0
   fi
@@ -1142,12 +1180,11 @@ doctor_directory() {
 
 doctor_projects() {
   local word path missing='' count=0
-  set -f
-  # shellcheck disable=SC2086
-  for word in $PROJECTS; do
+  local -a words
+  split_words words "$PROJECTS"
+  for word in ${words[@]+"${words[@]}"}; do
     count=$((count + 1))
     if ! path="$(expand_home "$word" PROJECTS 2>&1)"; then
-      set +f
       doctor_bad "$path"
       return 0
     fi
@@ -1155,7 +1192,6 @@ doctor_projects() {
       missing+=" $word"
     fi
   done
-  set +f
   if [[ -n "$missing" ]]; then
     doctor_bad "PROJECTS has no directory named$missing; fix: create them or change PROJECTS in .env"
     return 0
@@ -1164,30 +1200,19 @@ doctor_projects() {
 }
 
 doctor_directories() {
-  local root dir
-  if ! root="$(expand_home "$ROOT" ROOT 2>&1)"; then
-    doctor_bad "$root"
+  if ! resolve_directories; then
+    doctor_bad "$DIRECTORY_PROBLEM"
     return 0
   fi
-  if ! dir="$(expand_home "$DIR" DIR 2>&1)"; then
-    doctor_bad "$dir"
-    return 0
-  fi
-  if [[ -z "$root" ]]; then
-    root="${HOME:-}"
-  fi
-  if [[ -z "$dir" ]]; then
-    dir="$root"
-  fi
-  if [[ -z "$root" ]]; then
+  if [[ -z "$EFFECTIVE_ROOT" ]]; then
     doctor_bad 'ROOT: HOME is not set; fix: set ROOT in .env'
     return 0
   fi
-  doctor_directory ROOT "$root"
-  if is_home "$root"; then
+  doctor_directory ROOT "$EFFECTIVE_ROOT"
+  if is_home "$EFFECTIVE_ROOT"; then
     doctor_note 'ROOT is your home directory; narrow ROOT in .env'
   fi
-  doctor_directory DIR "$dir"
+  doctor_directory DIR "$RESOLVED_DIR"
   doctor_projects
 }
 
@@ -1196,7 +1221,7 @@ doctor_directories() {
 # errexit does not apply inside the substitution that runs this.
 server_config_problem() {
   build_server_args
-  if ! "$NODE" "$SERVER_JS" status "${SERVER_ARGS[@]}" 2>&1 >/dev/null; then
+  if ! { "$NODE" "$SERVER_JS" status "${SERVER_ARGS[@]}" >/dev/null; } 2>&1; then
     return 1
   fi
 }
@@ -1334,28 +1359,24 @@ ask_root() {
 # Prints what is wrong with the PROJECTS words of $1 and fails, or prints nothing.
 projects_problem() {
   local word path
-  set -f
-  # shellcheck disable=SC2086
-  for word in $1; do
+  local -a words
+  split_words words "$1"
+  for word in ${words[@]+"${words[@]}"}; do
     if ! path="$(expand_home "$word" PROJECTS 2>&1)"; then
-      set +f
       printf '%s' "$path"
       return 1
     fi
     if [[ ! -d "$path" ]]; then
-      set +f
       printf '%s is not a directory' "$word"
       return 1
     fi
     path="$(physical_path "$path")"
     path="${path%/}"
     if [[ "$path" != "$ROOT_PATH" && "$path/" != "$ROOT_PATH/"* ]]; then
-      set +f
       printf '%s is not inside ROOT %s' "$word" "${ROOT_PATH:-/}"
       return 1
     fi
   done
-  set +f
 }
 
 ask_projects() {
@@ -1389,33 +1410,30 @@ is_one_of_flags() {
 # Prints the port ARGS gives with --port, or nothing.
 args_port() {
   local word next=''
-  set -f
-  # shellcheck disable=SC2086
-  for word in $ARGS; do
+  local -a words
+  split_words words "$ARGS"
+  for word in ${words[@]+"${words[@]}"}; do
     if [[ -n "$next" ]]; then
-      set +f
       printf '%s' "$word"
       return 0
     fi
     case "$word" in
       --port) next=1 ;;
       --port=*)
-        set +f
         printf '%s' "${word#--port=}"
         return 0
         ;;
     esac
   done
-  set +f
 }
 
 # Prints the words of ARGS without the flags given as arguments, written --flag=value or
 # --flag value.
 args_without_flags() {
   local word skip='' kept=''
-  set -f
-  # shellcheck disable=SC2086
-  for word in $ARGS; do
+  local -a words
+  split_words words "$ARGS"
+  for word in ${words[@]+"${words[@]}"}; do
     if [[ -n "$skip" ]]; then
       skip=''
       continue
@@ -1428,7 +1446,6 @@ args_without_flags() {
     fi
     kept+="${kept:+ }$word"
   done
-  set +f
   printf '%s' "$kept"
 }
 
@@ -1563,22 +1580,14 @@ cmd_config() {
 
 # Which setting an option names, so that a typo is an error and nothing is assigned by guess.
 option_setting() {
-  case "$1" in
-    --dir) echo DIR ;;
-    --root) echo ROOT ;;
-    --projects) echo PROJECTS ;;
-    --mode) echo MODE ;;
-    --effort) echo EFFORT ;;
-    --name) echo NAME ;;
-    --session) echo SESSION ;;
-    --args) echo ARGS ;;
-    --env-deny) echo ENV_DENY ;;
-    --node) echo NODE ;;
-    --wait) echo WAIT ;;
-    --last) echo LAST ;;
-    --follow) echo FOLLOW ;;
-    *) die "unknown option $1, see \"help\"" ;;
-  esac
+  local name
+  for name in "${SETTING_NAMES[@]}"; do
+    if [[ "$1" == "--$(printf '%s' "$name" | tr 'A-Z_' 'a-z-')" ]]; then
+      echo "$name"
+      return 0
+    fi
+  done
+  die "unknown option $1, see \"help\""
 }
 
 # Options become PW_ variables, exported so that the tmux server and its pane see them too.

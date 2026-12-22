@@ -1,4 +1,5 @@
-import { LOGIN_FAILURE_WINDOW_MS, LOGIN_MAX_FAILURES, MILLIS_PER_SECOND } from './constants.js';
+import { LOGIN_FAILURE_WINDOW_MS, LOGIN_MAX_FAILURES } from './constants.js';
+import { retryAfterSeconds } from './interval-gate.js';
 
 /**
  * Every client reaches the server through the same forwarded port, so failures are counted for
@@ -22,7 +23,7 @@ export function createLoginThrottle({ now }) {
       if (failures < LOGIN_MAX_FAILURES) {
         return 0;
       }
-      return Math.ceil((windowStart + LOGIN_FAILURE_WINDOW_MS - now()) / MILLIS_PER_SECOND);
+      return retryAfterSeconds(windowStart + LOGIN_FAILURE_WINDOW_MS - now());
     },
 
     fail() {

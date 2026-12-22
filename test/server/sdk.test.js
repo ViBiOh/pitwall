@@ -25,6 +25,39 @@ test('the SDK agent exposes the functions the server uses', { skip: !installed }
   }
 });
 
+test(
+  'a query reports what the SDK offers and reads the plan usage',
+  { skip: !installed },
+  async () => {
+    const { withCapabilities } = await import('../../src/server/sdk.js');
+    const usage = { five_hour: null };
+    /** @type {unknown[]} */
+    const asked = [];
+    const experimental = async (/** @type {unknown} */ options) => {
+      asked.push(options);
+      return usage;
+    };
+    /** @type {Record<string, {raw: object, canRename: boolean, usage: unknown}>} */
+    const cases = {
+      'every control request': {
+        raw: {
+          renameSession: async () => {},
+          usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: experimental,
+        },
+        canRename: true,
+        usage,
+      },
+      'none of them': { raw: {}, canRename: false, usage: null },
+    };
+    for (const [name, { raw, canRename, usage: want }] of Object.entries(cases)) {
+      const wrapped = withCapabilities(/** @type {any} */ (raw));
+      assert.equal(wrapped.canRename, canRename, name);
+      assert.equal(await wrapped.readUsage({ skipBehaviors: true }), want, name);
+    }
+    assert.deepEqual(asked, [{ skipBehaviors: true }]);
+  },
+);
+
 /**
  * @param {import('node:test').TestContext} t
  * @param {{user?: object, project?: object}} files

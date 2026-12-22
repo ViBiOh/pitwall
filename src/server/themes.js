@@ -1,6 +1,10 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CSS_CONTENT_TYPE, SVG_CONTENT_TYPE, toStaticFile } from './static.js';
+import { WAKE_WORD_MAX_CHARS, WAKE_WORD_MIN_CHARS } from './constants.js';
+import { isErrno } from './errors.js';
+import { isRecord } from './record.js';
+import { keyframesCss, cssBlock, THEME_NAME_RE } from './theme-css.js';
 
 /** @typedef {import('../protocol.js').ThemeInfo} ThemeInfo */
 /** @typedef {import('./static.js').StaticFile} StaticFile */
@@ -20,125 +24,9 @@ const FIELDS = new Set([
   'style',
   'keyframes',
 ]);
-const NAME_RE = /^[a-z][a-z0-9-]*$/;
 const ASSET_RE = /^[a-z0-9][a-z0-9-]*\.svg$/;
-const PROPERTY_RE = /^(--)?[a-z][a-z0-9-]*$/;
-const AT_RULE_RE = /^@(media|supports|container)\s/;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
-const WAKE_WORD_RE = /^[a-z]{2,30}$/i;
-// Each of these could close the rule it sits in, or comment out the themes after it
-const BREAKOUT_RE = /[{};\\]|\/\*/;
-
-/**
- * @param {string} text
- * @returns {boolean} whether every quote, parenthesis and bracket is closed, in order
- */
-function isBalanced(text) {
-  /** @type {string[]} */
-  const closers = [];
-  let quote = null;
-  for (const char of text) {
-    if (quote !== null) {
-      if (char === quote) {
-        quote = null;
-      }
-    } else if (char === '"' || char === "'") {
-      quote = char;
-    } else if (char === '(') {
-      closers.push(')');
-    } else if (char === '[') {
-      closers.push(']');
-    } else if (char === ')' || char === ']') {
-      if (closers.pop() !== char) {
-        return false;
-      }
-    }
-  }
-  return quote === null && closers.length === 0;
-}
-
-/**
- * @param {unknown} value
- * @returns {value is Record<string, unknown>}
- */
-function isObject(value) {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/**
- * @param {string} where
- * @param {unknown} value
- * @returns {string} a list joined with commas, as in a background of several layers
- */
-function cssValue(where, value) {
-  const parts = Array.isArray(value) ? value : [value];
-  if (
-    parts.length === 0 ||
-    parts.some(
-      (part) =>
-        typeof part !== 'string' ||
-        part.trim() === '' ||
-        BREAKOUT_RE.test(part) ||
-        !isBalanced(part),
-    )
-  ) {
-    throw new Error(
-      `${where}: a value is a string or a list of strings, without { } ; \\ or /*, with balanced quotes, parentheses and brackets`,
-    );
-  }
-  return parts.join(', ');
-}
-
-/**
- * @param {string} where
- * @param {unknown} style declarations, and nested rules for the objects among them
- * @param {string} indent
- * @returns {string[]}
- */
-function cssBlock(where, style, indent) {
-  if (!isObject(style)) {
-    throw new Error(`${where}: not an object`);
-  }
-  return Object.entries(style).flatMap(([key, value]) => {
-    const here = `${where} ${key}`;
-    if (isObject(value)) {
-      if (
-        BREAKOUT_RE.test(key) ||
-        !isBalanced(key) ||
-        (key.startsWith('@') && !AT_RULE_RE.test(key))
-      ) {
-        throw new Error(`${here}: not a selector or a @media, @supports or @container rule`);
-      }
-      return [`${indent}${key} {`, ...cssBlock(here, value, `${indent}  `), `${indent}}`];
-    }
-    if (!PROPERTY_RE.test(key)) {
-      throw new Error(`${here}: not a property name`);
-    }
-    return [`${indent}${key}: ${cssValue(here, value)};`];
-  });
-}
-
-/**
- * @param {string} where
- * @param {unknown} keyframes
- * @param {Set<string>} taken names of the themes read before, as keyframes are global
- * @returns {string[]}
- */
-function keyframesCss(where, keyframes, taken) {
-  if (keyframes === undefined) {
-    return [];
-  }
-  if (!isObject(keyframes)) {
-    throw new Error(`${where} keyframes: not an object`);
-  }
-  return Object.entries(keyframes).flatMap(([name, stops]) => {
-    if (!NAME_RE.test(name) || taken.has(name)) {
-      throw new Error(`${where} keyframes ${name}: not a lowercase name unique to all themes`);
-    }
-    taken.add(name);
-    return [`@keyframes ${name} {`, ...cssBlock(`${where} ${name}`, stops, '  '), '}'];
-  });
-}
+const WAKE_WORD_RE = new RegExp(`^[a-z]{${WAKE_WORD_MIN_CHARS},${WAKE_WORD_MAX_CHARS}}$`, 'i');
 
 /**
  * @param {string} where
@@ -191,7 +79,7 @@ function parseTheme(where, themeId, content, taken) {
   } catch (err) {
     throw new Error(`${where}: not JSON`, { cause: err });
   }
-  if (!isObject(parsed)) {
+  if (!isRecord(parsed)) {
     throw new Error(`${where}: not an object`);
   }
   const unknown = Object.keys(parsed).filter((key) => !FIELDS.has(key));
@@ -231,7 +119,7 @@ function parseTheme(where, themeId, content, taken) {
 export async function loadThemes(webRoot) {
   const dir = join(webRoot, THEMES_DIR);
   const folders = await readdir(dir, { withFileTypes: true }).catch((err) => {
-    if (/** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT') {
+    if (isErrno(err, 'ENOENT')) {
       return [];
     }
     throw err;
@@ -251,7 +139,7 @@ export async function loadThemes(webRoot) {
       continue;
     }
     const where = `${THEMES_DIR}/${themeId}`;
-    if (!folder.isDirectory() || !NAME_RE.test(themeId) || themeId === RESERVED_ID) {
+    if (!folder.isDirectory() || !THEME_NAME_RE.test(themeId) || themeId === RESERVED_ID) {
       throw new Error(`${where}: a theme is a folder with a lowercase name other than default`);
     }
     for (const entry of await readdir(join(dir, themeId), { withFileTypes: true })) {

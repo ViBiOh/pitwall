@@ -1,5 +1,5 @@
 import { HTTP_UNAUTHORIZED } from '../constants.js';
-import { ApiError, explain } from '../net/api.js';
+import { explain, isApiError } from '../net/api.js';
 import { SIGNED_OUT, loginCodeIn } from './auth.js';
 
 /** @typedef {import('../../../protocol.js').ServerInfo} ServerInfo */
@@ -35,7 +35,7 @@ export function createConnector({ auth, loadInfo, onReady, onLogin }) {
       try {
         onReady(await loadInfo());
       } catch (err) {
-        if (err instanceof ApiError && err.status === HTTP_UNAUTHORIZED) {
+        if (isApiError(err, { status: HTTP_UNAUTHORIZED })) {
           auth.signOut();
           onLogin(notice ?? SIGNED_OUT);
           return;

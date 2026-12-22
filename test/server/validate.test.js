@@ -19,8 +19,7 @@ import {
   MCP_AUTH_URL_MAX_CHARS,
   PERMISSION_MODES,
 } from '../../src/server/constants.js';
-import { DomainError } from '../../src/server/errors.js';
-import { HttpError } from '../../src/server/http.js';
+import { HttpError } from '../../src/server/errors.js';
 import {
   parseArchive,
   parseCallback,
@@ -60,12 +59,7 @@ const httpError = (status, code) => (/** @type {unknown} */ err) => {
 };
 
 const BAD = httpError(400, 'bad_request');
-const BYPASS_DISABLED = (/** @type {unknown} */ err) => {
-  assert.ok(err instanceof DomainError, String(err));
-  assert.equal(err.code, 'bypass_disabled');
-  assert.equal(err.status, 403);
-  return true;
-};
+const BYPASS_DISABLED = httpError(403, 'bypass_disabled');
 const TOO_LARGE = httpError(413, 'payload_too_large');
 
 /** @param {string} query */

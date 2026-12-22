@@ -1,6 +1,6 @@
 import { make, setChildren } from './dom.js';
 
-/** @typedef {import('../lib/store.js').AppState['ui']['wake']} Wake */
+/** @typedef {import('../lib/state.js').AppState['ui']['wake']} Wake */
 
 export function createWakeOverlay() {
   const root = make('div', { class: 'wake-overlay', role: 'status', hidden: true });

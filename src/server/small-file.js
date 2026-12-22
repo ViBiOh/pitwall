@@ -1,5 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import { SMALL_FILE_MAX_BYTES } from './constants.js';
+import { errorMessage, isErrno } from './errors.js';
 
 /**
  * Reads a user owned config file that may be missing or hostile: only a regular file of bounded
@@ -17,8 +18,8 @@ export async function readSmallFile(path, log) {
     }
     return await readFile(path, 'utf8');
   } catch (err) {
-    if (/** @type {NodeJS.ErrnoException} */ (err).code !== 'ENOENT') {
-      log.warn(`ignoring ${path}: ${err instanceof Error ? err.message : err}`);
+    if (!isErrno(err, 'ENOENT')) {
+      log.warn(`ignoring ${path}: ${errorMessage(err)}`);
     }
     return null;
   }

@@ -8,7 +8,8 @@ import {
   STREAM_STABLE_MS,
 } from '../../src/web/js/constants.js';
 import { openStream } from '../../src/web/js/net/stream.js';
-import { asFetch, controlledStream, createFakeTimers, settle } from './helpers/fake-net.js';
+import { settle } from '../helpers/wait.js';
+import { asFetch, controlledStream, createFakeTimers } from './helpers/fake-net.js';
 
 /** @typedef {ReturnType<typeof controlledStream>} Handle */
 /** @typedef {(init: RequestInit) => Promise<Response>} Step */

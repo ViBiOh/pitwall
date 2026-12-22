@@ -1,9 +1,8 @@
 import { DRAFT_SAVE_MS } from '../constants.js';
+import { STORAGE_KEYS } from './storage-keys.js';
 import { createTimer } from './timer.js';
 
 /** @typedef {ReturnType<typeof import('./preferences.js').createPreferences>} Preferences */
-
-const DRAFTS_KEY = 'pitwall.drafts';
 
 /**
  * Keeps the unsent messages across a reload of the tab.
@@ -21,7 +20,7 @@ export function createDrafts({ prefs, getDrafts, timers }) {
     const drafts = Object.fromEntries(
       Object.entries(getDrafts()).filter(([, text]) => text !== ''),
     );
-    prefs.write(DRAFTS_KEY, JSON.stringify(drafts));
+    prefs.write(STORAGE_KEYS.drafts, JSON.stringify(drafts));
   }
 
   return {
@@ -33,7 +32,7 @@ export function createDrafts({ prefs, getDrafts, timers }) {
     /** @returns {Record<string, string>} */
     load() {
       try {
-        const parsed = JSON.parse(prefs.read(DRAFTS_KEY) ?? '{}');
+        const parsed = JSON.parse(prefs.read(STORAGE_KEYS.drafts) ?? '{}');
         if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
           return {};
         }

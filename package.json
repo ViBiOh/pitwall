@@ -34,9 +34,10 @@
     "test": "node --test --test-timeout=30000 \"test/**/*.test.js\"",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.server.json && tsc -p tsconfig.web.json",
+    "lint:sh": "make lint-sh",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm test"
+    "check": "npm run format:check && npm run lint && npm run lint:sh && npm run typecheck && npm test"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.352"

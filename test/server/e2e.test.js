@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { startTestApp } from '../helpers/app.js';
-import { createFakeAgent } from '../helpers/fake-agent.js';
 import { openSse } from '../helpers/http.js';
 import {
   assistantText,
@@ -11,11 +10,10 @@ import {
   streamText,
   toolResult,
 } from '../helpers/sdk-fixtures.js';
-import { waitFor } from '../helpers/wait.js';
+import { settle, waitFor } from '../helpers/wait.js';
 
 test('a full turn: stream, approval, tool result and turn end', async (t) => {
-  const { agent, queries } = createFakeAgent();
-  const { socketPath, token, call } = await startTestApp(t, { agent });
+  const { queries, socketPath, token, call } = await startTestApp(t);
 
   const stream = await openSse(socketPath, { token });
   t.after(() => stream.close());
@@ -54,7 +52,7 @@ test('a full turn: stream, approval, tool result and turn end', async (t) => {
       input: { command: 'npm test' },
     }),
   );
-  await new Promise((resolve) => setImmediate(resolve));
+  await settle();
   const ask = query.ask(
     'Bash',
     { command: 'npm test' },
@@ -112,8 +110,7 @@ test('a full turn: stream, approval, tool result and turn end', async (t) => {
 });
 
 test('reconnecting mid-stream with Last-Event-ID yields no duplicates or gaps', async (t) => {
-  const { agent, queries } = createFakeAgent();
-  const { socketPath, token, createSession, open } = await startTestApp(t, { agent });
+  const { queries, socketPath, token, createSession, open } = await startTestApp(t);
   const session = await createSession({ prompt: 'go' });
   const path = `/api/stream?session=${session.id}`;
   const observer = await open({ path });
@@ -154,8 +151,7 @@ const UNJUDGED = {
 };
 
 test('auto mode: a call the classifier could not judge is asked like any other and then retried', async (t) => {
-  const { agent, queries } = createFakeAgent();
-  const { socketPath, token, call } = await startTestApp(t, { agent });
+  const { queries, socketPath, token, call } = await startTestApp(t);
   const created = await call({
     method: 'POST',
     path: '/api/sessions',
@@ -200,8 +196,7 @@ test('auto mode: a call the classifier could not judge is asked like any other a
 });
 
 test('auto mode: a refused call stays denied and an ordinary denial is not asked about', async (t) => {
-  const { agent, queries } = createFakeAgent();
-  const { socketPath, token, call } = await startTestApp(t, { agent });
+  const { queries, socketPath, token, call } = await startTestApp(t);
   const created = await call({
     method: 'POST',
     path: '/api/sessions',
@@ -248,8 +243,7 @@ test('auto mode: a refused call stays denied and an ordinary denial is not asked
 });
 
 test('an interrupt cancels a request raised from the denial hook', async (t) => {
-  const { agent, queries } = createFakeAgent();
-  const { call } = await startTestApp(t, { agent });
+  const { queries, call } = await startTestApp(t);
   const created = await call({ method: 'POST', path: '/api/sessions', json: { prompt: 'go' } });
   const denied = queries[0].runHook('PermissionDenied', UNJUDGED, 'tool-9');
   await waitFor(

@@ -1,10 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmod, lstat, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, readFile } from 'node:fs/promises';
 import { writePrivateFileAtomic } from './atomic-file.js';
-import { GROUP_OTHER_ACCESS, PRIVATE_FILE_MODE, TOKEN_BYTES, TOKEN_RE } from './constants.js';
+import { TOKEN_BYTES, TOKEN_RE } from './constants.js';
+import { isErrno } from './errors.js';
+import { tightenPrivate } from './private-fs.js';
+import { statePaths } from './state-paths.js';
 
-const TOKEN_FILE = 'token';
 const BEARER_PREFIX = 'Bearer ';
 
 /** @param {string} value */
@@ -28,23 +29,17 @@ export function isAuthorized(header, token) {
  * @returns {Promise<string | null>}
  */
 async function readToken(stateDir, log) {
-  const file = join(stateDir, TOKEN_FILE);
+  const file = statePaths(stateDir).token;
   let stats;
   try {
     stats = await lstat(file);
   } catch (err) {
-    if (/** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT') {
+    if (isErrno(err, 'ENOENT')) {
       return null;
     }
     throw err;
   }
-  if (!stats.isFile() || stats.uid !== process.getuid?.()) {
-    throw new Error(`${file} must be a regular file owned by you`);
-  }
-  if ((stats.mode & GROUP_OTHER_ACCESS) !== 0) {
-    await chmod(file, PRIVATE_FILE_MODE);
-    log?.warn(`tightened permissions on ${file}`);
-  }
+  await tightenPrivate(file, stats, 'file', log);
   const token = (await readFile(file, 'utf8')).trim();
   if (!TOKEN_RE.test(token)) {
     throw new Error(`${file} does not hold a valid token; run with --rotate-token`);
@@ -79,6 +74,6 @@ export async function resolveToken(stateDir, { rotate = false, log } = {}) {
   const token = randomBytes(TOKEN_BYTES).toString('base64url');
   return {
     token,
-    persist: () => writePrivateFileAtomic(join(stateDir, TOKEN_FILE), `${token}\n`),
+    persist: () => writePrivateFileAtomic(statePaths(stateDir).token, `${token}\n`),
   };
 }

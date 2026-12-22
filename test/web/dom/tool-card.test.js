@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
-import { event, resetCounter } from '../helpers/events.js';
+import { event, resetCounter } from '../helpers/wire-events.js';
 import { toolItem } from '../helpers/items.js';
 import { all, fakeEvent, installDom, one } from './dom.js';
 

@@ -33,7 +33,7 @@ const stateWith = (entries, open = true) =>
   run(
     [
       { type: 'stream/trace', sessionId: 's1', entries },
-      { type: 'ui/activity', open },
+      { type: 'ui/open', name: 'activity', open },
     ],
     sessionState(),
   );
@@ -64,7 +64,7 @@ describe('activity panel visibility', () => {
   });
 
   it('is hidden on a view without a live session', () => {
-    const home = run([{ type: 'route/changed', route: { view: 'home' } }], stateWith([]));
+    const home = run([{ type: 'route/changed', value: { view: 'home' } }], stateWith([]));
     assert.equal(panel.update(home), false);
   });
 

@@ -3,10 +3,10 @@ import { describe, it } from 'node:test';
 
 import { SWITCHER_MAX_ENTRIES } from '../../src/web/js/constants.js';
 import { switcherEntries } from '../../src/web/js/lib/switcher.js';
-import { initialState, reducer } from '../../src/web/js/lib/store.js';
-import { pastSession, summary } from './helpers/events.js';
+import { run } from './dom/state.js';
+import { pastSession, summary } from './helpers/wire-events.js';
 
-/** @typedef {import('../../src/web/js/lib/store.js').Action} Action */
+/** @typedef {import('../../src/web/js/lib/state.js').Action} Action */
 
 /**
  * @param {import('../../src/protocol.js').SessionSummary[]} sessions
@@ -14,19 +14,21 @@ import { pastSession, summary } from './helpers/events.js';
  * @param {Action[]} [extra]
  */
 function stateOf(sessions, items, extra = []) {
-  return /** @type {Action[]} */ ([
-    { type: 'stream/sessions', sessions },
-    {
-      type: 'past/loaded',
-      cwd: null,
-      archived: false,
-      items,
-      hasMore: false,
-      nextOffset: items.length,
-      append: false,
-    },
-    ...extra,
-  ]).reduce(reducer, initialState);
+  return run(
+    /** @type {Action[]} */ ([
+      { type: 'stream/sessions', sessions },
+      {
+        type: 'past/loaded',
+        cwd: null,
+        archived: false,
+        items,
+        hasMore: false,
+        nextOffset: items.length,
+        append: false,
+      },
+      ...extra,
+    ]),
+  );
 }
 
 const SESSIONS = [
@@ -77,19 +79,21 @@ describe('switcherEntries', () => {
   });
 
   it('lists the live sessions of every project while the sidebar shows one', () => {
-    const state = /** @type {Action[]} */ ([
-      { type: 'stream/sessions', sessions: SESSIONS },
-      { type: 'filter/changed', cwd: '/work/api' },
-      {
-        type: 'past/loaded',
-        cwd: '/work/api',
-        archived: false,
-        items: [PAST[1]],
-        hasMore: false,
-        nextOffset: 1,
-        append: false,
-      },
-    ]).reduce(reducer, initialState);
+    const state = run(
+      /** @type {Action[]} */ ([
+        { type: 'stream/sessions', sessions: SESSIONS },
+        { type: 'filter/changed', value: '/work/api' },
+        {
+          type: 'past/loaded',
+          cwd: '/work/api',
+          archived: false,
+          items: [PAST[1]],
+          hasMore: false,
+          nextOffset: 1,
+          append: false,
+        },
+      ]),
+    );
     assert.deepEqual(
       switcherEntries(state, '').map((entry) => entry.id),
       ['l2', 'l1', 'p2'],

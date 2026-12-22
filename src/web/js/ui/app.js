@@ -8,6 +8,7 @@ import {
   openSummary,
   sidebarOrder,
 } from '../lib/selectors.js';
+import { POPOVERS } from '../lib/state.js';
 import { wrapIndex } from '../lib/listbox.js';
 import { isStandalone } from './platform.js';
 import { isEditable, make, setChildren, setCss } from './dom.js';
@@ -29,7 +30,7 @@ import { createSwitcher } from './switcher.js';
 import { createWakeOverlay } from './wake-overlay.js';
 import { createTranscriptView } from './transcript-view.js';
 
-/** @typedef {import('../lib/store.js').AppState} AppState */
+/** @typedef {import('../lib/state.js').AppState} AppState */
 /** @typedef {import('../lib/keymap.js').Command} Command */
 /** @typedef {import('../lib/keymap.js').KeyContext} KeyContext */
 /** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
@@ -84,7 +85,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(open: boolean) => void} setHelp
  * @property {(open: boolean) => void} setPicker
  * @property {(open: boolean) => void} setSwitcher
- * @property {(popover: import('../lib/store.js').Popover|null) => void} setPopover
+ * @property {(popover: import('../lib/state.js').Popover|null) => void} setPopover
  * @property {(sessionId: string) => Promise<import('../../../protocol.js').Skill[]|string>} loadSkills  the skills, also kept in the store, or why they could not be read
  * @property {(sessionId: string) => void} startRename  opens the session with its title ready to edit
  * @property {(sessionId: string, title: string) => Promise<string|null>} renameSession  the server's complaint, else null once renamed
@@ -294,6 +295,9 @@ export function createApp({ store, actions, root }) {
     }
   }
 
+  const popoverClosers = /** @type {Record<import('../lib/state.js').Popover, () => void>} */ (
+    Object.fromEntries(POPOVERS.map((name) => [name, () => actions.setPopover(null)]))
+  );
   /** @type {Record<import('../lib/selectors.js').Overlay, () => void>} */
   const closers = {
     dialog: () => actions.closeDialog(),
@@ -301,10 +305,7 @@ export function createApp({ store, actions, root }) {
     picker: () => actions.setPicker(false),
     switcher: () => actions.setSwitcher(false),
     help: () => actions.setHelp(false),
-    tasks: () => actions.setPopover(null),
-    mcp: () => actions.setPopover(null),
-    terminal: () => actions.setPopover(null),
-    compact: () => actions.setPopover(null),
+    ...popoverClosers,
     drawer: () => actions.setDrawer(false),
   };
 

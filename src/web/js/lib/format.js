@@ -203,6 +203,27 @@ export function relPath(path, cwd) {
 }
 
 /**
+ * @param {number} count
+ * @param {string} noun regular noun, the plural adds an s
+ * @returns {string}
+ */
+export function plural(count, noun) {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/**
+ * @param {number|null} recentMs null while the server limits are not loaded; the span after its last change in which the server calls a session recently active
+ * @returns {string}
+ */
+export function recentlyActiveMessage(recentMs) {
+  if (recentMs === null) {
+    return 'This session was recently active, maybe in a terminal.';
+  }
+  const minutes = Math.max(1, Math.round(recentMs / MS_PER_MINUTE));
+  return `This session was active in the last ${plural(minutes, 'minute')}, maybe in a terminal.`;
+}
+
+/**
  * @param {string} text
  * @param {number} [max] in code points
  * @returns {string}
@@ -345,6 +366,15 @@ export const MODE_HINTS = {
   auto: 'A classifier approves or denies each request, so you are rarely asked',
   dontAsk: 'Never asks: anything not already allowed is denied',
   bypassPermissions: 'Skips every permission check, use with care',
+};
+
+// Only the states that stop the page from working need a sentence
+export const CONNECTION_LABELS = {
+  connecting: { short: 'Connecting' },
+  open: { short: 'Connected' },
+  reconnecting: { short: 'Reconnecting' },
+  unauthorized: { short: 'Signed out' },
+  refused: { short: 'Too many tabs', long: 'Too many tabs open on this server' },
 };
 
 /** @type {Record<import('../../../protocol.js').SessionStatus, string>} */

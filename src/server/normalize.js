@@ -1,7 +1,7 @@
 import { MILLIS_PER_SECOND } from './constants.js';
 import { parseFileBlock } from './attachments.js';
 import { imageMeta, isImageMediaType } from './images.js';
-import { blankShellResult } from './shell.js';
+import { blankShellResult } from './shell-result.js';
 import { parseShellText } from './shell-tags.js';
 import { clipTaskText, createTaskTracker } from './tasks.js';
 

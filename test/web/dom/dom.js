@@ -1,5 +1,7 @@
 /// <reference types="node" />
 
+import { settle } from '../../helpers/wait.js';
+
 const SELECTOR =
   /^([a-z0-9-]*)(?:#([\w-]+))?((?:\.[\w-]+)*)(?:\[([\w-]+)(?:=["']([^"']*)["'])?\])?$/;
 
@@ -598,7 +600,7 @@ export async function pause() {
   let before;
   do {
     before = framesRun;
-    await new Promise((resolve) => setImmediate(resolve));
+    await settle();
   } while (framesRun !== before || frames.length > 0);
 }
 

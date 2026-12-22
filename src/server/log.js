@@ -24,17 +24,17 @@ function escapeUnprintable(char) {
 }
 
 /**
- * @param {{debug?: boolean, out?: {write: (line: string) => unknown}, now?: () => Date}} [options]
+ * @param {{debug?: boolean, out?: {write: (line: string) => unknown}, now?: () => number}} [options]
  * @returns {Logger}
  */
-export function createLogger({ debug = false, out = process.stderr, now = () => new Date() } = {}) {
+export function createLogger({ debug = false, out = process.stderr, now = Date.now } = {}) {
   /**
    * @param {string} level
    * @returns {(message: string) => void}
    */
   const writer = (level) => (message) => {
     out.write(
-      `${now().toISOString()} ${level} ${message.replace(UNPRINTABLE_ALL_RE, escapeUnprintable)}\n`,
+      `${new Date(now()).toISOString()} ${level} ${message.replace(UNPRINTABLE_ALL_RE, escapeUnprintable)}\n`,
     );
   };
 

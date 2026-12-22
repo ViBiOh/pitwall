@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolveDefaultMode } from '../../src/server/default-mode.js';
 import { createFakeAgent } from '../helpers/fake-agent.js';
+import { createRecordingLogger } from '../helpers/log.js';
 
 /** @typedef {import('../../src/protocol.js').PermissionMode} PermissionMode */
 
@@ -12,15 +13,8 @@ const withMode = (/** @type {unknown} */ defaultMode) => ({
 /** @param {Parameters<typeof createFakeAgent>[0]} agentOptions */
 function setup(agentOptions) {
   const fake = createFakeAgent(agentOptions);
-  /** @type {string[]} */
-  const infos = [];
-  /** @type {string[]} */
-  const warnings = [];
-  const log = {
-    info: (/** @type {string} */ message) => infos.push(message),
-    warn: (/** @type {string} */ message) => warnings.push(message),
-  };
-  return { ...fake, infos, warnings, log };
+  const { log, warnings } = createRecordingLogger();
+  return { ...fake, warnings, log };
 }
 
 test('the default mode follows the flag, then the settings, and is auto otherwise', async () => {

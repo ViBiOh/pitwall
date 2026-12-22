@@ -5,12 +5,11 @@ import { test } from 'node:test';
 import { SMALL_FILE_MAX_BYTES } from '../../src/server/constants.js';
 import { readSmallFile } from '../../src/server/small-file.js';
 import { makeTmpDir } from '../helpers/tmp.js';
+import { createRecordingLogger } from '../helpers/log.js';
 
 test('a regular file within the limit is read, a missing one is quietly absent', async (t) => {
   const dir = await makeTmpDir(t);
-  /** @type {string[]} */
-  const warnings = [];
-  const log = { warn: (/** @type {string} */ message) => warnings.push(message) };
+  const { log, warnings } = createRecordingLogger();
   await writeFile(join(dir, 'ok'), 'hello');
   await writeFile(join(dir, 'limit'), 'x'.repeat(SMALL_FILE_MAX_BYTES));
   await symlink(join(dir, 'ok'), join(dir, 'link'));
@@ -32,13 +31,8 @@ test('anything else is ignored with a warning', async (t) => {
     'file used as a directory': join(dir, 'file', 'child'),
   };
   for (const [name, path] of Object.entries(cases)) {
-    /** @type {string[]} */
-    const warnings = [];
-    assert.equal(
-      await readSmallFile(path, { warn: (message) => warnings.push(message) }),
-      null,
-      name,
-    );
+    const { log, warnings } = createRecordingLogger();
+    assert.equal(await readSmallFile(path, log), null, name);
     assert.equal(warnings.length, 1, name);
     assert.ok(warnings[0].startsWith(`ignoring ${path}`), name);
   }

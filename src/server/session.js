@@ -1,29 +1,28 @@
 import { randomUUID } from 'node:crypto';
 import {
-  EFFORT_LEVELS,
-  LOG_MAX_BYTES,
-  LOG_MAX_EVENTS,
+  EVENT_LOG_MAX_BYTES,
+  EVENT_LOG_MAX_EVENTS,
   LOG_REASON_MAX_CHARS,
-  MODEL_TEXT_MAX_CHARS,
-  PERMISSION_HOOK_TIMEOUT_SECONDS,
-  PERMISSION_MODES,
-  SETTING_SOURCES,
-  SHORT_ID_CHARS,
   TITLE_MAX_CHARS,
+  NEW_SESSION_TITLE,
+  asPermissionMode,
 } from './constants.js';
-import { buildDenyRules, buildSandboxDenyRead } from './deny-rules.js';
-import { DomainError } from './errors.js';
+import { DomainError, errorMessage } from './errors.js';
 import { EventLog } from './event-log.js';
 import { attachmentMeta } from './attachments.js';
 import { createInputQueue } from './input-queue.js';
+import { createListeners } from './listeners.js';
 import { createMcpPanel } from './mcp.js';
-import { toContextUsage, toModelOptions } from './models.js';
 import { createNormalizer } from './normalize.js';
 import { createOutbox } from './outbox.js';
 import { createPermissionBroker } from './permission-broker.js';
 import { createScrubber } from './scrub.js';
+import { createSessionBranch } from './session-branch.js';
+import { createSessionModels } from './session-models.js';
+import { buildQueryOptions } from './session-options.js';
+import { createSessionTurns } from './session-turns.js';
 import { toSkills } from './skills.js';
-import { cleanText } from './text.js';
+import { shortId } from './text.js';
 import { createTrace } from './trace.js';
 
 /** @typedef {import('./sdk.js').Agent} Agent */
@@ -37,20 +36,7 @@ import { createTrace } from './trace.js';
 /** @typedef {import('../protocol.js').Attachment} Attachment */
 /** @typedef {import('../protocol.js').BackgroundTask} BackgroundTask */
 /** @typedef {import('../protocol.js').ModelOption} ModelOption */
-/** @typedef {import('../protocol.js').ContextUsage} ContextUsage */
 /** @typedef {import('../protocol.js').Skill} Skill */
-
-/**
- * @param {string | undefined} value
- * @returns {PermissionMode | undefined}
- */
-const knownMode = (value) => PERMISSION_MODES.find((mode) => mode === value);
-
-/**
- * @param {string | null | undefined} value
- * @returns {EffortLevel | undefined}
- */
-const knownEffort = (value) => EFFORT_LEVELS.find((level) => level === value);
 
 /** @param {string} text */
 const toTitle = (text) => text.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX_CHARS);
@@ -61,61 +47,36 @@ export class LiveSession {
   #onChange;
   #input = createInputQueue();
   #normalizer;
-  /** @type {Set<(data: ProgressData) => void>} */
-  #progressListeners = new Set();
-  /** @type {Set<() => void>} */
-  #goneListeners = new Set();
-  /** @type {Set<(tasks: BackgroundTask[]) => void>} */
-  #taskListeners = new Set();
+  /** @type {import('./listeners.js').Listeners<[ProgressData]>} */
+  #progressListeners = createListeners();
+  /** @type {import('./listeners.js').Listeners<[]>} */
+  #goneListeners = createListeners();
+  /** @type {import('./listeners.js').Listeners<[BackgroundTask[]]>} */
+  #taskListeners = createListeners();
   /** @type {BackgroundTask[]} */
   #tasks = [];
-  /** @type {Set<(models: ModelOption[]) => void>} */
-  #modelListeners = new Set();
-  /** @type {ModelOption[]} */
-  #models = [];
-  #modelsRequested = false;
   #started;
-  #contextTicket = 0;
-  #branchTicket = 0;
-  #readBranch;
-  /** @type {string | null} */
-  #gitBranch = null;
+  #turns = createSessionTurns();
+  #models;
+  #branch;
   #scrub;
   #agent;
   #query;
   #title;
   #titled;
-  #turnActive = false;
   #failed = false;
   #closing = false;
-  #interruptRequested = false;
-  #interruptedTurn = false;
-  // Sends that Claude Code has not started a turn for yet
-  /** @type {Set<string>} */
-  #awaitingTurn = new Set();
-  // Claude Code reported a running turn that no result or idle report has ended
-  #claudeRunning = false;
   #outbox;
   #prefillTrimmed;
-  #turns = 0;
+  #turnCount = 0;
   #lastActivityAt;
   #lastTurnEndAt;
   /** @type {PermissionMode} */
   #mode;
   /** @type {string | null} */
   #sdkSessionId = null;
-  /** @type {string | null} */
-  #model = null;
-  /** @type {string | null} */
-  #wantedModel;
-  // Read from where Claude Code would read it, not reported by Claude Code itself
-  #modelGuessed = false;
-  /** @type {EffortLevel} */
-  #effort;
   /** @type {number | null} */
   #costUsd = null;
-  /** @type {ContextUsage | null} */
-  #context = null;
   #quota;
   /** @type {string | null} */
   #error = null;
@@ -179,19 +140,14 @@ export class LiveSession {
     this.#normalizer = createNormalizer({
       mode: 'live',
       now,
-      onIgnored: (what) =>
-        log.debug(`session ${sessionId.slice(0, SHORT_ID_CHARS)} ignored ${what}`),
+      onIgnored: (what) => log.debug(`session ${shortId(sessionId)} ignored ${what}`),
     });
     this.#outbox = createOutbox({
       runner: createShell({ env, cwd, scrub: this.#scrub }),
       append: (event) => this.#log.append(event),
       deliver: (uuid, content) => this.#deliver(uuid, content),
       claudeIdle: () =>
-        !this.#closing &&
-        !this.#failed &&
-        !this.#turnActive &&
-        this.#awaitingTurn.size === 0 &&
-        this.broker.pendingCount() === 0,
+        !this.#closing && !this.#failed && !this.#turns.isBusy(this.broker.pendingCount()),
       onChange: () => this.#onChange(),
       onActivity: () => this.#touch(),
       trace: (title) => this.trace.add('tool', title, null),
@@ -201,18 +157,19 @@ export class LiveSession {
     this.#onChange = onChange;
     this.#quota = quota;
     this.#mode = permissionMode;
-    this.#wantedModel = model;
-    this.#effort = effort;
     this.#costUsd = costUsd;
-    this.#readBranch = readBranch;
-    this.#title = title ?? 'New session';
+    this.#title = title ?? NEW_SESSION_TITLE;
     this.#titled = title !== null;
     this.#started = resume;
     this.#prefillTrimmed = prefill?.trimmed ?? false;
     this.createdAt = now();
     this.#lastActivityAt = this.createdAt;
     this.#lastTurnEndAt = this.createdAt;
-    this.#log = new EventLog({ maxEvents: LOG_MAX_EVENTS, maxBytes: LOG_MAX_BYTES, now });
+    this.#log = new EventLog({
+      maxEvents: EVENT_LOG_MAX_EVENTS,
+      maxBytes: EVENT_LOG_MAX_BYTES,
+      now,
+    });
     this.broker = createPermissionBroker({
       emit: (event) => this.#log.append(event),
       onChange: () => {
@@ -225,34 +182,38 @@ export class LiveSession {
     });
     this.#query = agent.query({
       prompt: this.#input.iterable,
-      options: {
+      options: buildQueryOptions({
+        sessionId,
+        resume,
         cwd,
         env,
-        settingSources: [...SETTING_SOURCES],
-        systemPrompt: { type: 'preset', preset: 'claude_code' },
-        includePartialMessages: true,
-        includeHookEvents: true,
-        agentProgressSummaries: true,
+        config,
         permissionMode,
         effort,
-        disallowedTools: buildDenyRules(config),
-        sandbox: { filesystem: { denyRead: buildSandboxDenyRead(config) } },
-        allowDangerouslySkipPermissions: config.allowBypass,
-        canUseTool: this.broker.canUseTool,
-        onElicitation: this.broker.onElicitation,
-        hooks: {
-          PreToolUse: [{ hooks: [this.broker.onPreToolUse] }],
-          PermissionDenied: [
-            { hooks: [this.broker.onPermissionDenied], timeout: PERMISSION_HOOK_TIMEOUT_SECONDS },
-          ],
-        },
-        stderr: (/** @type {string} */ data) => {
+        broker: this.broker,
+        stderr: (data) => {
           this.trace.add('stderr', 'stderr', data.trimEnd());
-          log.debug(`claude[${sessionId.slice(0, SHORT_ID_CHARS)}] ${this.#scrub(data.trimEnd())}`);
+          log.debug(`claude[${shortId(sessionId)}] ${this.#scrub(data.trimEnd())}`);
         },
-        ...(resume ? { resume: sessionId } : { sessionId }),
-        ...(config.claudePath && { pathToClaudeCodeExecutable: config.claudePath }),
-      },
+      }),
+    });
+    this.#models = createSessionModels({
+      query: this.#query,
+      agent,
+      cwd,
+      env,
+      wantedModel: model,
+      effort,
+      halted: () => this.#closing || this.#failed,
+      traceFailure: (title, err) => this.#traceFailure(title, err),
+      onChange: () => this.#onChange(),
+      pickModel: (picked) => this.setModel(picked),
+    });
+    this.#branch = createSessionBranch({
+      cwd,
+      read: readBranch,
+      closing: () => this.#closing,
+      onChange: () => this.#onChange(),
     });
     this.mcp = createMcpPanel({ query: this.#query, secrets, now, openUrl });
     for (const event of prefill?.events ?? []) {
@@ -261,10 +222,7 @@ export class LiveSession {
     if (resume) {
       this.#log.append({ type: 'notice', level: 'info', text: 'Resumed session' });
     }
-    // Claude Code reports system/init only with the first message, which may not come for a while
-    this.#modelsRequested = true;
-    void this.#loadModels();
-    void this.#measureContext();
+    this.#models.start();
     this.#refreshQuota();
     try {
       if (prompt || attachments.length > 0) {
@@ -276,8 +234,8 @@ export class LiveSession {
       throw err;
     }
     void this.#pump(log);
-    void this.#refreshBranch();
-    void this.#readStartModel(env);
+    void this.#branch.refresh();
+    void this.#models.readStartModel();
   }
 
   get log() {
@@ -324,36 +282,34 @@ export class LiveSession {
       started: this.#started,
       status: this.#status(),
       permissionMode: this.#mode,
-      model: this.#model,
-      effort: this.#effort,
-      gitBranch: this.#gitBranch,
+      model: this.#models.model,
+      effort: this.#models.effort,
+      gitBranch: this.#branch.current,
       createdAt: this.createdAt,
       lastActivityAt: this.#lastActivityAt,
       lastTurnEndAt: this.#lastTurnEndAt,
-      turns: this.#turns,
+      turns: this.#turnCount,
       pending: this.broker.pendingCount(),
       // The first message still waiting for an answer is the one the running turn works on
       queued:
-        (this.#turnActive ? Math.max(0, this.#outbox.waitingCount - 1) : 0) +
+        (this.#turns.active ? Math.max(0, this.#outbox.waitingCount - 1) : 0) +
         this.#outbox.heldCount,
       backgroundTasks: this.#tasks.length,
       attention: this.broker.oldestPending(),
       costUsd: this.#costUsd,
-      context: this.#context,
+      context: this.#models.context,
       error: this.#error,
     };
   }
 
   /** @param {(data: ProgressData) => void} listener */
   onProgress(listener) {
-    this.#progressListeners.add(listener);
-    return () => this.#progressListeners.delete(listener);
+    return this.#progressListeners.add(listener);
   }
 
   /** @param {() => void} listener */
   onGone(listener) {
-    this.#goneListeners.add(listener);
-    return () => this.#goneListeners.delete(listener);
+    return this.#goneListeners.add(listener);
   }
 
   get tasks() {
@@ -362,18 +318,16 @@ export class LiveSession {
 
   /** @param {(tasks: BackgroundTask[]) => void} listener */
   onTasks(listener) {
-    this.#taskListeners.add(listener);
-    return () => this.#taskListeners.delete(listener);
+    return this.#taskListeners.add(listener);
   }
 
   get models() {
-    return this.#models;
+    return this.#models.models;
   }
 
   /** @param {(models: ModelOption[]) => void} listener */
   onModels(listener) {
-    this.#modelListeners.add(listener);
-    return () => this.#modelListeners.delete(listener);
+    return this.#models.onModels(listener);
   }
 
   /**
@@ -422,8 +376,7 @@ export class LiveSession {
    * interrupt it never needed would label a later, unrelated failure as interrupted.
    */
   async interrupt() {
-    const claudeBusy =
-      this.#turnActive || this.#awaitingTurn.size > 0 || this.broker.pendingCount() > 0;
+    const claudeBusy = this.#turns.isBusy(this.broker.pendingCount());
     if (this.#failed || (!claudeBusy && !this.#outbox.running && this.#outbox.heldCount === 0)) {
       return;
     }
@@ -431,14 +384,14 @@ export class LiveSession {
     /** @type {string[]} */
     let cancelled = [];
     if (claudeBusy) {
-      this.#interruptRequested = true;
+      this.#turns.requestInterrupt();
       this.broker.cancelAll();
       try {
         const receipt = await this.#query.interrupt({ cancelQueued: true });
         cancelled = receipt?.cancelled ?? [];
         dropped += cancelled.length;
       } catch (err) {
-        this.#interruptRequested = false;
+        this.#turns.interruptRefused();
         this.#onChange();
         throw err;
       }
@@ -453,29 +406,12 @@ export class LiveSession {
     this.#onChange();
   }
 
-  /**
-   * Claude Code reports nothing for a message it cancelled before starting it. When those were
-   * the only sends it had not started and no turn runs, it is idle and no report will say so.
-   * @param {string[]} cancelled
-   */
+  /** @param {string[]} cancelled */
   #settleCancelled(cancelled) {
-    const before = this.#awaitingTurn.size;
-    for (const uuid of cancelled) {
-      this.#awaitingTurn.delete(uuid);
+    if (this.#turns.cancelAwaiting(cancelled, this.#failed || this.#closing)) {
+      this.#outbox.forgetQueued();
+      this.#outbox.drain();
     }
-    if (
-      before === 0 ||
-      this.#awaitingTurn.size > 0 ||
-      this.#claudeRunning ||
-      this.#failed ||
-      this.#closing
-    ) {
-      return;
-    }
-    this.#turnActive = false;
-    this.#interruptRequested = false;
-    this.#outbox.forgetQueued();
-    this.#outbox.drain();
   }
 
   /**
@@ -496,12 +432,10 @@ export class LiveSession {
    */
   async setMode(mode) {
     this.assertLive();
-    try {
-      const result = await this.#query.setPermissionMode(mode);
-      this.#mode = knownMode(result?.mode) ?? mode;
-    } catch {
-      throw new DomainError('mode_rejected', 'Claude Code refused that permission mode');
-    }
+    const result = await this.#orReject('mode_rejected', 'permission mode', () =>
+      this.#query.setPermissionMode(mode),
+    );
+    this.#mode = asPermissionMode(result?.mode) ?? mode;
     // An approval was given for the previous mode
     this.broker.forgetApprovals();
     this.#onChange();
@@ -515,8 +449,8 @@ export class LiveSession {
    */
   async rename(title) {
     this.#assertOpen();
-    if (!this.#failed && typeof this.#query.renameSession === 'function') {
-      await this.#query.renameSession(title, this.transcriptId);
+    if (!this.#failed && this.#query.canRename) {
+      await this.#query.rename(title, this.transcriptId);
     } else {
       await this.#agent.renameSession(this.transcriptId, title, { dir: this.cwd });
     }
@@ -530,9 +464,8 @@ export class LiveSession {
     return {
       id: this.#sdkSessionId ?? this.id,
       permissionMode: this.#mode,
-      // A restored model waits for the model list, and a restart meanwhile must keep it
-      model: this.#modelGuessed ? this.#wantedModel : (this.#model ?? this.#wantedModel),
-      effort: this.#effort,
+      model: this.#models.liveModel(),
+      effort: this.#models.effort,
       costUsd: this.#costUsd,
     };
   }
@@ -549,42 +482,23 @@ export class LiveSession {
    */
   async setModel(model) {
     this.assertLive();
-    if (!this.#models.some((option) => option.value === model)) {
-      throw new DomainError('bad_request', 'Claude Code does not offer that model here');
-    }
-    try {
-      await this.#query.setModel(model);
-    } catch {
-      throw new DomainError('model_rejected', 'Claude Code refused that model');
-    }
-    this.#model = model;
-    this.#modelGuessed = false;
-    this.#onChange();
-    void this.#measureContext();
+    this.#models.assertOffered(model);
+    await this.#orReject('model_rejected', 'model', () => this.#query.setModel(model));
+    this.#models.modelSwitched(model);
     return model;
   }
 
   /**
-   * A model Claude Code reports by id is matched to the option whose alias stands for it; one
-   * matching no option is left to Claude Code, which lowers a level the model does not take.
    * @param {EffortLevel} effort
    * @returns {Promise<EffortLevel>}
    */
   async setEffort(effort) {
     this.assertLive();
-    const current = this.#models.find(
-      (option) => option.value === this.#model || option.resolved === this.#model,
+    this.#models.assertEffortTaken(effort);
+    await this.#orReject('effort_rejected', 'effort', () =>
+      this.#query.applyFlagSettings({ effortLevel: effort }),
     );
-    if (current !== undefined && !current.efforts.includes(effort)) {
-      throw new DomainError('bad_request', 'The model of the session does not take that effort');
-    }
-    try {
-      await this.#query.applyFlagSettings({ effortLevel: effort });
-    } catch {
-      throw new DomainError('effort_rejected', 'Claude Code refused that effort');
-    }
-    this.#effort = effort;
-    this.#onChange();
+    this.#models.effortSet(effort);
     return effort;
   }
 
@@ -598,9 +512,7 @@ export class LiveSession {
     this.#input.close();
     this.#query.close();
     this.mcp.close();
-    for (const listener of this.#goneListeners) {
-      listener();
-    }
+    this.#goneListeners.emit();
   }
 
   #status() {
@@ -610,7 +522,7 @@ export class LiveSession {
     if (this.broker.pendingCount() > 0) {
       return 'awaiting';
     }
-    if (this.#turnActive || this.#outbox.running) {
+    if (this.#turns.active || this.#outbox.running) {
       return 'running';
     }
     return this.#tasks.length > 0 ? 'background' : 'idle';
@@ -621,8 +533,7 @@ export class LiveSession {
    * @param {unknown} content
    */
   #deliver(uuid, content) {
-    this.#turnActive = true;
-    this.#awaitingTurn.add(uuid);
+    this.#turns.deliver(uuid);
     this.#input.push({
       type: 'user',
       message: { role: 'user', content },
@@ -635,9 +546,7 @@ export class LiveSession {
   /** @param {BackgroundTask[]} tasks */
   #setTasks(tasks) {
     this.#tasks = tasks;
-    for (const listener of this.#taskListeners) {
-      listener(tasks);
-    }
+    this.#taskListeners.emit(tasks);
     this.#onChange();
   }
 
@@ -656,9 +565,9 @@ export class LiveSession {
             this.#apply(output);
           }
         } catch (err) {
-          const reason = this.#scrub(err instanceof Error ? err.message : String(err));
+          const reason = this.#scrub(errorMessage(err));
           log.warn(
-            `session ${this.id.slice(0, SHORT_ID_CHARS)} could not handle a message: ${reason.slice(0, LOG_REASON_MAX_CHARS)}`,
+            `session ${shortId(this.id)} could not handle a message: ${reason.slice(0, LOG_REASON_MAX_CHARS)}`,
           );
           this.#traceFailure('message handling failed', err);
         }
@@ -668,10 +577,8 @@ export class LiveSession {
       if (this.#closing) {
         return;
       }
-      const reason = this.#scrub(err instanceof Error ? err.message : String(err));
-      log.warn(
-        `session ${this.id.slice(0, SHORT_ID_CHARS)} failed: ${reason.slice(0, LOG_REASON_MAX_CHARS)}`,
-      );
+      const reason = this.#scrub(errorMessage(err));
+      log.warn(`session ${shortId(this.id)} failed: ${reason.slice(0, LOG_REASON_MAX_CHARS)}`);
       this.trace.add('error', 'session failed', reason);
       this.#fail(reason);
     }
@@ -681,155 +588,62 @@ export class LiveSession {
   #apply(output) {
     switch (output.kind) {
       case 'event': {
-        const interrupted = output.event.type === 'turn_end' && this.#interruptedTurn;
+        const turnEnd = output.event.type === 'turn_end';
+        const interrupted = turnEnd && this.#turns.takeInterrupted();
         this.#log.append(
           interrupted ? { ...output.event, ok: false, subtype: 'interrupted' } : output.event,
         );
-        if (output.event.type === 'turn_end') {
-          this.#interruptedTurn = false;
+        if (turnEnd) {
           this.#touch();
           this.#lastTurnEndAt = this.#lastActivityAt;
         }
         break;
       }
       case 'progress':
-        for (const listener of this.#progressListeners) {
-          listener(output.data);
-        }
+        this.#progressListeners.emit(output.data);
         break;
       case 'tasks':
         this.#setTasks(output.tasks);
         break;
       case 'meta':
         this.#sdkSessionId = output.sdkSessionId ?? this.#sdkSessionId;
-        if (output.model !== undefined) {
-          this.#model = output.model;
-          this.#modelGuessed = false;
-        }
-        this.#effort = knownEffort(output.effort) ?? this.#effort;
-        this.#mode = knownMode(output.permissionMode) ?? this.#mode;
+        this.#models.reported(output);
+        this.#mode = asPermissionMode(output.permissionMode) ?? this.#mode;
         this.#onChange();
-        if (!this.#modelsRequested) {
-          this.#modelsRequested = true;
-          void this.#loadModels();
-          void this.#measureContext();
-        }
+        this.#models.ensureLoaded();
         break;
       case 'turn':
-        this.#turns += 1;
+        this.#turnCount += 1;
         this.#costUsd = output.costUsd ?? this.#costUsd;
-        this.#turnActive = (output.queuedTurnCount ?? 0) > 0;
-        this.#awaitingTurn.clear();
-        this.#claudeRunning = (output.queuedTurnCount ?? 0) > 0;
+        this.#turns.endTurn(output);
         this.#outbox.dropAnswered(output.queuedTurnCount);
-        this.#interruptedTurn = this.#interruptRequested && !output.ok;
-        this.#interruptRequested = false;
         this.#onChange();
-        void this.#measureContext();
+        void this.#models.measureContext();
         this.#refreshQuota();
-        void this.#refreshBranch();
+        void this.#branch.refresh();
         // A result without a queued count leaves Claude Code idle as well
         this.#outbox.drain();
         break;
       case 'working':
-        this.#claudeRunning = true;
-        if (!this.#turnActive) {
-          this.#turnActive = true;
+        if (this.#turns.markWorking()) {
           this.#onChange();
         }
         break;
-      case 'state':
-        this.#turnActive = output.state !== 'idle';
-        this.#claudeRunning = output.state !== 'idle';
-        if (output.state === 'idle') {
-          this.#interruptRequested = false;
+      case 'state': {
+        const idle = this.#turns.reportState(output.state);
+        if (idle) {
           this.#outbox.forgetQueued();
-        } else {
-          // An idle report can still be on its way for the turn before a send, so only a
-          // started turn proves that Claude Code took the message
-          this.#awaitingTurn.clear();
         }
         this.#onChange();
-        if (output.state === 'idle') {
+        if (idle) {
           this.#outbox.drain();
         }
         break;
+      }
       case 'rate_limit':
         this.#refreshQuota();
         break;
     }
-  }
-
-  /**
-   * Claude Code names its model only in system/init, which comes with the first message, so until
-   * then the session shows the one it starts on, read where Claude Code reads it.
-   * @param {Record<string, string | undefined>} env
-   */
-  async #readStartModel(env) {
-    let model = env.ANTHROPIC_MODEL || null;
-    if (model === null) {
-      try {
-        const resolved = await this.#agent.resolveSettings({
-          cwd: this.cwd,
-          settingSources: [...SETTING_SOURCES],
-        });
-        model = typeof resolved.effective.model === 'string' ? resolved.effective.model : null;
-      } catch (err) {
-        this.#traceFailure('settings read failed', err);
-      }
-    }
-    if (this.#model !== null || this.#closing || this.#failed) {
-      return;
-    }
-    // A name cleaning would change is not the value Claude Code offers, so the select could not match it
-    this.#model =
-      model !== null && cleanText(model, MODEL_TEXT_MAX_CHARS) === model ? model : 'default';
-    this.#modelGuessed = true;
-    this.#onChange();
-  }
-
-  async #loadModels() {
-    let models;
-    try {
-      const infos = await this.#query.supportedModels();
-      if (this.#closing || this.#failed) {
-        return;
-      }
-      models = toModelOptions(infos);
-    } catch (err) {
-      this.#traceFailure('model list failed', err);
-      this.#modelsRequested = false;
-      return;
-    }
-    this.#models = models;
-    for (const listener of this.#modelListeners) {
-      listener(this.#models);
-    }
-    const wanted = this.#wantedModel;
-    this.#wantedModel = null;
-    if (
-      wanted !== null &&
-      (this.#modelGuessed || wanted !== this.#model) &&
-      this.#models.some(({ value }) => value === wanted)
-    ) {
-      this.setModel(wanted).catch((err) => this.#traceFailure('model restore failed', err));
-    }
-  }
-
-  // Only the newest measure lands, so a late answer to an older one never shows a stale state
-  async #measureContext() {
-    const ticket = ++this.#contextTicket;
-    try {
-      const usage = await this.#query.getContextUsage({ detail: 'summary' });
-      if (ticket !== this.#contextTicket || this.#closing || this.#failed) {
-        return;
-      }
-      this.#context = toContextUsage(usage) ?? this.#context;
-    } catch (err) {
-      this.#traceFailure('context usage failed', err);
-      return;
-    }
-    this.#onChange();
   }
 
   #refreshQuota() {
@@ -837,32 +651,31 @@ export class LiveSession {
   }
 
   async #readUsage() {
-    if (
-      typeof this.#query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET !== 'function' ||
-      this.#closing ||
-      this.#failed
-    ) {
+    if (this.#closing || this.#failed) {
       return null;
     }
     try {
-      return await this.#query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
-        skipBehaviors: true,
-      });
+      return await this.#query.readUsage({ skipBehaviors: true });
     } catch (err) {
       this.#traceFailure('plan usage failed', err);
       return null;
     }
   }
 
-  // A turn may switch branches; only the newest read lands
-  async #refreshBranch() {
-    const ticket = ++this.#branchTicket;
-    const branch = await this.#readBranch(this.cwd);
-    if (ticket !== this.#branchTicket || this.#closing || branch === this.#gitBranch) {
-      return;
+  /**
+   * @template T
+   * @param {import('./errors.js').DomainErrorCode} code
+   * @param {string} what
+   * @param {() => Promise<T>} change
+   * @returns {Promise<T>}
+   */
+  async #orReject(code, what, change) {
+    try {
+      return await change();
+    } catch (err) {
+      this.#traceFailure(`${what} change failed`, err);
+      throw new DomainError(code, `Claude Code refused that ${what}`);
     }
-    this.#gitBranch = branch;
-    this.#onChange();
   }
 
   /**
@@ -871,7 +684,7 @@ export class LiveSession {
    */
   #traceFailure(title, err) {
     if (!this.#closing) {
-      this.trace.add('error', title, err instanceof Error ? err.message : String(err));
+      this.trace.add('error', title, errorMessage(err));
     }
   }
 

@@ -1,5 +1,5 @@
 import { EFFORT_LEVELS, MAX_MODELS, MODEL_TEXT_MAX_CHARS } from './constants.js';
-import { cleanText } from './text.js';
+import { cleanText, isModelText } from './text.js';
 
 /** @typedef {import('../protocol.js').ModelOption} ModelOption */
 /** @typedef {import('../protocol.js').ContextUsage} ContextUsage */
@@ -15,14 +15,7 @@ export function toModelOptions(infos) {
   const options = new Map();
   for (const info of infos) {
     const { value } = info;
-    if (
-      typeof value !== 'string' ||
-      value === '' ||
-      cleanText(value, MODEL_TEXT_MAX_CHARS) !== value
-    ) {
-      continue;
-    }
-    if (options.has(value)) {
+    if (!isModelText(value) || options.has(value)) {
       continue;
     }
     const resolved = cleanText(info.resolvedModel, MODEL_TEXT_MAX_CHARS);

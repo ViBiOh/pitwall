@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { WAKE_EFFECT_MS } from '../../../src/web/js/constants.js';
-import { initialState } from '../../../src/web/js/lib/store.js';
+import { initialState } from '../../../src/web/js/lib/state.js';
 import { createThemeEffects } from '../../../src/web/js/ui/theme-effects.js';
 import { createFakeTimers } from '../helpers/fake-net.js';
 
@@ -71,7 +71,7 @@ describe('createThemeEffects', () => {
       const { root, dispatched, effects } = setup();
       effects.show(theme);
       assert.equal(root.dataset.theme, want);
-      assert.deepEqual(dispatched.at(-1), { type: 'theme/changed', theme: want });
+      assert.deepEqual(dispatched.at(-1), { type: 'theme/changed', value: want });
     });
   }
 

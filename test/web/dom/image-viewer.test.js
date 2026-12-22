@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
 import { fakeEvent, focused, installDom, one, pause, trackObjectUrls } from './dom.js';
+import { overlayContract } from './overlay-contract.js';
 
 installDom();
 const { createImageViewer } = await import('../../../src/web/js/ui/image-viewer.js');
 
-/** @typedef {import('../../../src/web/js/lib/store.js').Dialog} Dialog */
+/** @typedef {import('../../../src/web/js/lib/state.js').Dialog} Dialog */
 
 /** @type {Dialog} */
 const DIALOG = {
@@ -63,6 +64,18 @@ beforeEach(() => {
 });
 
 describe('image viewer', () => {
+  overlayContract(() => ({
+    el: viewer.el,
+    panel: one(viewer.el, '.image-viewer'),
+    open: async () => {
+      viewer.update(DIALOG);
+      await pause();
+    },
+    close: () => viewer.update(null),
+    closeRequests: () => closed,
+    fallbacks: () => fallbacks,
+  }));
+
   it('stays hidden unless an image dialog is open', () => {
     viewer.update(null);
     assert.equal(viewer.el.hidden, true);
@@ -104,29 +117,13 @@ describe('image viewer', () => {
     assert.deepEqual(urls.created, []);
   });
 
-  it('frees the image and gives focus back on close', async () => {
-    const opener = document.createElement('button');
-    document.body.append(opener);
-    opener.focus();
+  it('frees the image on close', async () => {
     viewer.update(DIALOG);
     await pause();
     viewer.update(null);
     assert.equal(viewer.el.hidden, true);
     assert.deepEqual(urls.revoked, ['blob:test/1']);
     assert.equal(stage().childNodes.length, 0);
-    assert.equal(focused(), opener);
-    assert.equal(fallbacks, 0);
-  });
-
-  it('focuses the fallback when the opener is gone', async () => {
-    const opener = document.createElement('button');
-    document.body.append(opener);
-    opener.focus();
-    viewer.update(DIALOG);
-    await pause();
-    opener.remove();
-    viewer.update(null);
-    assert.equal(fallbacks, 1);
   });
 
   it('drops an image that arrives after the viewer closed', async () => {
@@ -140,12 +137,10 @@ describe('image viewer', () => {
     assert.equal(stage().childNodes.length, 0);
   });
 
-  it('closes on Close and on a backdrop click', () => {
+  it('closes on Close', () => {
     viewer.update(DIALOG);
     closeButton().click();
-    viewer.el.dispatchEvent(fakeEvent('pointerdown', { target: viewer.el }));
-    viewer.el.dispatchEvent(fakeEvent('click', { target: viewer.el }));
-    assert.equal(closed, 2);
+    assert.equal(closed, 1);
   });
 
   it('keeps Tab inside the viewer', () => {

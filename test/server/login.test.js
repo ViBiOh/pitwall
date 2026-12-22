@@ -6,7 +6,6 @@ import { test } from 'node:test';
 import {
   LOGIN_CODE_RE,
   LOGIN_CODE_TTL_MS,
-  LOGIN_CODES_DIR_NAME,
   LOGIN_FAILURE_WINDOW_MS,
   LOGIN_MAX_FAILURES,
   MAX_LOGIN_BODY_BYTES,
@@ -20,15 +19,15 @@ import {
 } from '../../src/server/login-codes.js';
 import { createLoginThrottle } from '../../src/server/login-throttle.js';
 import { SECURITY_HEADERS } from '../../src/server/security.js';
-import { startTestApp } from '../helpers/app.js';
-import { createFakeAgent } from '../helpers/fake-agent.js';
+import { statePaths } from '../../src/server/state-paths.js';
+import { errorCode, startTestApp } from '../helpers/app.js';
 import { LOCAL_HOST, rawExchange, request } from '../helpers/http.js';
 import { makeTmpDir } from '../helpers/tmp.js';
 
 const START = 1_000_000;
 
 /** @param {string} dir */
-const codesIn = (dir) => join(dir, LOGIN_CODES_DIR_NAME);
+const codesIn = (dir) => statePaths(dir).loginCodes;
 
 /** @param {string} code */
 const hashOf = (code) => createHash('sha256').update(code).digest('hex');
@@ -307,18 +306,14 @@ test('failures that are spread over the window still add up, and old ones do not
  * @param {{now?: () => number}} [options]
  */
 async function startApp(t, { now } = {}) {
-  const fake = createFakeAgent();
-  const app = await startTestApp(t, { agent: fake.agent, now });
+  const app = await startTestApp(t, { now });
   /** @param {Parameters<typeof request>[1]} [options] */
   const anonymous = (options) => request(app.socketPath, options);
   /** @param {unknown} json */
   const login = (json) => anonymous({ method: 'POST', path: '/api/login', json });
   const mint = () => mintLoginCode(app.config.stateDir, { now });
-  return { ...fake, ...app, anonymous, login, mint };
+  return { ...app, anonymous, login, mint };
 }
-
-/** @param {{json: any}} response */
-const errorCode = (response) => response.json.error.code;
 
 test('a login code is exchanged once for the token, which then opens the API', async (t) => {
   const { anonymous, login, mint, token } = await startApp(t);
@@ -606,7 +601,7 @@ test('right codes never add to the failures', async (t) => {
 
 test('a code that the server fails to spend is a 500 that never adds to the failures', async (t) => {
   const { login, mint, config } = await startApp(t);
-  const dir = join(config.stateDir, LOGIN_CODES_DIR_NAME);
+  const dir = statePaths(config.stateDir).loginCodes;
   const { code } = await mint();
   await chmod(dir, 0o500);
   try {

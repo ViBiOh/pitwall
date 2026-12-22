@@ -17,6 +17,7 @@ import { renderMd } from './md.js';
 /** @typedef {import('../lib/diff.js').HunkSet} HunkSet */
 /** @typedef {import('../../../protocol.js').PatchHunk} PatchHunk */
 /** @typedef {ReturnType<typeof diffsFor>} Diffs */
+/** @typedef {import('./transcript-items.js').RenderContext} RenderContext */
 
 /** @type {WeakMap<Node, {expanded: boolean}>} */
 const cardStates = new WeakMap();
@@ -192,7 +193,7 @@ function keyValueView(pairs, className = 'kv') {
  */
 export function flagViews(flags) {
   return flags.map((flag) =>
-    make('span', { class: `badge ${flag.danger ? 'badge-danger' : 'badge-warn'}` }, flag.text),
+    make('span', { class: `badge ${flag.danger ? 'tone-danger' : 'tone-warn'}` }, flag.text),
   );
 }
 
@@ -298,7 +299,7 @@ function refreshLive(node, item, status) {
 /**
  * The body is built when the card is first opened: a long session holds hundreds of cards, most never opened.
  * @param {ToolItem} item
- * @param {{cwd: string, items: Record<string, Item>, liveTasks: ReadonlySet<string>}} ctx
+ * @param {Pick<RenderContext, 'cwd'|'items'|'liveTasks'>} ctx
  * @param {Node|null} previous
  * @returns {HTMLDetailsElement}
  */
@@ -355,7 +356,7 @@ export function renderToolCard(item, ctx, previous) {
     built = true;
     body.append(...flagViews(description.flags), ...detailParts(description, diffs));
     if (item.truncated) {
-      body.appendChild(make('span', { class: 'badge badge-danger' }, 'input truncated by server'));
+      body.appendChild(make('span', { class: 'badge tone-danger' }, 'input truncated by server'));
     }
     if (item.result) {
       body.appendChild(resultView(item.result.text, state));

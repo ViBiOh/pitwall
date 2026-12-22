@@ -7,13 +7,11 @@ import {
   HISTORY_MAX_SCAN,
   MAX_CONCURRENT_HISTORY_LOADS,
   MAX_RECENT_PROJECTS,
-  MS_PER_DAY,
+  MILLIS_PER_DAY,
   RECENT_PROJECTS_CACHE_MS,
 } from '../../src/server/constants.js';
-import { createHistory } from '../../src/server/history.js';
-import { createProjectRoot } from '../../src/server/project-root.js';
 import { isDomainError } from '../helpers/errors.js';
-import { createFakeAgent } from '../helpers/fake-agent.js';
+import { setupManager } from '../helpers/manager.js';
 import { makeFileTmpDir, makeTmpDir } from '../helpers/tmp.js';
 import { settle, waitFor } from '../helpers/wait.js';
 
@@ -41,17 +39,11 @@ const info = (index, extra = {}) => ({
 });
 
 /**
- * @param {Parameters<typeof createFakeAgent>[0]} [agentOptions]
+ * @param {import('../helpers/fake-agent.js').FakeAgentOptions} [agentOptions]
  * @param {() => number} [now]
  */
 function setup(agentOptions, now = () => NOW) {
-  const fake = createFakeAgent(agentOptions);
-  const history = createHistory({
-    agent: fake.agent,
-    root: createProjectRoot(ROOT),
-    now,
-  });
-  return { ...fake, history };
+  return setupManager({ rootDir: ROOT, agentOptions, now });
 }
 
 test('listPast excludes live ids, pages and reports hasMore', async () => {
@@ -469,12 +461,12 @@ test('listPast doubles the batch from the same offset and lists no row twice', a
 
 test('listOlderThan keeps the sessions a cleanup may act on', async (t) => {
   const outside = await makeTmpDir(t);
-  const clock = 100 * MS_PER_DAY;
+  const clock = 100 * MILLIS_PER_DAY;
   const aged = (/** @type {string} */ sessionId, /** @type {number} */ days, extra = {}) => ({
     sessionId,
     summary: sessionId,
     cwd: PROJECT_A,
-    lastModified: clock - days * MS_PER_DAY,
+    lastModified: clock - days * MILLIS_PER_DAY,
     ...extra,
   });
   const past = [
@@ -523,7 +515,7 @@ test('listOlderThan keeps the sessions a cleanup may act on', async (t) => {
 test('listOlderThan doubles its batch from offset 0 until the rows run out', async () => {
   const total = CLEANUP_BATCH_SIZE * 2 + 50;
   const past = Array.from({ length: total }, (_item, i) => info(i + 1, { lastModified: 1 }));
-  const { history, listCalls } = setup({ past }, () => 10 * MS_PER_DAY);
+  const { history, listCalls } = setup({ past }, () => 10 * MILLIS_PER_DAY);
   const found = await history.listOlderThan({
     olderThanDays: 1,
     archived: 'exclude',

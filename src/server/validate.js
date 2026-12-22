@@ -4,54 +4,68 @@ import {
   BYTES_PER_KIB,
   BYTES_PER_MIB,
   CLEANUP_MAX_DAYS,
-  EFFORT_LEVELS,
   FILE_EXTENSIONS,
   FILE_NAME_MAX_CHARS,
   HISTORY_DEFAULT_LIMIT,
-  HTTP_STATUS,
-  INTEGER_RE,
-  KEY_PREVIEW_CHARS,
   HISTORY_MAX_LIMIT,
   HISTORY_MAX_OFFSET,
-  MAX_ANSWER_CHARS,
+  INTEGER_RE,
+  KEY_PREVIEW_CHARS,
+  LOGIN_CODE_RE,
   MAX_ANSWERS,
+  MAX_ANSWER_CHARS,
   MAX_CWD_CHARS,
   MAX_DENY_MESSAGE,
-  MAX_FILE_BYTES,
   MAX_FILES,
+  MAX_FILE_BYTES,
+  MAX_IMAGES,
   MAX_IMAGE_BASE64_CHARS,
   MAX_IMAGE_BYTES,
-  MAX_IMAGES,
   MAX_PROMPT_CHARS,
-  MODEL_TEXT_MAX_CHARS,
-  LOGIN_CODE_RE,
   MCP_AUTH_URL_MAX_CHARS,
-  PERMISSION_MODES,
+  MODEL_TEXT_MAX_CHARS,
   TITLE_MAX_CHARS,
   UNPRINTABLE_RE,
   UUID_RE,
+  asEffort,
+  asPermissionMode,
 } from './constants.js';
-import { DomainError } from './errors.js';
-import { HttpError } from './http.js';
-import { decodeCanonicalBase64, isImageMediaType, matchesSignature } from './images.js';
+import { badRequest, HttpError, payloadTooLarge } from './errors.js';
+import {
+  decodeCanonicalBase64,
+  IMAGE_MEDIA_TYPES,
+  isImageMediaType,
+  matchesSignature,
+} from './images.js';
+import { isRecord } from './record.js';
 import { textProblem } from './text.js';
 
 /** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
 /** @typedef {import('../protocol.js').DecisionBody} DecisionBody */
+/** @typedef {import('../protocol.js').CreateSessionBody} CreateSessionBody */
+/** @typedef {import('../protocol.js').SendMessageBody} SendMessageBody */
+/** @typedef {import('../protocol.js').SetModeBody} SetModeBody */
+/** @typedef {import('../protocol.js').SetModelBody} SetModelBody */
+/** @typedef {import('../protocol.js').SetEffortBody} SetEffortBody */
+/** @typedef {import('../protocol.js').RenameBody} RenameBody */
+/** @typedef {import('../protocol.js').ForkBody} ForkBody */
+/** @typedef {import('../protocol.js').ArchiveBody} ArchiveBody */
+/** @typedef {import('../protocol.js').LoginBody} LoginBody */
+/** @typedef {import('../protocol.js').McpCallbackBody} McpCallbackBody */
+/** @typedef {import('../protocol.js').CleanupBody} CleanupBody */
 /** @typedef {import('../protocol.js').ImageAttachment} ImageAttachment */
 /** @typedef {import('../protocol.js').FileAttachment} FileAttachment */
 
-/** @param {string} message */
-function badRequest(message) {
-  return new HttpError(HTTP_STATUS.BAD_REQUEST, 'bad_request', message);
-}
-
 /**
  * @param {unknown} value
- * @returns {value is Record<string, unknown>}
+ * @param {string} field
+ * @returns {boolean}
  */
-function isRecord(value) {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+function readBoolean(value, field) {
+  if (typeof value !== 'boolean') {
+    throw badRequest(`"${field}" must be true or false`);
+  }
+  return value;
 }
 
 /**
@@ -91,7 +105,7 @@ function readText(value, field, max, { allowBlank = false } = {}) {
  * @returns {import('../protocol.js').EffortLevel}
  */
 function readEffort(value) {
-  const effort = EFFORT_LEVELS.find((level) => level === value);
+  const effort = asEffort(value);
   if (effort === undefined) {
     throw badRequest('"effort" is not a known level');
   }
@@ -115,12 +129,12 @@ function readUuid(value, field) {
  * @returns {PermissionMode}
  */
 function readMode(value, modes) {
-  const mode = PERMISSION_MODES.find((candidate) => candidate === value);
+  const mode = asPermissionMode(value);
   if (!mode) {
     throw badRequest('"permissionMode" is not a known mode');
   }
   if (!modes.includes(mode)) {
-    throw new DomainError(
+    throw new HttpError(
       'bypass_disabled',
       'bypassPermissions requires starting the server with --allow-bypass',
     );
@@ -139,13 +153,12 @@ function readCwd(value, field) {
   return value;
 }
 
+/** @param {string[]} items */
+const anyOf = (items) => `${items.slice(0, -1).join(', ')} or ${items.at(-1)}`;
+
 /** @param {string} label */
 const imageTooLarge = (label) =>
-  new HttpError(
-    HTTP_STATUS.PAYLOAD_TOO_LARGE,
-    'payload_too_large',
-    `${label} is larger than ${MAX_IMAGE_BYTES / BYTES_PER_MIB} MiB`,
-  );
+  payloadTooLarge(`${label} is larger than ${MAX_IMAGE_BYTES / BYTES_PER_MIB} MiB`);
 
 /**
  * @param {unknown} value
@@ -157,9 +170,7 @@ function readImage(value, position) {
   const raw = readObject(value, ['mediaType', 'data'], label);
   const { mediaType, data } = raw;
   if (!isImageMediaType(mediaType)) {
-    throw badRequest(
-      `${label}: "mediaType" must be image/png, image/jpeg, image/gif or image/webp`,
-    );
+    throw badRequest(`${label}: "mediaType" must be ${anyOf(IMAGE_MEDIA_TYPES)}`);
   }
   if (typeof data !== 'string') {
     throw badRequest(`${label}: "data" must be a base64 string`);
@@ -217,11 +228,7 @@ function readFile(value, position) {
     throw badRequest(`${label}: "text" must be text without NUL characters`);
   }
   if (Buffer.byteLength(text) > MAX_FILE_BYTES) {
-    throw new HttpError(
-      HTTP_STATUS.PAYLOAD_TOO_LARGE,
-      'payload_too_large',
-      `${label} is larger than ${MAX_FILE_BYTES / BYTES_PER_KIB} KiB`,
-    );
+    throw payloadTooLarge(`${label} is larger than ${MAX_FILE_BYTES / BYTES_PER_KIB} KiB`);
   }
   return { name, text };
 }
@@ -247,24 +254,22 @@ function readShell(raw, textField) {
   if (raw.shell === undefined) {
     return false;
   }
-  if (typeof raw.shell !== 'boolean') {
-    throw badRequest('"shell" must be true or false');
-  }
+  const shell = readBoolean(raw.shell, 'shell');
   for (const field of ['images', 'files']) {
-    if (raw.shell && raw[field] !== undefined) {
+    if (shell && raw[field] !== undefined) {
       throw badRequest(`"${field}" cannot be combined with "shell"`);
     }
   }
-  if (raw.shell && raw[textField] === undefined) {
+  if (shell && raw[textField] === undefined) {
     throw badRequest(`"shell" needs a "${textField}"`);
   }
-  return raw.shell;
+  return shell;
 }
 
 /**
  * @param {unknown} body
  * @param {PermissionMode[]} modes
- * @returns {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string}}
+ * @returns {CreateSessionBody}
  */
 export function parseCreateSession(body, modes) {
   const raw = readObject(body ?? {}, [
@@ -300,7 +305,7 @@ export function parseCreateSession(body, modes) {
 
 /**
  * @param {unknown} body
- * @returns {{text: string, images: ImageAttachment[], files: FileAttachment[], shell?: boolean}}
+ * @returns {SendMessageBody & {images: ImageAttachment[], files: FileAttachment[]}}
  */
 export function parseSendMessage(body) {
   const raw = readObject(body, ['text', 'images', 'files', 'shell']);
@@ -320,6 +325,7 @@ export function parseSendMessage(body) {
 /**
  * @param {unknown} body
  * @param {PermissionMode[]} modes
+ * @returns {SetModeBody}
  */
 export function parseSetMode(body, modes) {
   const raw = readObject(body, ['permissionMode']);
@@ -329,7 +335,7 @@ export function parseSetMode(body, modes) {
 /**
  * Whether the session offers the model is the session's call.
  * @param {unknown} body
- * @returns {{model: string}}
+ * @returns {SetModelBody}
  */
 export function parseSetModel(body) {
   const raw = readObject(body, ['model']);
@@ -339,7 +345,7 @@ export function parseSetModel(body) {
 /**
  * Whether the model takes the level is the session's call.
  * @param {unknown} body
- * @returns {import('../protocol.js').SetEffortBody}
+ * @returns {SetEffortBody}
  */
 export function parseSetEffort(body) {
   const raw = readObject(body, ['effort']);
@@ -348,7 +354,7 @@ export function parseSetEffort(body) {
 
 /**
  * @param {unknown} body
- * @returns {import('../protocol.js').RenameBody}
+ * @returns {RenameBody}
  */
 export function parseRename(body) {
   const raw = readObject(body, ['title']);
@@ -365,7 +371,7 @@ export function parseRename(body) {
 
 /**
  * @param {unknown} body
- * @returns {{upToMessageId: string}}
+ * @returns {ForkBody}
  */
 export function parseFork(body) {
   const raw = readObject(body, ['upToMessageId']);
@@ -482,17 +488,15 @@ export function parseHistoryQuery(params) {
 
 /**
  * @param {unknown} body
- * @returns {import('../protocol.js').ArchiveBody}
+ * @returns {ArchiveBody}
  */
 export function parseArchive(body) {
   const raw = readObject(body, ['archived', 'force']);
-  if (typeof raw.archived !== 'boolean') {
-    throw badRequest('"archived" must be true or false');
-  }
-  if (raw.force !== undefined && typeof raw.force !== 'boolean') {
-    throw badRequest('"force" must be true or false');
-  }
-  return { archived: raw.archived, ...(raw.force !== undefined && { force: raw.force }) };
+  const archived = readBoolean(raw.archived, 'archived');
+  return {
+    archived,
+    ...(raw.force !== undefined && { force: readBoolean(raw.force, 'force') }),
+  };
 }
 
 /**
@@ -517,7 +521,7 @@ export const parseCloseQuery = (params) => readFlagQuery(params, 'unstarted');
 
 /**
  * @param {unknown} body
- * @returns {import('../protocol.js').LoginBody}
+ * @returns {LoginBody}
  */
 export function parseLogin(body) {
   const raw = readObject(body, ['code']);
@@ -533,15 +537,12 @@ export function parseLogin(body) {
  */
 export function parseEnabled(body) {
   const raw = readObject(body, ['enabled']);
-  if (typeof raw.enabled !== 'boolean') {
-    throw badRequest('"enabled" must be true or false');
-  }
-  return { enabled: raw.enabled };
+  return { enabled: readBoolean(raw.enabled, 'enabled') };
 }
 
 /**
  * @param {unknown} body
- * @returns {import('../protocol.js').McpCallbackBody}
+ * @returns {McpCallbackBody}
  */
 export function parseCallback(body) {
   const raw = readObject(body, ['url']);
@@ -550,7 +551,7 @@ export function parseCallback(body) {
 
 /**
  * @param {unknown} body
- * @returns {import('../protocol.js').CleanupBody}
+ * @returns {CleanupBody}
  */
 export function parseCleanup(body) {
   const raw = readObject(body, ['action', 'cwd', 'olderThanDays', 'includeArchived', 'dryRun']);
@@ -562,17 +563,14 @@ export function parseCleanup(body) {
   if (typeof days !== 'number' || !Number.isInteger(days) || days < 0 || days > CLEANUP_MAX_DAYS) {
     throw badRequest(`"olderThanDays" must be an integer from 0 to ${CLEANUP_MAX_DAYS}`);
   }
-  for (const field of ['includeArchived', 'dryRun']) {
-    if (raw[field] !== undefined && typeof raw[field] !== 'boolean') {
-      throw badRequest(`"${field}" must be true or false`);
-    }
-  }
   return {
     action,
     olderThanDays: days,
     ...(raw.cwd !== undefined && { cwd: readCwd(raw.cwd, 'cwd') }),
-    ...(raw.includeArchived !== undefined && { includeArchived: raw.includeArchived === true }),
-    ...(raw.dryRun !== undefined && { dryRun: raw.dryRun === true }),
+    ...(raw.includeArchived !== undefined && {
+      includeArchived: readBoolean(raw.includeArchived, 'includeArchived'),
+    }),
+    ...(raw.dryRun !== undefined && { dryRun: readBoolean(raw.dryRun, 'dryRun') }),
   };
 }
 

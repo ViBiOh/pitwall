@@ -4,6 +4,7 @@ import {
   SECONDS_PER_HOUR,
   SECONDS_PER_MINUTE,
 } from '../constants.js';
+import { plural } from './format.js';
 
 /** @typedef {import('../../../protocol.js').BackgroundTask} BackgroundTask */
 
@@ -40,7 +41,7 @@ export function queuedLabel(count) {
  * @returns {string}
  */
 export function stillRunningLabel(count) {
-  return `${count} ${count === 1 ? 'task' : 'tasks'} still running`;
+  return `${plural(count, 'task')} still running`;
 }
 
 /**
@@ -63,24 +64,12 @@ export function taskElapsed(startedAt, now) {
     : `${Math.floor(hours / HOURS_PER_DAY)}d ${hours % HOURS_PER_DAY}h`;
 }
 
-/**
- * @param {BackgroundTask[]} before
- * @param {BackgroundTask[]} after
- * @returns {boolean} true when nothing a view shows has changed
- */
-export function sameTasks(before, after) {
-  return (
-    before.length === after.length &&
-    before.every((task, index) => {
-      const other = after[index];
-      return (
-        task.taskId === other.taskId &&
-        task.kind === other.kind &&
-        task.description === other.description &&
-        task.status === other.status &&
-        task.startedAt === other.startedAt &&
-        task.lastProgress === other.lastProgress
-      );
-    })
-  );
-}
+/** @type {(keyof BackgroundTask)[]} what a view shows of a task */
+export const SHOWN_TASK_FIELDS = [
+  'taskId',
+  'kind',
+  'description',
+  'status',
+  'startedAt',
+  'lastProgress',
+];

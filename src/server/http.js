@@ -1,33 +1,21 @@
 import { HTTP_STATUS } from './constants.js';
+import { HttpError, payloadTooLarge } from './errors.js';
 
 /** @typedef {import('node:http').IncomingMessage} IncomingMessage */
 /** @typedef {import('node:http').ServerResponse} ServerResponse */
 
 const JSON_TYPE_RE = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
 
-export class HttpError extends Error {
-  /**
-   * @param {number} status
-   * @param {string} code
-   * @param {string} message
-   * @param {Record<string, string>} [headers]
-   */
-  constructor(status, code, message, headers = {}) {
-    super(message);
-    this.status = status;
-    this.code = code;
-    this.headers = headers;
-  }
-}
-
 /**
  * @param {ServerResponse} res
  * @param {number} status
  * @param {unknown} body
+ * @param {Record<string, string>} [headers]
  */
-export function sendJson(res, status, body) {
+export function sendJson(res, status, body, headers = {}) {
   const payload = Buffer.from(JSON.stringify(body));
   res.writeHead(status, {
+    ...headers,
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': payload.length,
   });
@@ -62,23 +50,14 @@ export function sendEmpty(res, status, headers = {}) {
  * @param {HttpError} err
  */
 export function sendError(res, err) {
-  const payload = Buffer.from(JSON.stringify({ error: { code: err.code, message: err.message } }));
-  res.writeHead(err.status, {
-    ...err.headers,
-    'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': payload.length,
-  });
-  res.end(payload);
+  sendJson(res, err.status, { error: { code: err.code, message: err.message } }, err.headers);
 }
-
-const payloadTooLarge = () =>
-  new HttpError(HTTP_STATUS.PAYLOAD_TOO_LARGE, 'payload_too_large', 'Request body is too large');
 
 /**
  * @param {IncomingMessage} req
  * @param {{limit: number}} options
  */
-export function assertBodyAllowed(req, { limit }) {
+function assertBodyAllowed(req, { limit }) {
   const length = req.headers['content-length'];
   const hasBody =
     (length !== undefined && Number(length) > 0) || 'transfer-encoding' in req.headers;
@@ -86,11 +65,7 @@ export function assertBodyAllowed(req, { limit }) {
     return;
   }
   if (!JSON_TYPE_RE.test(req.headers['content-type'] ?? '')) {
-    throw new HttpError(
-      HTTP_STATUS.UNSUPPORTED_MEDIA_TYPE,
-      'unsupported_media_type',
-      'Content-Type must be application/json',
-    );
+    throw new HttpError('unsupported_media_type', 'Content-Type must be application/json');
   }
   if (Number(length) > limit) {
     throw payloadTooLarge();
@@ -104,7 +79,7 @@ export function assertBodyAllowed(req, { limit }) {
  * @param {{limit: number}} options
  * @returns {Promise<unknown>}
  */
-export function readJson(req, { limit }) {
+function readJson(req, { limit }) {
   return new Promise((resolve, reject) => {
     /** @type {Buffer[]} */
     const chunks = [];
@@ -130,9 +105,7 @@ export function readJson(req, { limit }) {
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       } catch {
-        reject(
-          new HttpError(HTTP_STATUS.BAD_REQUEST, 'invalid_json', 'Request body is not valid JSON'),
-        );
+        reject(new HttpError('invalid_json', 'Request body is not valid JSON'));
       }
     }
 
@@ -140,4 +113,14 @@ export function readJson(req, { limit }) {
     req.once('end', onEnd);
     req.once('error', reject);
   });
+}
+
+/**
+ * @param {IncomingMessage} req
+ * @param {{limit: number}} options
+ * @returns {Promise<unknown>} undefined for a request without a body
+ */
+export async function readJsonBody(req, { limit }) {
+  assertBodyAllowed(req, { limit });
+  return readJson(req, { limit });
 }

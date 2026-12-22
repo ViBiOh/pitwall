@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { mock, test } from 'node:test';
 import { createSseWriter, formatSse } from '../../src/server/sse.js';
+import { settle } from '../helpers/wait.js';
 
 function fakeResponse() {
   const res = Object.assign(new EventEmitter(), {
@@ -34,16 +35,23 @@ function fakeResponse() {
 const asResponse = (res) =>
   /** @type {import('node:http').ServerResponse} */ (/** @type {unknown} */ (res));
 
+/** @param {object} frame */
+const asFrame = (frame) =>
+  /** @type {import('../../src/protocol.js').StreamFrame} */ (/** @type {unknown} */ (frame));
+
 test('formatSse produces single line data and optional ids', () => {
   assert.equal(
-    formatSse({ id: 'a-1', event: 'event', data: { text: 'line1\nline2\r\n' } }),
+    formatSse(asFrame({ id: 'a-1', event: 'event', data: { text: 'line1\nline2\r\n' } })),
     'id: a-1\nevent: event\ndata: {"text":"line1\\nline2\\r\\n"}\n\n',
   );
-  assert.equal(formatSse({ event: 'hello', data: { a: 1 } }), 'event: hello\ndata: {"a":1}\n\n');
+  assert.equal(
+    formatSse(asFrame({ event: 'hello', data: { a: 1 } })),
+    'event: hello\ndata: {"a":1}\n\n',
+  );
 });
 
 test('formatSse data never contains a raw line break', () => {
-  const frame = formatSse({ event: 'e', data: { text: 'a\nb\rc d' } });
+  const frame = formatSse(asFrame({ event: 'e', data: { text: 'a\nb\rc d' } }));
   assert.equal(frame.split('\n').length, 4);
   assert.equal(frame.includes('\r'), false);
 });
@@ -88,13 +96,13 @@ test('the heartbeat stops when the response closes', (t) => {
 test('exceeding the buffer limit destroys the response', () => {
   const res = fakeResponse();
   const writer = createSseWriter(asResponse(res), { maxBuffered: 100 });
-  writer.send({ event: 'a', data: 1 });
+  writer.send(asFrame({ event: 'a', data: 1 }));
   assert.equal(res.destroyed, false);
   res.writableLength = 101;
-  writer.send({ event: 'a', data: 2 });
+  writer.send(asFrame({ event: 'a', data: 2 }));
   assert.equal(res.destroyed, true);
   const writes = res.written.length;
-  writer.send({ event: 'a', data: 3 });
+  writer.send(asFrame({ event: 'a', data: 3 }));
   assert.equal(res.written.length, writes);
 });
 
@@ -175,4 +183,43 @@ test('a write while a large chunk drains does not destroy the response', async (
   res.writableLength = 500;
   writer.write(': ping\n\n');
   assert.equal(res.destroyed, true);
+});
+
+test('replay frames go out before the live ones, in order, one drain at a time', async () => {
+  const res = fakeResponse();
+  res.accepts = false;
+  const writer = createSseWriter(asResponse(res));
+  writer.replay([asFrame({ event: 'a', data: 1 }), asFrame({ event: 'a', data: 2 })]);
+  writer.enqueue(asFrame({ event: 'b', data: 3 }));
+  assert.equal(res.written.length, 1);
+  for (const expected of [2, 3]) {
+    res.emit('drain');
+    await settle();
+    assert.equal(res.written.length, expected);
+  }
+  assert.deepEqual(
+    res.written.map((chunk) => chunk.split('\n')[0]),
+    ['event: a', 'event: a', 'event: b'],
+  );
+  assert.equal(res.destroyed, false);
+  writer.end();
+});
+
+test('live frames past the limit call onOverflow, and a lone large frame and the one in flight are let through', () => {
+  /** @type {string[]} */
+  const calls = [];
+  const res = fakeResponse();
+  res.accepts = false;
+  const writer = createSseWriter(asResponse(res), {
+    maxBuffered: 50,
+    onOverflow: () => calls.push('overflow'),
+  });
+  const frame = asFrame({ event: 'a', data: 'x'.repeat(100) });
+  writer.enqueue(frame);
+  assert.deepEqual(calls, []);
+  writer.enqueue(frame);
+  assert.deepEqual(calls, []);
+  writer.enqueue(frame);
+  assert.deepEqual(calls, ['overflow']);
+  writer.destroy();
 });

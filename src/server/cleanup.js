@@ -1,12 +1,14 @@
-import { CLEANUP_MAX_IDS, CLEANUP_MAX_SESSIONS } from './constants.js';
-import { DomainError } from './errors.js';
+import {
+  CLEANUP_MAX_IDS,
+  CLEANUP_MAX_SESSIONS,
+  MILLIS_PER_MINUTE,
+  RECENT_MS,
+} from './constants.js';
+import { DomainError, errorMessage } from './errors.js';
 import { removeLeftovers } from './leftovers.js';
 
 /** @typedef {import('../protocol.js').PastSession} PastSession */
 /** @typedef {import('../protocol.js').CleanupBody} CleanupBody */
-
-/** @param {unknown} err */
-const messageOf = (err) => (err instanceof Error ? err.message : String(err));
 
 /** @param {number} count */
 const sessionsOf = (count) => `${count} ${count === 1 ? 'session' : 'sessions'}`;
@@ -29,14 +31,11 @@ export function createCleanup({ agent, history, liveIds, lock, onChange, log, pr
    * @param {{force: boolean, action: 'archive' | 'unarchive' | 'delete'}} options
    */
   async function find(sessionId, { force, action }) {
-    const session = await history.getPast(sessionId);
-    if (!session) {
-      throw new DomainError('not_found', 'No such session');
-    }
+    const session = await history.requirePast(sessionId);
     if (session.recentlyActive && !force && action !== 'unarchive') {
       throw new DomainError(
         'recently_active',
-        'The session changed in the last 2 minutes and may be open in a terminal',
+        `The session changed in the last ${RECENT_MS / MILLIS_PER_MINUTE} minutes and may be open in a terminal`,
       );
     }
     return session;
@@ -68,11 +67,11 @@ export function createCleanup({ agent, history, liveIds, lock, onChange, log, pr
       try {
         const removed = await removeLeftovers(projectsDir, session.id);
         log.warn(
-          `deleted session ${session.id}, but Claude Code could not remove all of it (${messageOf(err)}); removed ${removed.length} leftover ${removed.length === 1 ? 'directory' : 'directories'}`,
+          `deleted session ${session.id}, but Claude Code could not remove all of it (${errorMessage(err)}); removed ${removed.length} leftover ${removed.length === 1 ? 'directory' : 'directories'}`,
         );
       } catch (leftoversErr) {
         log.warn(
-          `deleted session ${session.id}, but Claude Code could not remove all of it (${messageOf(err)}) and the leftovers stay (${messageOf(leftoversErr)})`,
+          `deleted session ${session.id}, but Claude Code could not remove all of it (${errorMessage(err)}) and the leftovers stay (${errorMessage(leftoversErr)})`,
         );
       }
     }
@@ -123,10 +122,7 @@ export function createCleanup({ agent, history, liveIds, lock, onChange, log, pr
     async rename(sessionId, title) {
       const release = lock(sessionId);
       try {
-        const session = await history.getPast(sessionId);
-        if (!session) {
-          throw new DomainError('not_found', 'No such session');
-        }
+        const session = await history.requirePast(sessionId);
         await agent.renameSession(sessionId, title, { dir: session.cwd });
       } finally {
         release();
@@ -180,7 +176,7 @@ export function createCleanup({ agent, history, liveIds, lock, onChange, log, pr
           }
           done.push(session);
         } catch (err) {
-          log.warn(`history ${action} skipped ${session.id}: ${messageOf(err)}`);
+          log.warn(`history ${action} skipped ${session.id}: ${errorMessage(err)}`);
         }
       }
       const affected = dryRun ? found : done;

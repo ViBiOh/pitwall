@@ -1,6 +1,7 @@
 import { lstat, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { UUID_RE } from './constants.js';
+import { isErrno } from './errors.js';
 
 /**
  * @param {string} path
@@ -10,7 +11,7 @@ async function lstatOrNull(path) {
   try {
     return await lstat(path);
   } catch (err) {
-    if (/** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT') {
+    if (isErrno(err, 'ENOENT')) {
       return null;
     }
     throw err;
@@ -30,7 +31,7 @@ export async function removeLeftovers(projectsDir, sessionId) {
     return [];
   }
   const projects = await readdir(projectsDir, { withFileTypes: true }).catch((err) => {
-    if (err.code === 'ENOENT') {
+    if (isErrno(err, 'ENOENT')) {
       return [];
     }
     throw err;

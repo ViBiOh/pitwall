@@ -1,7 +1,7 @@
-import { PAST_MAX_LIMIT, PAST_PAGE_SIZE, PAST_REFRESH_MAX_PAGES } from '../constants.js';
+import { PAST_PAGE_SIZE, PAST_REFRESH_MAX_PAGES } from '../constants.js';
 
-/** @typedef {import('./store.js').AppState} AppState */
-/** @typedef {import('./store.js').Action} Action */
+/** @typedef {import('./state.js').AppState} AppState */
+/** @typedef {import('./state.js').Action} Action */
 /** @typedef {import('../../../protocol.js').HistoryPage} HistoryPage */
 /** @typedef {import('../../../protocol.js').PastSession} PastSession */
 /** @typedef {import('../../../protocol.js').ArchivedFilter} ArchivedFilter */
@@ -23,21 +23,26 @@ export function createPastLoader({ history, getState, dispatch, onError }) {
    * @param {string|null} cwd
    * @param {ArchivedFilter} archived
    * @param {AppState['past']} held the list on screen, whose part past the page cap is kept as it is
-   * @returns {Promise<{items: PastSession[], hasMore: boolean, nextOffset: number}|null>} null once superseded
+   * @returns {Promise<{items: PastSession[], hasMore: boolean, nextOffset: number}|null>} null once superseded, or while the server limits are not loaded
    */
   async function refresh(ticket, cwd, archived, held) {
+    const info = getState().info;
+    if (info === null) {
+      return null;
+    }
     const target = Math.max(held.items.length, PAST_PAGE_SIZE);
     /** @type {PastSession[]} */
     const items = [];
     const seen = new Set();
     let offset = 0;
     let hasMore = true;
+    const maxLimit = info.limits.historyMaxLimit;
     for (
       let pages = 0;
       pages < PAST_REFRESH_MAX_PAGES && hasMore && items.length < target;
       pages++
     ) {
-      const limit = Math.min(PAST_MAX_LIMIT, target - items.length);
+      const limit = Math.min(maxLimit, target - items.length);
       const page = await history(offset, limit, cwd, archived);
       if (ticket !== latest) {
         return null;

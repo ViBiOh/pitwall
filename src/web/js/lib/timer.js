@@ -6,6 +6,11 @@
  */
 
 /**
+ * @template Handle
+ * @typedef {Timers<Handle> & {random: () => number}} RandomTimers random is in [0, 1)
+ */
+
+/**
  * One pending callback at a time: starting again replaces the one that waits.
  * @template Handle
  * @param {Timers<Handle>} timers

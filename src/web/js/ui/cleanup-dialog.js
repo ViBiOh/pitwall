@@ -11,9 +11,10 @@ import {
 import { revealInvisible } from '../lib/format.js';
 import { projectName } from '../lib/projects.js';
 import { make, setChildren } from './dom.js';
-import { createOverlay, dialogHead } from './overlay.js';
+import { createBusy, createTicket } from './guards.js';
+import { createDialog } from './overlay.js';
 
-/** @typedef {import('../lib/store.js').Dialog} Dialog */
+/** @typedef {import('../lib/state.js').Dialog} Dialog */
 /** @typedef {import('../lib/cleanup.js').CleanupForm} CleanupForm */
 /** @typedef {import('../lib/cleanup.js').Preview} Preview */
 /** @typedef {import('../../../protocol.js').CleanupBody} CleanupBody */
@@ -63,38 +64,40 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
   const confirm = /** @type {HTMLButtonElement} */ (
     make('button', { type: 'submit', class: 'primary' }, 'Archive')
   );
-  const head = dialogHead({ title: 'Clean up', id: 'cleanup-heading', onClose: onCancel });
-  const form = make(
-    'form',
-    {
-      class: 'dialog cleanup',
-      role: 'dialog',
-      'aria-modal': 'true',
-      'aria-labelledby': 'cleanup-heading',
-    },
-    head.el,
-    make('label', { class: 'field-label', for: 'cleanup-scope' }, 'Sessions in'),
-    scope,
-    make('label', { class: 'field-label', for: 'cleanup-age' }, 'Last active'),
-    age,
-    make(
-      'div',
-      { class: 'segmented', role: 'radiogroup', 'aria-label': 'Action' },
-      make('label', { class: 'segment' }, archiveRadio, make('span', null, 'Archive')),
+  const dialog = createDialog({
+    name: 'cleanup',
+    className: 'cleanup',
+    tag: 'form',
+    title: 'Clean up',
+    kind: 'cleanup',
+    onClose: onCancel,
+    children: [
+      make('label', { class: 'field-label', for: 'cleanup-scope' }, 'Sessions in'),
+      scope,
+      make('label', { class: 'field-label', for: 'cleanup-age' }, 'Last active'),
+      age,
       make(
-        'label',
-        { class: 'segment segment-danger' },
-        deleteRadio,
-        make('span', null, 'Delete permanently'),
+        'div',
+        { class: 'segmented', role: 'radiogroup', 'aria-label': 'Action' },
+        make('label', { class: 'segment' }, archiveRadio, make('span', null, 'Archive')),
+        make(
+          'label',
+          { class: 'segment segment-danger' },
+          deleteRadio,
+          make('span', null, 'Delete permanently'),
+        ),
       ),
-    ),
-    includeRow,
-    count,
-    typingRow,
-    error,
-    make('div', { class: 'dialog-actions' }, cancel, confirm),
-  );
-  const overlay = createOverlay({ panel: form, onClose: onCancel });
+      includeRow,
+      count,
+      typingRow,
+      error,
+      make('div', { class: 'dialog-actions' }, cancel, confirm),
+    ],
+    onOpen: (shown) => open(shown.cwd),
+    onHide: () => ticket.cancel(),
+  });
+  const busy = createBusy({ form: dialog.panel, submit: confirm });
+  const ticket = createTicket();
 
   /** @type {string|null} */
   let cwd = null;
@@ -103,8 +106,6 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
   /** @type {Preview} */
   let preview = { status: 'loading' };
   let typed = '';
-  let busy = false;
-  let ticket = 0;
   let cap = Infinity;
 
   function render() {
@@ -126,16 +127,15 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
     prompt.textContent = preview.status === 'ready' ? typingPrompt(preview.count) : '';
     confirm.textContent = confirmLabel(preview, values.action, cap);
     confirm.className = values.action === 'delete' ? 'danger' : 'primary';
-    confirm.disabled = busy || !canConfirm({ preview, action: values.action, typed });
+    confirm.disabled = busy.active || !canConfirm({ preview, action: values.action, typed });
   }
 
   async function refresh() {
-    ticket += 1;
-    const mine = ticket;
+    const mine = ticket.begin();
     preview = { status: 'loading' };
     render();
     const result = await onPreview(cleanupBody(values, cwd, true));
-    if (mine !== ticket) {
+    if (ticket.isStale(mine)) {
       return;
     }
     preview =
@@ -147,7 +147,7 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
 
   /** @param {Partial<CleanupForm>} patch */
   function change(patch) {
-    if (busy) {
+    if (busy.active) {
       return;
     }
     values = { ...values, ...patch };
@@ -163,7 +163,7 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
     values = initialForm(directory);
     typed = '';
     typingInput.value = '';
-    busy = false;
+    busy.end();
     error.hidden = true;
     setChildren(
       scope,
@@ -192,18 +192,16 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
     typed = typingInput.value;
     render();
   });
-  form.addEventListener('submit', async (event) => {
+  dialog.panel.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (busy || !canConfirm({ preview, action: values.action, typed })) {
+    if (busy.active || !canConfirm({ preview, action: values.action, typed })) {
       return;
     }
-    busy = true;
+    busy.begin();
     error.hidden = true;
-    form.setAttribute('aria-busy', 'true');
     render();
     const complaint = await onRun(cleanupBody(values, cwd, false));
-    busy = false;
-    form.removeAttribute('aria-busy');
+    busy.end();
     if (complaint !== null) {
       error.hidden = false;
       error.textContent = complaint;
@@ -213,19 +211,14 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
   cancel.addEventListener('click', () => onCancel());
 
   return {
-    el: overlay.el,
+    el: dialog.el,
     /**
-     * @param {Dialog|null} dialog
+     * @param {Dialog|null} shown
      * @param {number} maxSessions most sessions one cleanup acts on
      */
-    update(dialog, maxSessions) {
+    update(shown, maxSessions) {
       cap = maxSessions;
-      const change = overlay.toggle(dialog?.kind === 'cleanup');
-      if (change === 'opened' && dialog?.kind === 'cleanup') {
-        open(dialog.cwd);
-      } else if (change === 'closed') {
-        ticket += 1;
-      }
+      dialog.sync(shown);
     },
   };
 }

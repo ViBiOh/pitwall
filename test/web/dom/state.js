@@ -1,26 +1,19 @@
-import { initialState, reducer } from '../../../src/web/js/lib/store.js';
-import { event, permissionRequest, summary } from '../helpers/events.js';
-import { LIMITS } from '../helpers/limits.js';
+import { reducer } from '../../../src/web/js/lib/store.js';
+import { initialState } from '../../../src/web/js/lib/state.js';
+import { event, permissionRequest, summary } from '../helpers/wire-events.js';
+import { serverInfo } from '../helpers/server-info.js';
 
-/** @typedef {import('../../../src/web/js/lib/store.js').AppState} AppState */
+/** @typedef {import('../../../src/web/js/lib/state.js').AppState} AppState */
 /** @typedef {import('../../../src/protocol.js').PermissionRequest} PermissionRequest */
-/** @typedef {import('../../../src/protocol.js').ServerInfo} ServerInfo */
 
-/** @type {ServerInfo} */
-export const INFO = {
-  version: '1',
-  host: 'devbox',
-  name: 'devbox',
+export const INFO = serverInfo({
   remote: true,
-  platform: 'linux',
-  root: '/work',
   defaultCwd: '/work/app',
   favorites: [{ label: 'Tunnel', path: '/work/tunnel' }],
   projects: ['/work/other'],
   permissionModes: ['default', 'acceptEdits', 'plan', 'auto'],
   defaultPermissionMode: 'auto',
   defaultEffort: 'xhigh',
-  limits: LIMITS,
   themes: [
     {
       id: 'hud',
@@ -41,10 +34,10 @@ export const INFO = {
       wakeReplies: [],
     },
   ],
-};
+});
 
 /**
- * @param {import('../../../src/web/js/lib/store.js').Action[]} actions
+ * @param {import('../../../src/web/js/lib/state.js').Action[]} actions
  * @param {AppState} [start]
  * @returns {AppState}
  */
@@ -60,7 +53,7 @@ export function pendingState(requests) {
   return run([
     { type: 'info/loaded', info: INFO, preferredMode: null },
     { type: 'stream/sessions', sessions: [summary({ pending: requests.length })] },
-    { type: 'route/changed', route: { view: 'session', id: 's1' } },
+    { type: 'route/changed', value: { view: 'session', id: 's1' } },
     {
       type: 'stream/events',
       sessionId: 's1',
@@ -73,7 +66,39 @@ export function pendingState(requests) {
 }
 
 /**
- * @param {import('../../../src/web/js/lib/store.js').Action[]} [extra]
+ * @param {object} options
+ * @param {import('../../../src/protocol.js').SessionSummary[]} [options.sessions]
+ * @param {import('../../../src/protocol.js').PastSession[]} [options.items] the past sessions of the first page
+ * @param {boolean} [options.hasMore]
+ * @param {boolean} [options.archived] the page was asked with archived sessions
+ * @param {import('../../../src/web/js/lib/state.js').Action[]} [options.extra] applied before the past page lands
+ * @returns {AppState} the server info is loaded, with live sessions and a page of past ones
+ */
+export function listState({
+  sessions = [],
+  items = [],
+  hasMore = false,
+  archived = false,
+  extra = [],
+}) {
+  return run([
+    { type: 'info/loaded', info: INFO, preferredMode: null },
+    { type: 'stream/sessions', sessions },
+    ...extra,
+    {
+      type: 'past/loaded',
+      cwd: null,
+      archived,
+      items,
+      hasMore,
+      nextOffset: items.length,
+      append: false,
+    },
+  ]);
+}
+
+/**
+ * @param {import('../../../src/web/js/lib/state.js').Action[]} [extra]
  * @returns {AppState} session s1 is open and live
  */
 export function sessionState(extra = []) {
@@ -81,7 +106,7 @@ export function sessionState(extra = []) {
     [
       { type: 'info/loaded', info: INFO, preferredMode: null },
       { type: 'stream/sessions', sessions: [summary()] },
-      { type: 'route/changed', route: { view: 'session', id: 's1' } },
+      { type: 'route/changed', value: { view: 'session', id: 's1' } },
       ...extra,
     ],
     initialState,
@@ -89,7 +114,7 @@ export function sessionState(extra = []) {
 }
 
 /**
- * @param {import('../../../src/web/js/lib/store.js').Action[]} [extra]
+ * @param {import('../../../src/web/js/lib/state.js').Action[]} [extra]
  * @returns {AppState} session n1, which nothing was sent to, is open while session s1 stays live
  */
 export function unstartedState(extra = []) {
@@ -102,7 +127,7 @@ export function unstartedState(extra = []) {
         summary({ id: 'n1', title: 'New session', started: false, model: 'default' }),
       ],
     },
-    { type: 'route/changed', route: { view: 'session', id: 'n1' } },
+    { type: 'route/changed', value: { view: 'session', id: 'n1' } },
     ...extra,
   ]);
 }

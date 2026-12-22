@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { RETRY_APPROVAL_TTL_MS } from './constants.js';
+import { createPermissionApprovals } from './permission-approvals.js';
 import { DomainError } from './errors.js';
 import { clampStrings } from './event-log.js';
 
@@ -7,17 +8,21 @@ import { clampStrings } from './event-log.js';
 /** @typedef {import('./event-log.js').EventInput} EventInput */
 /** @typedef {import('../protocol.js').DecisionBody} DecisionBody */
 /** @typedef {DecisionBody & {scope: 'once' | 'session'}} Decision */
+/** @typedef {import('@anthropic-ai/claude-agent-sdk').PermissionUpdate} PermissionUpdate */
+/** @typedef {Awaited<ReturnType<import('./sdk.js').OnElicitation>>} ElicitationOutcome */
+/** @typedef {import('./sdk.js').PermissionResult | ElicitationOutcome | import('./sdk.js').HookJSONOutput} Outcome  what the SDK gets back for a question put to the user */
 /**
+ * @template [Result=Outcome]
  * @typedef {object} Entry
  * @property {PermissionRequest} request
  * @property {string} label
  * @property {Record<string, unknown>} input
- * @property {any[]} suggestions
+ * @property {PermissionUpdate[]} suggestions
  * @property {string | null} sdkId
- * @property {Promise<any>} promise
- * @property {(result: any) => void} resolve
+ * @property {Promise<Result>} promise
+ * @property {(result: Result) => void} resolve
  * @property {() => void} detach
- * @property {{allow: (body: Decision, entry: Entry) => any, deny: (message: string) => any, cancel: () => any}} outcomes
+ * @property {{allow: (body: Decision, entry: Entry<Result>) => Result, deny: (message: string) => Result, cancel: () => Result}} outcomes
  */
 
 /** @type {Map<string, import('../protocol.js').PermissionRequest['kind']>} */
@@ -46,20 +51,6 @@ const PRE_APPROVED = {
     permissionDecisionReason: 'Approved in pitwall after auto mode could not review the call',
   },
 };
-
-/**
- * An approval is for one exact call of one agent: key order inside objects does not matter, the
- * order of array items does.
- * @param {string} toolName
- * @param {unknown} input
- * @param {string | undefined} agentId
- */
-const fingerprint = (toolName, input, agentId) =>
-  `${agentId ?? ''}\0${toolName}\0${JSON.stringify(input ?? {}, (_key, value) =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
-      : value,
-  )}`;
 
 /** @param {Partial<PermissionRequest>} fields @returns {PermissionRequest} */
 const buildRequest = (fields) => ({
@@ -107,6 +98,7 @@ function declineOversized(what, emit, result) {
   return result;
 }
 
+/** @returns {import('./sdk.js').PermissionResult} */
 const cancelledTool = () => ({
   behavior: 'deny',
   message: 'The user interrupted.',
@@ -117,12 +109,12 @@ const cancelledTool = () => ({
 /** @param {string} word */
 const capitalize = (word) => word.charAt(0).toUpperCase() + word.slice(1);
 
-/** @param {any} update @returns {string[]} */
+/** @param {PermissionUpdate} update @returns {string[]} */
 function describeUpdate(update) {
   switch (update.type) {
     case 'addRules':
       return update.rules.map(
-        (/** @type {any} */ rule) =>
+        (rule) =>
           `${capitalize(update.behavior)} ${rule.ruleContent ? `${rule.toolName}(${rule.ruleContent})` : rule.toolName}`,
       );
     case 'setMode':
@@ -134,7 +126,7 @@ function describeUpdate(update) {
   }
 }
 
-/** @param {any[]} suggestions */
+/** @param {PermissionUpdate[]} suggestions */
 const describeSuggestions = (suggestions) => suggestions.flatMap(describeUpdate).join('\n');
 
 /**
@@ -175,22 +167,13 @@ function assertDecisionFits(entry, body) {
 export function createPermissionBroker({ emit, onChange, trace, now }) {
   /** @type {Map<string, Entry>} */
   const entries = new Map();
-  /** @type {Map<string, Entry>} */
+  /** @type {Map<string, Entry<import('./sdk.js').PermissionResult>>} sdk request id to its entry, for tool requests only */
   const bySdkId = new Map();
-  /** @type {Map<string, number>} fingerprint of an approved call to the time the approval expires */
-  const approvals = new Map();
-
-  function sweepExpiredApprovals() {
-    for (const [key, expiresAt] of approvals) {
-      if (expiresAt <= now()) {
-        approvals.delete(key);
-      }
-    }
-  }
+  const approvals = createPermissionApprovals({ now, ttlMs: RETRY_APPROVAL_TTL_MS });
 
   /**
    * @param {Entry} entry
-   * @param {any} result
+   * @param {Outcome} result
    * @param {'allow' | 'deny' | 'cancelled'} decision
    * @param {'once' | 'session' | null} scope
    */
@@ -216,26 +199,32 @@ export function createPermissionBroker({ emit, onChange, trace, now }) {
   }
 
   /**
-   * @param {Omit<Entry, 'promise' | 'resolve' | 'detach'> & {signal?: AbortSignal}} init
-   * @returns {Promise<any>}
+   * @template Result
+   * @param {Omit<Entry<Result>, 'promise' | 'resolve' | 'detach' | 'suggestions' | 'sdkId'> & {suggestions?: PermissionUpdate[], sdkId?: string | null, signal?: AbortSignal}} init
+   * @returns {Promise<Result>}
    */
-  function open({ signal, ...init }) {
+  function open({ signal, suggestions = [], sdkId = null, ...init }) {
     const { requestId } = init.request;
     const onAbort = () => cancel(requestId);
-    /** @type {(result: any) => void} */
+    /** @type {(result: Result) => void} */
     let resolve = () => {};
     const promise = new Promise((done) => {
       resolve = done;
     });
     const entry = {
       ...init,
+      suggestions,
+      sdkId,
       promise,
       resolve,
       detach: () => signal?.removeEventListener('abort', onAbort),
     };
-    entries.set(requestId, entry);
+    entries.set(requestId, /** @type {Entry} */ (/** @type {unknown} */ (entry)));
     if (entry.sdkId) {
-      bySdkId.set(entry.sdkId, entry);
+      bySdkId.set(
+        entry.sdkId,
+        /** @type {Entry<import('./sdk.js').PermissionResult>} */ (/** @type {unknown} */ (entry)),
+      );
     }
     trace(init.request.toolName, 'asked the user');
     emit({ type: 'permission_request', ...init.request });
@@ -246,6 +235,21 @@ export function createPermissionBroker({ emit, onChange, trace, now }) {
       signal?.addEventListener('abort', onAbort, { once: true });
     }
     return promise;
+  }
+
+  /**
+   * A request the browser cannot show in full is declined, else put to the user.
+   * @template Result
+   * @param {string} what
+   * @param {Result} declined
+   * @param {Parameters<typeof open<Result>>[0]} init
+   * @returns {Promise<Result>}
+   */
+  function openOrDecline(what, declined, init) {
+    if (clampStrings(init.request).truncated) {
+      return Promise.resolve(declineOversized(what, emit, declined));
+    }
+    return open(init);
   }
 
   /** @type {import('./sdk.js').CanUseTool} */
@@ -273,10 +277,7 @@ export function createPermissionBroker({ emit, onChange, trace, now }) {
       alwaysAllowLabel: canAlwaysAllow ? describeSuggestions(suggestions) : null,
       defaultToNo: !!opts.defaultToNo,
     });
-    if (clampStrings(request).truncated) {
-      return Promise.resolve(declineOversized(`${toolName} request`, emit, oversizedTool()));
-    }
-    return open({
+    return openOrDecline(`${toolName} request`, oversizedTool(), {
       request,
       label: toolName,
       input,
@@ -324,22 +325,21 @@ export function createPermissionBroker({ emit, onChange, trace, now }) {
       url: url.href,
       message: req.message,
     });
-    if (clampStrings(request).truncated) {
-      return declineOversized(`${req.serverName} sign-in`, emit, { action: 'decline' });
-    }
-    return open({
-      request,
-      label: `Sign in to ${req.serverName}`,
-      input: {},
-      suggestions: [],
-      sdkId: null,
-      signal,
-      outcomes: {
-        allow: () => ({ action: 'accept' }),
-        deny: () => ({ action: 'decline' }),
-        cancel: () => ({ action: 'cancel' }),
+    return openOrDecline(
+      `${req.serverName} sign-in`,
+      /** @type {ElicitationOutcome} */ ({ action: 'decline' }),
+      {
+        request,
+        label: `Sign in to ${req.serverName}`,
+        input: {},
+        signal,
+        outcomes: {
+          allow: () => ({ action: 'accept' }),
+          deny: () => ({ action: 'decline' }),
+          cancel: () => ({ action: 'cancel' }),
+        },
       },
-    });
+    );
   }
 
   /** @type {import('./sdk.js').HookCallback} */
@@ -358,40 +358,32 @@ export function createPermissionBroker({ emit, onChange, trace, now }) {
       agentId: input.agent_id ?? null,
       defaultToNo: true,
     });
-    if (clampStrings(request).truncated) {
-      return declineOversized(`${input.tool_name} request`, emit, {});
-    }
-    return open({
-      request,
-      label: `Auto mode: ${input.tool_name}`,
-      input: toolInput,
-      suggestions: [],
-      sdkId: null,
-      signal,
-      outcomes: {
-        allow: () => {
-          sweepExpiredApprovals();
-          approvals.set(
-            fingerprint(input.tool_name, toolInput, input.agent_id),
-            now() + RETRY_APPROVAL_TTL_MS,
-          );
-          return RETRY_ALLOWED;
+    return openOrDecline(
+      `${input.tool_name} request`,
+      {},
+      {
+        request,
+        label: `Auto mode: ${input.tool_name}`,
+        input: toolInput,
+        signal,
+        outcomes: {
+          allow: () => {
+            approvals.grant(input.tool_name, toolInput, input.agent_id);
+            return RETRY_ALLOWED;
+          },
+          deny: () => ({}),
+          cancel: () => ({}),
         },
-        deny: () => ({}),
-        cancel: () => ({}),
       },
-    });
+    );
   }
 
   /** @type {import('./sdk.js').HookCallback} */
   async function onPreToolUse(input) {
-    if (input.hook_event_name !== 'PreToolUse' || approvals.size === 0) {
+    if (input.hook_event_name !== 'PreToolUse') {
       return {};
     }
-    const key = fingerprint(input.tool_name, input.tool_input, input.agent_id);
-    const expiresAt = approvals.get(key);
-    approvals.delete(key);
-    return expiresAt !== undefined && expiresAt > now() ? PRE_APPROVED : {};
+    return approvals.consume(input.tool_name, input.tool_input, input.agent_id) ? PRE_APPROVED : {};
   }
 
   return {
@@ -417,7 +409,7 @@ export function createPermissionBroker({ emit, onChange, trace, now }) {
       }
     },
 
-    forgetApprovals: () => approvals.clear(),
+    forgetApprovals: approvals.clear,
 
     cancelAll() {
       approvals.clear();

@@ -1,4 +1,5 @@
 import { DIFF_MAX_RENDERED_ROWS } from '../constants.js';
+import { plural } from '../lib/format.js';
 import { highlighted } from './code.js';
 import { make } from './dom.js';
 
@@ -12,11 +13,7 @@ const MARKS = { add: '+', del: '−', eq: ' ' };
  * @returns {HTMLElement}
  */
 function separator(count) {
-  return make(
-    'div',
-    { class: 'diff-gap' },
-    `⋯ ${count} unchanged ${count === 1 ? 'line' : 'lines'}`,
-  );
+  return make('div', { class: 'diff-gap' }, `⋯ ${plural(count, 'unchanged line')}`);
 }
 
 /**

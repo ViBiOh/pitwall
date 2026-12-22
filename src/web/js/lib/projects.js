@@ -4,8 +4,6 @@
 /** @typedef {ProjectOption & {live: SessionSummary[], past: PastSession[], activity: number}} ProjectGroup */
 /** @typedef {Exclude<import('../../../protocol.js').SessionStatus, 'idle'> | 'unread'} DotKind */
 
-export const FOLDED_KEY = 'pitwall.folded';
-
 /** @type {DotKind[]} most urgent first */
 const DOT_ORDER = ['awaiting', 'failed', 'running', 'background', 'unread'];
 

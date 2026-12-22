@@ -11,7 +11,6 @@ import {
 } from '../../src/server/constants.js';
 import { createMcpPanel } from '../../src/server/mcp.js';
 import { startTestApp } from '../helpers/app.js';
-import { createFakeAgent } from '../helpers/fake-agent.js';
 import { settle, waitFor } from '../helpers/wait.js';
 
 const UNKNOWN_SESSION = '33333333-3333-4333-8333-333333333333';
@@ -28,18 +27,17 @@ const VIEW_KEYS = [
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {{setup?: (mcp: ReturnType<typeof createFakeAgent>['mcp']) => void, now?: () => number}} [options]
+ * @param {{setup?: (mcp: import('../helpers/fake-agent.js').FakeAgent['mcp']) => void, now?: () => number}} [options]
  */
 async function start(t, { setup, now } = {}) {
-  const fake = createFakeAgent();
-  setup?.(fake.mcp);
-  const app = await startTestApp(t, { agent: fake.agent, now });
+  const app = await startTestApp(t, { now });
+  setup?.(app.mcp);
   const session = await app.createSession();
   const path = (/** @type {string} */ suffix = '') => `/api/sessions/${session.id}/mcp${suffix}`;
   const action = (/** @type {string} */ name, /** @type {string} */ suffix, json = {}) =>
     app.call({ method: 'POST', path: path(`/${encodeURIComponent(name)}${suffix}`), json });
   const list = async () => (await app.call({ path: path() })).json.servers;
-  return { ...fake, ...app, session, path, action, list };
+  return { ...app, session, path, action, list };
 }
 
 /** @param {{json: any}} response */

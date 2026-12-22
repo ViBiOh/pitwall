@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
 import { readFile, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { writePrivateFileAtomic } from './atomic-file.js';
-import { PID_FILE_NAME } from './constants.js';
+import { isErrno } from './errors.js';
+import { statePaths } from './state-paths.js';
 
 const run = promisify(execFile);
 
@@ -13,15 +13,6 @@ const run = promisify(execFile);
 
 const PROC_STAT_START_INDEX = 19;
 const BOOT_ID_FILE = '/proc/sys/kernel/random/boot_id';
-
-/** @param {string} stateDir */
-export const pidFilePath = (stateDir) => join(stateDir, PID_FILE_NAME);
-
-/**
- * @param {unknown} err
- * @returns {boolean}
- */
-const isMissing = (err) => /** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT';
 
 /**
  * A token that changes when the pid is given to another process: where /proc has it, the boot
@@ -57,7 +48,7 @@ export async function writePidFile(
 ) {
   /** @type {PidRecord} */
   const record = { pid, start: await startTime(pid), bin, instance };
-  await writePrivateFileAtomic(pidFilePath(stateDir), `${JSON.stringify(record)}\n`);
+  await writePrivateFileAtomic(statePaths(stateDir).pid, `${JSON.stringify(record)}\n`);
 }
 
 /**
@@ -85,9 +76,9 @@ function parseRecord(text) {
  */
 async function readRecord(stateDir) {
   try {
-    return { record: parseRecord(await readFile(pidFilePath(stateDir), 'utf8')) };
+    return { record: parseRecord(await readFile(statePaths(stateDir).pid, 'utf8')) };
   } catch (err) {
-    if (isMissing(err)) {
+    if (isErrno(err, 'ENOENT')) {
       return null;
     }
     throw err;
@@ -102,8 +93,8 @@ async function readRecord(stateDir) {
 export async function removePidFile(stateDir, pid = process.pid) {
   const found = await readRecord(stateDir);
   if (found?.record?.pid === pid) {
-    await unlink(pidFilePath(stateDir)).catch((err) => {
-      if (!isMissing(err)) {
+    await unlink(statePaths(stateDir).pid).catch((err) => {
+      if (!isErrno(err, 'ENOENT')) {
         throw err;
       }
     });

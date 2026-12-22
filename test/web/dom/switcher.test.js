@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
-import { pastSession, summary } from '../helpers/events.js';
+import { pastSession, summary } from '../helpers/wire-events.js';
 import { all, fakeEvent, focused, installDom, one } from './dom.js';
-import { INFO, run } from './state.js';
+import { overlayContract } from './overlay-contract.js';
+import { listState, run } from './state.js';
 
 installDom();
 const { createSwitcher } = await import('../../../src/web/js/ui/switcher.js');
@@ -15,27 +16,14 @@ let calls;
 
 /** @param {boolean} [hasMore] */
 const stateOf = (hasMore = false) =>
-  run([
-    { type: 'info/loaded', info: INFO, preferredMode: null },
-    {
-      type: 'stream/sessions',
-      sessions: [
-        summary({ id: 'l1', cwd: '/work/app', title: 'Fix the login', status: 'running' }),
-      ],
-    },
-    {
-      type: 'past/loaded',
-      cwd: null,
-      archived: false,
-      items: [
-        pastSession({ id: 'p1', cwd: '/work/app', title: 'Old login bug', lastModified: 2 }),
-        pastSession({ id: 'p2', cwd: '/work/api', title: 'Write docs', lastModified: 1 }),
-      ],
-      hasMore,
-      nextOffset: 2,
-      append: false,
-    },
-  ]);
+  listState({
+    sessions: [summary({ id: 'l1', cwd: '/work/app', title: 'Fix the login', status: 'running' })],
+    items: [
+      pastSession({ id: 'p1', cwd: '/work/app', title: 'Old login bug', lastModified: 2 }),
+      pastSession({ id: 'p2', cwd: '/work/api', title: 'Write docs', lastModified: 1 }),
+    ],
+    hasMore,
+  });
 const input = () => one(switcher.el, '.switcher-input');
 const options = () => all(switcher.el, '.switcher-option');
 const titles = () => options().map((option) => one(option, '.switcher-title').textContent);
@@ -65,6 +53,17 @@ beforeEach(() => {
 });
 
 describe('switcher', () => {
+  overlayContract(
+    () => ({
+      el: switcher.el,
+      panel: one(switcher.el, '.dialog'),
+      open: () => switcher.update(stateOf(), true),
+      close: () => switcher.update(stateOf(), false),
+      closeRequests: () => calls.filter((call) => call === 'close').length,
+    }),
+    { fallback: false },
+  );
+
   it('is hidden until opened, then lists every session with the search box focused', () => {
     switcher.update(stateOf(), false);
     assert.equal(switcher.el.hidden, true);
@@ -110,17 +109,14 @@ describe('switcher', () => {
     assert.equal(one(switcher.el, '.switcher-more').hidden, true);
     switcher.update(stateOf(true), true);
     assert.equal(one(switcher.el, '.switcher-more').hidden, false);
-    switcher.update(run([{ type: 'filter/changed', cwd: '/work/app' }], stateOf()), true);
+    switcher.update(run([{ type: 'filter/changed', value: '/work/app' }], stateOf()), true);
     assert.equal(one(switcher.el, '.switcher-more').hidden, false);
   });
 
-  it('starts from an empty search each time and gives the focus back on close', () => {
-    const opener = /** @type {any} */ (document.createElement('button'));
-    opener.focus();
+  it('starts from an empty search each time', () => {
     switcher.update(stateOf(), true);
     search('docs');
     switcher.update(stateOf(), false);
-    assert.equal(focused(), opener);
     switcher.update(stateOf(), true);
     assert.equal(input().value, '');
     assert.equal(titles().length, 3);

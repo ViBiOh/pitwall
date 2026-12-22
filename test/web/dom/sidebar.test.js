@@ -1,357 +1,21 @@
 import assert from 'node:assert/strict';
-import { beforeEach, describe, it } from 'node:test';
+import { describe, it } from 'node:test';
 
-import { pastSession, summary } from '../helpers/events.js';
-import { all, fakeEvent, focused, installDom, one } from './dom.js';
-import { INFO, run } from './state.js';
-
-installDom();
-const { createSidebar } = await import('../../../src/web/js/ui/sidebar.js');
+import { pastSession, summary } from '../helpers/wire-events.js';
+import { all, fakeEvent, focused, one } from './dom.js';
+import { INFO, listState, run } from './state.js';
+import { PAST, calls, setupSidebar, show, sidebar, trigger } from './sidebar-harness.js';
 
 /** @typedef {import('../../../src/protocol.js').PastSession} PastSession */
-/** @typedef {import('../../../src/web/js/lib/store.js').Action} Action */
+/** @typedef {import('../../../src/web/js/lib/state.js').Action} Action */
 
-const PAST = pastSession({ id: 'p1', title: 'Fix the flaky test', cwd: '/work/app' });
-const ARCHIVED = pastSession({ id: 'p2', title: 'Old idea', cwd: '/work/app', archived: true });
-const OTHER = pastSession({ id: 'p3', title: 'Other project', cwd: '/work/other' });
-
-/** @type {ReturnType<typeof createSidebar>} */
-let sidebar;
-/** @type {string[]} */
-let calls;
-
-/**
- * @param {PastSession[]} items
- * @param {Action[]} [extra]
- */
-function stateOf(items, extra = []) {
-  return run([
-    { type: 'info/loaded', info: INFO, preferredMode: null },
-    {
-      type: 'stream/sessions',
-      sessions: [summary({ id: 's1', cwd: '/work/app', title: 'Live one' })],
-    },
-    ...extra,
-    {
-      type: 'past/loaded',
-      cwd: null,
-      archived: extra.some((action) => action.type === 'archived/changed'),
-      items,
-      hasMore: false,
-      nextOffset: items.length,
-      append: false,
-    },
-  ]);
-}
-
-/** @param {PastSession[]} items @param {Action[]} [extra] */
-function show(items, extra = []) {
-  sidebar.update(stateOf(items, extra), 0);
-}
-
-const triggers = () => all(sidebar.el, '.row-menu-button');
-const trigger = (/** @type {string} */ sessionId) =>
-  triggers().find((button) => button.dataset.session === sessionId);
-const menu = () => one(sidebar.el, '.row-menu');
-const items = () => all(menu(), 'button');
-/** @param {string} sessionId */
-const openMenu = (sessionId) => trigger(sessionId).click();
-
-/** @param {string} key */
-const pressInMenu = (key) => {
-  const event = fakeEvent('keydown', { key, stopPropagation: () => calls.push('stopped') });
-  menu().dispatchEvent(event);
-  return event;
-};
-
-beforeEach(() => {
-  installDom();
-  calls = [];
-  sidebar = createSidebar({
-    onNew: () => {},
-    onOpen: (sessionId) => calls.push(`open ${sessionId}`),
-    onMore: () => {},
-    onFilter: () => {},
-    onShowArchived: (show) => calls.push(`archived ${show}`),
-    onArchive: (item, archived) => calls.push(`${archived ? 'archive' : 'unarchive'} ${item.id}`),
-    onDelete: (item) => calls.push(`delete ${item.id}`),
-    onRename: (sessionId) => calls.push(`rename ${sessionId}`),
-    onClose: (sessionId) => calls.push(`close ${sessionId}`),
-    onCleanup: (cwd) => calls.push(`cleanup ${cwd}`),
-    onSignOut: () => calls.push('sign out'),
-    onTheme: (theme) => calls.push(`theme ${theme}`),
-    onFold: (cwd) => calls.push(`fold ${cwd}`),
-    onResize: (width) => calls.push(`resize ${width}`),
-    onResizeEnd: () => calls.push('resize end'),
-  });
-  show([PAST, ARCHIVED, OTHER]);
-});
-
-describe('row menu', () => {
-  it('gives every row a menu button a keyboard can reach', () => {
-    assert.deepEqual(
-      triggers().map((button) => button.dataset.session),
-      ['s1', 'p1', 'p2', 'p3'],
-    );
-    for (const button of triggers()) {
-      assert.equal(button.tagName, 'BUTTON');
-      assert.equal(button.getAttribute('type'), 'button');
-      assert.equal(button.hasAttribute('tabindex'), false);
-      assert.equal(button.getAttribute('aria-haspopup'), 'menu');
-      assert.equal(button.getAttribute('aria-expanded'), 'false');
-    }
-    assert.equal(trigger('p1').getAttribute('aria-label'), 'Actions for Fix the flaky test');
-  });
-
-  it('only offers Rename and Close for a live session, so it cannot be archived or deleted from the list', () => {
-    openMenu('s1');
-    assert.deepEqual(
-      items().map((item) => item.textContent),
-      ['Rename', 'Close'],
-    );
-    items()[0].click();
-    assert.deepEqual(calls, ['rename s1']);
-    assert.equal(menu().hidden, true);
-  });
-
-  it('closes a live session from its menu', () => {
-    openMenu('s1');
-    items()[1].click();
-    assert.deepEqual(calls, ['close s1']);
-    assert.equal(menu().hidden, true);
-  });
-
-  it('closes the menu of a live session when it leaves the list', () => {
-    openMenu('s1');
-    sidebar.update(
-      run([
-        { type: 'info/loaded', info: INFO, preferredMode: null },
-        {
-          type: 'past/loaded',
-          cwd: null,
-          archived: false,
-          items: [PAST],
-          hasMore: false,
-          nextOffset: 1,
-          append: false,
-        },
-      ]),
-      0,
-    );
-    assert.equal(menu().hidden, true);
-  });
-
-  it('stays closed until asked and does not open the session', () => {
-    assert.equal(menu().hidden, true);
-    openMenu('p1');
-    assert.equal(menu().hidden, false);
-    assert.deepEqual(calls, []);
-    assert.equal(trigger('p1').getAttribute('aria-expanded'), 'true');
-  });
-
-  it('offers Rename, Archive and Delete for a session, with focus on the first', () => {
-    openMenu('p1');
-    assert.deepEqual(
-      items().map((item) => item.textContent),
-      ['Rename', 'Archive', 'Delete…'],
-    );
-    assert.equal(focused(), items()[0]);
-    assert.equal(items()[2].className, 'menu-item menu-danger');
-    assert.equal(menu().getAttribute('role'), 'menu');
-    assert.deepEqual(
-      items().map((item) => item.getAttribute('role')),
-      ['menuitem', 'menuitem', 'menuitem'],
-    );
-  });
-
-  it('offers Unarchive for an archived session', () => {
-    openMenu('p2');
-    assert.deepEqual(
-      items().map((item) => item.textContent),
-      ['Rename', 'Unarchive', 'Delete…'],
-    );
-  });
-
-  /** @type {Record<string, [string, number, string]>} */
-  const choices = {
-    renames: ['p1', 0, 'rename p1'],
-    archives: ['p1', 1, 'archive p1'],
-    unarchives: ['p2', 1, 'unarchive p2'],
-    'asks to delete': ['p1', 2, 'delete p1'],
-    'asks to delete an archived session': ['p2', 2, 'delete p2'],
-  };
-  for (const [name, [sessionId, index, want]] of Object.entries(choices)) {
-    it(`${name}, closes the menu and returns focus to its button`, () => {
-      openMenu(sessionId);
-      items()[index].click();
-      assert.deepEqual(calls, [want]);
-      assert.equal(menu().hidden, true);
-      assert.equal(trigger(sessionId).getAttribute('aria-expanded'), 'false');
-      assert.equal(focused(), trigger(sessionId));
-    });
-  }
-
-  it('closes on Escape without letting the key interrupt the session', () => {
-    openMenu('p1');
-    pressInMenu('Escape');
-    assert.deepEqual(calls, ['stopped']);
-    assert.equal(menu().hidden, true);
-    assert.equal(focused(), trigger('p1'));
-  });
-
-  it('closes on Tab and leaves focus on its button', () => {
-    openMenu('p1');
-    pressInMenu('Tab');
-    assert.equal(menu().hidden, true);
-    assert.equal(focused(), trigger('p1'));
-  });
-
-  /** @type {Record<string, [number, string, number]>} */
-  const moves = {
-    'down moves on': [0, 'ArrowDown', 1],
-    'down wraps to the first': [2, 'ArrowDown', 0],
-    'up wraps to the last': [0, 'ArrowUp', 2],
-    'up moves back': [1, 'ArrowUp', 0],
-    'Home jumps to the first': [2, 'Home', 0],
-    'End jumps to the last': [0, 'End', 2],
-  };
-  for (const [name, [from, key, target]] of Object.entries(moves)) {
-    it(`arrow keys: ${name}`, () => {
-      openMenu('p1');
-      items()[from].focus();
-      const event = pressInMenu(key);
-      assert.equal(focused(), items()[target]);
-      assert.equal(event.defaultPrevented, true);
-    });
-  }
-
-  it('closes on the second press of its own button', () => {
-    openMenu('p1');
-    openMenu('p1');
-    assert.equal(menu().hidden, true);
-    assert.equal(focused(), trigger('p1'));
-  });
-
-  it('moves to another row when that row opens its menu', () => {
-    openMenu('p1');
-    openMenu('p3');
-    assert.equal(trigger('p1').getAttribute('aria-expanded'), 'false');
-    assert.equal(trigger('p3').getAttribute('aria-expanded'), 'true');
-    items()[2].click();
-    assert.deepEqual(calls, ['delete p3']);
-  });
-
-  it('closes when the user presses anywhere else, but not inside the menu or on its button', () => {
-    openMenu('p1');
-    document.dispatchEvent(fakeEvent('pointerdown', { target: items()[0] }));
-    document.dispatchEvent(fakeEvent('pointerdown', { target: trigger('p1') }));
-    assert.equal(menu().hidden, false);
-    document.dispatchEvent(fakeEvent('pointerdown', { target: document.body }));
-    assert.equal(menu().hidden, true);
-  });
-
-  it('closes when its session leaves the list', () => {
-    openMenu('p1');
-    show([ARCHIVED, OTHER]);
-    assert.equal(menu().hidden, true);
-  });
-
-  it('closes when its session changes archived state elsewhere', () => {
-    openMenu('p1');
-    show([{ ...PAST, archived: true }, ARCHIVED, OTHER]);
-    assert.equal(menu().hidden, true);
-  });
-
-  it('stays open across an update that leaves its session alone', () => {
-    openMenu('p1');
-    show([PAST, ARCHIVED, OTHER]);
-    assert.equal(menu().hidden, false);
-    assert.equal(trigger('p1').getAttribute('aria-expanded'), 'true');
-  });
-});
-
-describe('archived sessions', () => {
-  it('shows the toggle off by default and reports a change', () => {
-    const toggle = one(sidebar.el, 'input[name="show-archived"]');
-    assert.equal(toggle.checked, false);
-    assert.equal(toggle.parentNode.textContent, 'Show archived');
-    toggle.checked = true;
-    toggle.dispatchEvent(fakeEvent('change'));
-    assert.deepEqual(calls, ['archived true']);
-  });
-
-  it('reflects the setting in the store', () => {
-    show([PAST], [{ type: 'archived/changed', show: true }]);
-    assert.equal(one(sidebar.el, 'input[name="show-archived"]').checked, true);
-  });
-
-  it('mutes archived rows and marks them', () => {
-    const rows = all(sidebar.el, '.session-row').slice(1);
-    assert.deepEqual(
-      rows.map((row) => row.className),
-      ['session-row', 'session-row is-archived', 'session-row'],
-    );
-    assert.equal(all(rows[1], '.chip')[0].textContent, 'archived');
-    assert.equal(all(rows[0], '.chip').length, 0);
-  });
-
-  it('updates a row when its archived state changes', () => {
-    show([{ ...PAST, archived: true }, ARCHIVED, OTHER]);
-    assert.equal(all(sidebar.el, '.session-row')[1].className, 'session-row is-archived');
-  });
-});
-
-describe('clean up entries', () => {
-  it('sits at the top of the sidebar and starts with every project', () => {
-    const entry = all(sidebar.el, 'button').find((button) => button.textContent === 'Clean up…');
-    assert.ok(entry);
-    const buttons = all(sidebar.el, 'button');
-    assert.equal(buttons.indexOf(entry) < buttons.indexOf(triggers()[0]), true);
-    entry.click();
-    assert.deepEqual(calls, ['cleanup null']);
-  });
-
-  it('starts with the project the list is filtered to', () => {
-    sidebar.update(
-      run([{ type: 'filter/changed', cwd: '/work/other' }], stateOf([PAST, OTHER])),
-      0,
-    );
-    all(sidebar.el, 'button')
-      .find((button) => button.textContent === 'Clean up…')
-      .click();
-    assert.deepEqual(calls, ['cleanup /work/other']);
-  });
-
-  it('is also reachable from every project group', () => {
-    const buttons = all(sidebar.el, '.group-action');
-    assert.deepEqual(
-      buttons.map((button) => button.getAttribute('aria-label')),
-      ['Clean up app', 'Clean up other'],
-    );
-    buttons[1].click();
-    buttons[0].click();
-    assert.deepEqual(calls, ['cleanup /work/other', 'cleanup /work/app']);
-  });
-});
+setupSidebar();
 
 /**
  * @param {import('../../../src/protocol.js').SessionSummary[]} sessions
  * @param {PastSession[]} [past]
  */
-const stateWithSessions = (sessions, past = []) =>
-  run([
-    { type: 'info/loaded', info: INFO, preferredMode: null },
-    { type: 'stream/sessions', sessions },
-    {
-      type: 'past/loaded',
-      cwd: null,
-      archived: false,
-      items: past,
-      hasMore: false,
-      nextOffset: past.length,
-      append: false,
-    },
-  ]);
+const stateWithSessions = (sessions, past = []) => listState({ sessions, items: past });
 
 const rowOf = (/** @type {string} */ sessionId) =>
   all(sidebar.el, '.row-button').find((button) => button.dataset.session === sessionId);
@@ -391,7 +55,7 @@ describe('live session rows', () => {
     for (const [name, { status, unread, kind, label }] of Object.entries(cases)) {
       sidebar.update(
         run(
-          unread ? [{ type: 'attention/add', ids: ['s1'] }] : [],
+          unread ? [{ type: 'attention/added', ids: ['s1'] }] : [],
           stateWithSessions([summary({ id: 's1', status })]),
         ),
         0,
@@ -530,7 +194,7 @@ describe('sidebar structure', () => {
 
   it('shows the connection in text', () => {
     sidebar.update(
-      run([{ type: 'stream/state', state: 'reconnecting' }], stateWithSessions([])),
+      run([{ type: 'connection/changed', value: 'reconnecting' }], stateWithSessions([])),
       0,
     );
     assert.match(one(sidebar.el, '.sidebar-conn').textContent, /Reconnecting/);
@@ -555,82 +219,6 @@ describe('sidebar structure', () => {
       assert.equal(all(hostIcon(), selector).length, 1, name);
       assert.equal(one(sidebar.el, '.sidebar-host').title, title, name);
     }
-  });
-});
-
-describe('resize handle', () => {
-  const handle = () => one(sidebar.el, '.sidebar-resizer');
-  /**
-   * @param {string} type
-   * @param {Record<string, unknown>} props
-   */
-  const point = (type, props) =>
-    handle().dispatchEvent(fakeEvent(type, { pointerId: 1, button: 0, clientX: 0, ...props }));
-  const widen = (/** @type {number} */ width) => show([PAST], [{ type: 'sidebar/resized', width }]);
-
-  it('is a separator a keyboard can reach, which tells the current width and its limits', () => {
-    assert.deepEqual(
-      [
-        'role',
-        'tabindex',
-        'aria-orientation',
-        'aria-valuenow',
-        'aria-valuemin',
-        'aria-valuemax',
-      ].map((name) => handle().getAttribute(name)),
-      ['separator', '0', 'vertical', '272', '200', '480'],
-    );
-    widen(320);
-    assert.equal(handle().getAttribute('aria-valuenow'), '320');
-  });
-
-  it('drags from the width it started at, holding the pointer until it lets go', () => {
-    widen(320);
-    point('pointerdown', { clientX: 330 });
-    assert.equal(handle().capturedPointer, 1);
-    assert.equal(handle().classList.contains('is-dragging'), true);
-    point('pointermove', { clientX: 360 });
-    widen(350);
-    point('pointermove', { clientX: 300 });
-    point('lostpointercapture', {});
-    point('pointermove', { clientX: 400 });
-    point('lostpointercapture', {});
-    assert.deepEqual(calls, ['resize 350', 'resize 290', 'resize end']);
-    assert.equal(handle().classList.contains('is-dragging'), false);
-  });
-
-  it('ignores other mouse buttons and other pointers', () => {
-    point('pointerdown', { button: 2 });
-    point('pointermove', { clientX: 50 });
-    assert.equal(handle().capturedPointer, null);
-    point('pointerdown', {});
-    point('pointermove', { pointerId: 2, clientX: 50 });
-    assert.deepEqual(calls, []);
-  });
-
-  it('steps with the left and right arrows and leaves the other keys alone', () => {
-    /** @type {Record<string, [Record<string, unknown>, string[]]>} */
-    const cases = {
-      'narrower on the left arrow': [{ key: 'ArrowLeft' }, ['resize 256', 'resize end']],
-      'wider on the right arrow': [{ key: 'ArrowRight' }, ['resize 288', 'resize end']],
-      'nothing on another key': [{ key: 'ArrowUp' }, []],
-      'nothing on the browser Back': [{ key: 'ArrowLeft', altKey: true }, []],
-      'nothing with Control': [{ key: 'ArrowRight', ctrlKey: true }, []],
-      'nothing with Command': [{ key: 'ArrowLeft', metaKey: true }, []],
-    };
-    for (const [name, [keys, expected]] of Object.entries(cases)) {
-      calls = [];
-      const event = fakeEvent('keydown', keys);
-      handle().dispatchEvent(event);
-      assert.deepEqual(calls, expected, name);
-      assert.equal(event.defaultPrevented, expected.length > 0, name);
-    }
-  });
-
-  it('goes back to the default width on a double click', () => {
-    widen(400);
-    handle().dispatchEvent(fakeEvent('dblclick'));
-    assert.deepEqual(calls, ['resize 272', 'resize end']);
   });
 });
 
@@ -721,7 +309,11 @@ describe('folding', () => {
   const showFolded = (folded, extra = []) =>
     sidebar.update(
       run(
-        [{ type: 'attention/add', ids: ['s4'] }, { type: 'folded/changed', folded }, ...extra],
+        [
+          { type: 'attention/added', ids: ['s4'] },
+          { type: 'folded/changed', value: folded },
+          ...extra,
+        ],
         stateWithSessions(sessions),
       ),
       0,
@@ -764,7 +356,7 @@ describe('folding', () => {
       },
     };
     for (const [name, { folded, selected, current }] of Object.entries(cases)) {
-      showFolded(folded, [{ type: 'route/changed', route: { view: 'session', id: selected } }]);
+      showFolded(folded, [{ type: 'route/changed', value: { view: 'session', id: selected } }]);
       assert.equal(toggleOf('app').classList.contains('is-current'), current, name);
     }
   });
@@ -797,7 +389,7 @@ describe('theme', () => {
   });
 
   it('offers only Default before the server info arrives', () => {
-    sidebar.update(run([{ type: 'theme/changed', theme: 'hud' }]), 0);
+    sidebar.update(run([{ type: 'theme/changed', value: 'hud' }]), 0);
     assert.deepEqual(
       all(themeSelect(), 'option').map((option) => option.value),
       ['default'],
@@ -814,7 +406,7 @@ describe('theme', () => {
   ];
   for (const { theme, picked, text } of cases) {
     it(`shows ${picked} as picked and names the product ${text} with the ${theme} theme`, () => {
-      show([PAST], [{ type: 'theme/changed', theme }]);
+      show([PAST], [{ type: 'theme/changed', value: theme }]);
       assert.equal(themeSelect().value, picked);
       assert.equal(brand().textContent, text);
       assert.equal(all(one(sidebar.el, '.sidebar-head'), 'button').length, 1);
@@ -825,55 +417,5 @@ describe('theme', () => {
     show([PAST]);
     assert.equal(brand().tagName, 'A');
     assert.equal(brand().getAttribute('href'), '#/');
-  });
-});
-
-describe('plan quota', () => {
-  const HOUR = 3_600_000;
-  /**
-   * @param {import('../../../src/protocol.js').PlanQuota | null} quota
-   * @param {number} now
-   */
-  const showQuota = (quota, now) =>
-    sidebar.update(stateOf([], [{ type: 'stream/sessions', sessions: [], quota }]), now);
-  const block = () => one(sidebar.el, '.quota');
-  const rows = () =>
-    all(block(), '.quota-row').map((row) => {
-      const meter = /** @type {HTMLProgressElement} */ (one(row, '.quota-meter'));
-      return [
-        one(row, '.quota-label').textContent,
-        Number(meter.value),
-        meter.dataset.level,
-        one(row, '.quota-percent').textContent,
-        one(row, '.quota-left').textContent,
-        all(row, '.icon-hourglass').length,
-      ];
-    });
-  const quota = {
-    fiveHour: { percent: 42, resetsAt: 2 * HOUR + 10 * 60_000 },
-    week: { percent: 120, resetsAt: 76 * HOUR },
-    models: [],
-  };
-
-  it('is hidden without plan limits', () => {
-    showQuota(null, 0);
-    assert.equal(block().hidden, true);
-  });
-
-  it('shows each window with its bar, percent and the time left before its reset', () => {
-    showQuota(quota, 0);
-    assert.equal(block().hidden, false);
-    assert.deepEqual(rows(), [
-      ['5h', 42, 'ok', '42%', '2h 10m', 1],
-      ['Week', 100, 'danger', '120%', '3d 4h', 1],
-    ]);
-    assert.match(block().title, /^5 hour limit: 42% used, resets in 2h 10m/);
-  });
-
-  it('counts down with the clock, and a window past its reset reads 0 until the next read', () => {
-    showQuota(quota, HOUR);
-    assert.equal(rows()[0][4], '1h 10m');
-    showQuota(quota, 3 * HOUR);
-    assert.deepEqual(rows()[0], ['5h', 0, 'ok', '0%', '', 0]);
   });
 });

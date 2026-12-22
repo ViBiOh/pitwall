@@ -3,15 +3,16 @@ import {
   CLEANUP_MAX_SCAN,
   HISTORY_MAX_MESSAGES,
   HISTORY_MAX_SCAN,
-  LOG_MAX_BYTES,
-  LOG_MAX_EVENTS,
+  EVENT_LOG_MAX_BYTES,
+  EVENT_LOG_MAX_EVENTS,
   MAX_CONCURRENT_HISTORY_LOADS,
   MAX_IMAGE_BYTES,
   MAX_RECENT_PROJECTS,
-  MS_PER_DAY,
+  MILLIS_PER_DAY,
   PROJECT_SCAN_SESSIONS,
   RECENT_MS,
   RECENT_PROJECTS_CACHE_MS,
+  UNTITLED_SESSION,
 } from './constants.js';
 import { DomainError } from './errors.js';
 import { EventLog } from './event-log.js';
@@ -35,7 +36,7 @@ function toPast(info, cwd, now) {
   return {
     id: info.sessionId,
     cwd,
-    title: info.customTitle || info.summary || info.firstPrompt || 'Untitled',
+    title: info.customTitle || info.summary || info.firstPrompt || UNTITLED_SESSION,
     lastModified: info.lastModified,
     createdAt: info.createdAt ?? null,
     gitBranch: info.gitBranch ?? null,
@@ -50,6 +51,24 @@ function toPast(info, cwd, now) {
  */
 const matchesArchived = (filter, info) =>
   filter === 'include' || (filter === 'only') === (info.archived === true);
+
+/**
+ * Concurrent callers for one key get the promise of the read already running.
+ * @template T
+ * @param {Map<string, Promise<T>>} running
+ * @param {string} key
+ * @param {() => Promise<T>} start
+ * @returns {Promise<T>}
+ */
+function shareInFlight(running, key, start) {
+  const existing = running.get(key);
+  if (existing) {
+    return existing;
+  }
+  const started = start().finally(() => running.delete(key));
+  running.set(key, started);
+  return started;
+}
 
 /**
  * @param {{agent: Agent, root: ReturnType<CreateProjectRoot>, now?: () => number}} deps
@@ -110,21 +129,14 @@ export function createHistory({ agent, root, now = Date.now }) {
    * @param {string} dir
    */
   function readMessages(sessionId, dir) {
-    const key = `${sessionId}\0${dir}`;
-    const running = readingMessages.get(key);
-    if (running) {
-      return running;
-    }
-    const started = (async () => {
+    return shareInFlight(readingMessages, `${sessionId}\0${dir}`, async () => {
       const release = await acquireLoad();
       try {
         return await agent.getSessionMessages(sessionId, { dir });
       } finally {
         release();
       }
-    })().finally(() => readingMessages.delete(key));
-    readingMessages.set(key, started);
-    return started;
+    });
   }
 
   /**
@@ -138,8 +150,8 @@ export function createHistory({ agent, root, now = Date.now }) {
       const messages = await agent.getSessionMessages(sessionId, { dir });
       const normalizer = createNormalizer({ mode: 'history' });
       const log = new EventLog({
-        maxEvents: LOG_MAX_EVENTS,
-        maxBytes: LOG_MAX_BYTES,
+        maxEvents: EVENT_LOG_MAX_EVENTS,
+        maxBytes: EVENT_LOG_MAX_BYTES,
         now: () => 0,
       });
       for (const message of messages.slice(-HISTORY_MAX_MESSAGES)) {
@@ -178,7 +190,48 @@ export function createHistory({ agent, root, now = Date.now }) {
     return dir;
   }
 
+  /** @param {string | undefined} cwd */
+  async function scanSetup(cwd) {
+    const dir = await resolveProject(cwd);
+    return {
+      resolveDir: root.resolver(),
+      options: dir === undefined ? {} : { dir, includeWorktrees: false },
+    };
+  }
+
+  /**
+   * The second lookup is limited to the checked directory, so a copy of the same session id
+   * kept under another project cannot be read instead.
+   * @param {string} sessionId
+   * @returns {Promise<PastSession | undefined>} undefined for an unknown session or one whose
+   * directory is gone or outside the root
+   */
+  async function getPast(sessionId) {
+    const found = await agent.getSessionInfo(sessionId);
+    const real = found?.cwd ? await root.resolve(found.cwd) : null;
+    if (real === null) {
+      return undefined;
+    }
+    const info = await agent.getSessionInfo(sessionId, { dir: real });
+    return info ? toPast(info, real, now()) : undefined;
+  }
+
+  /**
+   * @param {string} sessionId
+   * @returns {Promise<PastSession>}
+   * @throws {DomainError} not_found, as for a session that is gone or outside the root
+   */
+  async function requirePast(sessionId) {
+    const session = await getPast(sessionId);
+    if (!session) {
+      throw new DomainError('not_found', 'No such session');
+    }
+    return session;
+  }
+
   return {
+    getPast,
+    requirePast,
     /**
      * `nextOffset` counts the raw rows consumed, so rows that are filtered out (live sessions,
      * sessions outside the root) never shift the next page. A scan that hits HISTORY_MAX_SCAN
@@ -187,9 +240,7 @@ export function createHistory({ agent, root, now = Date.now }) {
      * @returns {Promise<import('../protocol.js').HistoryPage>}
      */
     async listPast({ offset, limit, cwd, exclude, archived = 'exclude' }) {
-      const dir = await resolveProject(cwd);
-      const resolveDir = root.resolver();
-      const options = dir === undefined ? {} : { dir, includeWorktrees: false };
+      const { resolveDir, options } = await scanSetup(cwd);
       /** @type {PastSession[]} */
       const sessions = [];
       let examined = 0;
@@ -222,10 +273,8 @@ export function createHistory({ agent, root, now = Date.now }) {
      * @returns {Promise<PastSession[]>}
      */
     async listOlderThan({ cwd, olderThanDays, archived, exclude, limit }) {
-      const dir = await resolveProject(cwd);
-      const resolveDir = root.resolver();
-      const options = dir === undefined ? {} : { dir, includeWorktrees: false };
-      const cutoff = now() - olderThanDays * MS_PER_DAY;
+      const { resolveDir, options } = await scanSetup(cwd);
+      const cutoff = now() - olderThanDays * MILLIS_PER_DAY;
       /** @type {PastSession[]} */
       const found = [];
       let examined = 0;
@@ -249,23 +298,6 @@ export function createHistory({ agent, root, now = Date.now }) {
     },
 
     /**
-     * The second lookup is limited to the checked directory, so a copy of the same session id
-     * kept under another project cannot be read instead.
-     * @param {string} sessionId
-     * @returns {Promise<PastSession | undefined>} undefined for an unknown session or one whose
-     * directory is gone or outside the root
-     */
-    async getPast(sessionId) {
-      const found = await agent.getSessionInfo(sessionId);
-      const real = found?.cwd ? await root.resolve(found.cwd) : null;
-      if (real === null) {
-        return undefined;
-      }
-      const info = await agent.getSessionInfo(sessionId, { dir: real });
-      return info ? toPast(info, real, now()) : undefined;
-    },
-
-    /**
      * The source is only read, so a live or a recently active session can be forked.
      * @param {string} sessionId the transcript to copy
      * @param {string} dir its real directory
@@ -285,14 +317,9 @@ export function createHistory({ agent, root, now = Date.now }) {
      * @returns {Promise<HistoryEvents>}
      */
     loadHistoryEvents(sessionId, dir) {
-      const key = `${sessionId}\0${dir}`;
-      const running = loading.get(key);
-      if (running) {
-        return running;
-      }
-      const started = readHistoryEvents(sessionId, dir).finally(() => loading.delete(key));
-      loading.set(key, started);
-      return started;
+      return shareInFlight(loading, `${sessionId}\0${dir}`, () =>
+        readHistoryEvents(sessionId, dir),
+      );
     },
 
     /**

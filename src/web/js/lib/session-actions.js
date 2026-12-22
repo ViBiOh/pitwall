@@ -1,7 +1,9 @@
+import { CODE_ALREADY_LIVE } from '../constants.js';
 import { attachmentFields } from './attachment-types.js';
-import { ApiError } from '../net/api.js';
+import { isApiError } from '../net/api.js';
+import { attempt } from './attempt.js';
 
-/** @typedef {import('./store.js').AppState} AppState */
+/** @typedef {import('./state.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').SessionSummary} SessionSummary */
 /** @typedef {import('../../../protocol.js').Attachment} Attachment */
 
@@ -45,7 +47,7 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
      */
     async send(text, attachments, { shell = false, target } = {}) {
       const state = getState();
-      /** @type {import('./store.js').Route} */
+      /** @type {import('./state.js').Route} */
       const route = target === undefined ? state.route : { view: 'session', id: target };
       try {
         if (route.view === 'session' && state.sessions.some((item) => item.id === route.id)) {
@@ -60,7 +62,7 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
             adopt(resumed.session);
           } catch (err) {
             // Another tab resumed it first: the session is live, so the message goes to it.
-            if (!(err instanceof ApiError && err.code === 'already_live')) {
+            if (!isApiError(err, { code: CODE_ALREADY_LIVE })) {
               throw err;
             }
             await api.send(route.id, text, attachments, shell);
@@ -89,17 +91,16 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
      * @returns {Promise<SessionSummary|null>} the live session, null when the server refused
      */
     async resume(sessionId) {
-      try {
-        const { session } = await api.createSession({
-          resume: sessionId,
-          ...modeOf(getState()),
-        });
-        adopt(session);
-        return session;
-      } catch (err) {
-        fail(err);
+      const created = await attempt(
+        () => api.createSession({ resume: sessionId, ...modeOf(getState()) }),
+        fail,
+        null,
+      );
+      if (created === null) {
         return null;
       }
+      adopt(created.session);
+      return created.session;
     },
   };
 }

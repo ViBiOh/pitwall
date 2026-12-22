@@ -249,7 +249,7 @@ When Claude Code cannot start a sign in this way, the panel shows the terminal s
 
 ## Development
 
-`make check` (or `npm run check`) runs format, lint, typecheck and tests. Tests use `node --test` with a fake agent and never call the real SDK. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/protocol.md](docs/protocol.md) for the wire protocol.
+`make check` (or `npm run check`) runs format, lint, shell lint, typecheck and tests. Tests use `node --test` with a fake agent and never call the real SDK. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/protocol.md](docs/protocol.md) for the wire protocol.
 
 ## License and affiliation
 

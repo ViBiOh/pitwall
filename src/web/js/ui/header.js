@@ -2,9 +2,8 @@ import {
   ICON_LARGE,
   ICON_SMALL,
   ICON_XLARGE,
-  METER_FULL_PERCENT,
   TASK_TICK_MS,
-  TITLE_MAX_CHARS,
+  TITLE_DISPLAY_CHARS,
 } from '../constants.js';
 import {
   STATUS_LABELS,
@@ -28,12 +27,15 @@ import {
   offersCompact,
   openCwd,
   openSummary,
-  popoverAvailable,
+  popoverShown,
   terminalCommand,
 } from '../lib/selectors.js';
+import { iconButton } from './buttons.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
-import { KEYS, withShortcut } from './platform.js';
+import { meter, setMeter } from './meter.js';
+import { KEYS } from './platform.js';
+import { dismissOnOutside } from './trap.js';
 import { createChoiceSelect, withIcon } from './choice-select.js';
 import { createMcpPanel } from './mcp-panel.js';
 import { createModeSelect } from './mode-select.js';
@@ -42,7 +44,7 @@ import { createTaskPopover } from './task-popover.js';
 import { createTerminalPopover } from './terminal-popover.js';
 import { createTitleEditor } from './title-editor.js';
 
-/** @typedef {import('../lib/store.js').AppState} AppState */
+/** @typedef {import('../lib/state.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
 /** @typedef {import('../../../protocol.js').EffortLevel} EffortLevel */
 
@@ -73,7 +75,7 @@ function picksOf(state, live) {
  * @param {(id: string) => void} deps.onResume
  * @param {(id: string) => void} deps.onClose
  * @param {() => void} deps.onBell
- * @param {(popover: import('../lib/store.js').Popover|null) => void} deps.onPopover
+ * @param {(popover: import('../lib/state.js').Popover|null) => void} deps.onPopover
  * @param {(sessionId: string) => void} deps.onRenameStart
  * @param {(sessionId: string, title: string) => Promise<string|null>} deps.onRename the server's complaint, else null once renamed
  * @param {() => void} deps.onRenameEnd
@@ -100,11 +102,12 @@ export function createHeader({
   onStopTask,
   mcp,
 }) {
-  const menu = make(
-    'button',
-    { type: 'button', class: 'icon-button menu-button', 'aria-label': 'Open menu' },
-    icon('menu', ICON_XLARGE),
-  );
+  const menu = iconButton({
+    icon: 'menu',
+    size: ICON_XLARGE,
+    label: 'Open menu',
+    className: 'menu-button',
+  });
   const titleEditor = createTitleEditor({
     onStart: () => onRenameStart(sessionId),
     onSave: (title) => onRename(sessionId, title),
@@ -127,8 +130,8 @@ export function createHeader({
     make('span', { class: 'pulse-dot' }),
     backgroundLabelNode,
   );
-  const popover = createTaskPopover({ onStop: (taskId) => onStopTask(sessionId, taskId) });
-  const mcpDot = make('span', { class: 'mcp-dot mcp-none', 'aria-hidden': 'true' });
+  const taskPopover = createTaskPopover({ onStop: (taskId) => onStopTask(sessionId, taskId) });
+  const mcpDot = make('span', { class: 'mcp-dot tone-none', 'aria-hidden': 'true' });
   const mcpLabel = make('span', { class: 'sr-only' });
   const mcpButton = make(
     'button',
@@ -150,13 +153,7 @@ export function createHeader({
     onFinish: (name, address) => mcp.finishMcpAuth(sessionId, name, address),
     onSignOut: (name) => mcp.signOutMcp(sessionId, name),
   });
-  const contextMeter = /** @type {HTMLProgressElement} */ (
-    make('progress', {
-      class: 'meter context-meter',
-      max: String(METER_FULL_PERCENT),
-      hidden: true,
-    })
-  );
+  const contextMeter = meter({ className: 'context-meter', hidden: true });
   const costLabel = make('span', { class: 'topbar-cost muted', hidden: true });
   const compactButton = /** @type {HTMLButtonElement} */ (
     make(
@@ -177,46 +174,25 @@ export function createHeader({
     { type: 'button', class: 'secondary small', hidden: true },
     'Resume',
   );
-  const close = make(
-    'button',
-    {
-      type: 'button',
-      class: 'icon-button',
-      'aria-label': 'Close session',
-      title: 'Close session',
-      hidden: true,
-    },
-    icon('x', ICON_LARGE),
-  );
-  const activityToggle = make(
-    'button',
-    {
-      type: 'button',
-      class: 'icon-button activity-toggle',
-      'aria-label': 'Activity',
-      'aria-pressed': 'false',
-      ...withShortcut('Activity', KEYS.activity),
-      hidden: true,
-    },
-    icon('activity', ICON_LARGE),
-  );
-  const terminal = make(
-    'button',
-    {
-      type: 'button',
-      class: 'icon-button',
-      'aria-label': 'Open in Claude Code',
-      'aria-haspopup': 'dialog',
-      'aria-expanded': 'false',
-      title: 'Open in Claude Code',
-      hidden: true,
-    },
-    icon('terminal', ICON_LARGE),
-  );
+  const close = iconButton({
+    icon: 'x',
+    label: 'Close session',
+    attributes: { hidden: true },
+  });
+  const activityToggle = iconButton({
+    icon: 'activity',
+    label: 'Activity',
+    shortcut: KEYS.activity,
+    className: 'activity-toggle',
+    attributes: { 'aria-pressed': 'false', hidden: true },
+  });
+  const terminal = iconButton({
+    icon: 'terminal',
+    label: 'Open in Claude Code',
+    attributes: { 'aria-haspopup': 'dialog', 'aria-expanded': 'false', hidden: true },
+  });
   const terminalPopover = createTerminalPopover();
-  const bell = /** @type {HTMLButtonElement} */ (
-    make('button', { type: 'button', class: 'icon-button', 'aria-label': 'Notifications' })
-  );
+  const bell = iconButton({ icon: 'bell-off', label: 'Notifications' });
 
   let sessionId = '';
   let live = false;
@@ -285,15 +261,15 @@ export function createHeader({
     activityToggle,
     close,
     bell,
-    popover.el,
+    taskPopover.el,
     mcpPanel.el,
     terminalPopover.el,
     compactPopover.el,
   );
 
-  /** @type {{name: import('../lib/store.js').Popover, button: HTMLElement, panel: HTMLElement, shown: boolean}[]} */
+  /** @type {{name: import('../lib/state.js').Popover, button: HTMLElement, panel: HTMLElement, shown: boolean}[]} */
   const popovers = [
-    { name: 'tasks', button: backgroundPill, panel: popover.el, shown: false },
+    { name: 'tasks', button: backgroundPill, panel: taskPopover.el, shown: false },
     { name: 'mcp', button: mcpButton, panel: mcpPanel.el, shown: false },
     { name: 'terminal', button: terminal, panel: terminalPopover.el, shown: false },
     { name: 'compact', button: compactButton, panel: compactPopover.el, shown: false },
@@ -303,7 +279,7 @@ export function createHeader({
   }
 
   /**
-   * @param {import('../lib/store.js').Popover} name
+   * @param {import('../lib/state.js').Popover} name
    * @param {boolean} shown
    */
   function setShown(name, shown) {
@@ -321,34 +297,28 @@ export function createHeader({
   /** @param {boolean} open */
   function syncElapsedTimer(open) {
     if (open && elapsedTimer === null) {
-      elapsedTimer = setInterval(() => popover.update(shownTasks, true, Date.now()), TASK_TICK_MS);
+      elapsedTimer = setInterval(
+        () => taskPopover.update({ open: true, tasks: shownTasks, now: Date.now() }),
+        TASK_TICK_MS,
+      );
     } else if (!open && elapsedTimer !== null) {
       clearInterval(elapsedTimer);
       elapsedTimer = null;
     }
   }
 
-  /** @param {PointerEvent} event */
-  function closeOnOutside(event) {
-    const { target } = event;
-    if (!(target instanceof Node)) {
-      return;
-    }
-    const outside = popovers.some(
-      (entry) => entry.shown && !entry.panel.contains(target) && !entry.button.contains(target),
-    );
-    if (outside) {
-      onPopover(null);
-    }
-  }
+  const outside = dismissOnOutside({
+    panels: () =>
+      popovers.filter((entry) => entry.shown).flatMap((entry) => [entry.panel, entry.button]),
+    onDismiss: () => onPopover(null),
+    capture: true,
+  });
 
-  /** @param {boolean} wasOpen */
-  function syncOutsideListener(wasOpen) {
-    const isOpen = popovers.some((entry) => entry.shown);
-    if (isOpen && !wasOpen) {
-      document.addEventListener('pointerdown', closeOnOutside, true);
-    } else if (!isOpen && wasOpen) {
-      document.removeEventListener('pointerdown', closeOnOutside, true);
+  function syncOutsideListener() {
+    if (popovers.some((entry) => entry.shown)) {
+      outside.arm();
+    } else {
+      outside.disarm();
     }
   }
 
@@ -373,12 +343,13 @@ export function createHeader({
         pillText = summary ? STATUS_LABELS[summary.status] : 'Read-only';
         cwd = openCwd(state);
       }
+      const canRename = named && state.info !== null;
       titleEditor.update({
-        shown: oneLine(revealInvisible(heading), TITLE_MAX_CHARS),
+        shown: oneLine(revealInvisible(heading), TITLE_DISPLAY_CHARS),
         title: heading,
-        canRename: named,
-        editing: named && state.ui.renameId === sessionId,
-        maxChars: state.info?.limits.maxTitleChars ?? TITLE_MAX_CHARS,
+        canRename,
+        editing: canRename && state.ui.renameId === sessionId,
+        maxChars: state.info?.limits.maxTitleChars ?? 0,
       });
       const busyElsewhere = summary?.status === 'background';
       pill.hidden = pillText === '' || busyElsewhere;
@@ -392,38 +363,40 @@ export function createHeader({
       backgroundPill.hidden = taskCount === 0;
       setChildren(backgroundLabelNode, backgroundLabel(taskCount));
       shownTasks = route.view === 'session' ? (state.tasks[route.id] ?? []) : [];
-      const wasOutsideListening = popovers.some((entry) => entry.shown);
-      const open = state.ui.popover === 'tasks' && popoverAvailable(state, 'tasks');
+      const open = popoverShown(state, 'tasks');
       setShown('tasks', open);
-      popover.update(shownTasks, open, Date.now());
+      taskPopover.update({ open, tasks: shownTasks, now: Date.now() });
       syncElapsedTimer(open);
 
       const servers = mcpServers(state);
       const mcpState = mcpSummary(servers);
       const showMcp = servers.length > 0;
-      const mcpShown = state.ui.popover === 'mcp' && showMcp;
+      const mcpShown = popoverShown(state, 'mcp');
       setShown('mcp', mcpShown);
       const command = terminalCommand(state);
-      const terminalShown = state.ui.popover === 'terminal' && command !== '';
+      const terminalShown = popoverShown(state, 'terminal');
       setShown('terminal', terminalShown);
       terminal.hidden = command === '';
-      terminalPopover.update(command, live, terminalShown);
+      terminalPopover.update({ open: terminalShown, command, live });
 
       const usage = contextUsage(state);
       const offerCompact = offersCompact(usage);
-      const compactShown = state.ui.popover === 'compact' && offerCompact;
+      const compactShown = popoverShown(state, 'compact');
       setShown('compact', compactShown);
       compactButton.hidden = !offerCompact;
       compactButton.disabled = isBusy(summary);
       compactButton.title = compactButton.disabled
         ? 'Compact once the turn ends'
         : 'Compact the conversation to free context';
-      compactPopover.update(usage === null ? '' : contextLabel(usage), compactShown);
-      syncOutsideListener(wasOutsideListening);
+      compactPopover.update({
+        open: compactShown,
+        label: usage === null ? '' : contextLabel(usage),
+      });
+      syncOutsideListener();
       mcpButton.hidden = !showMcp;
-      mcpDot.className = `mcp-dot mcp-${mcpState.tone}`;
+      mcpDot.className = `mcp-dot tone-${mcpState.tone}`;
       mcpLabel.textContent = `: ${mcpState.label}`;
-      mcpPanel.update(sessionId, servers, mcpShown, mcpState.label);
+      mcpPanel.update({ open: mcpShown, sessionId, servers, label: mcpState.label });
 
       project.hidden = cwd === null;
       project.title = cwd ?? '';
@@ -466,10 +439,12 @@ export function createHeader({
       contextMeter.hidden = usage === null;
       if (usage !== null) {
         const label = contextLabel(usage);
-        contextMeter.value = Math.min(usage.percentage, METER_FULL_PERCENT);
+        setMeter(contextMeter, {
+          percent: usage.percentage,
+          level: meterLevel(usage.percentage),
+          label,
+        });
         contextMeter.title = label;
-        contextMeter.setAttribute('aria-label', label);
-        contextMeter.dataset.level = meterLevel(usage.percentage);
       }
       const spent = summary?.costUsd ?? null;
       costLabel.hidden = spent === null;

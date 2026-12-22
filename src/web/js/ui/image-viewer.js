@@ -1,8 +1,9 @@
 import { ICON_MEDIUM } from '../constants.js';
 import { make, setChildren } from './dom.js';
-import { createOverlay, dialogHead } from './overlay.js';
+import { createTicket } from './guards.js';
+import { createDialog } from './overlay.js';
 
-/** @typedef {import('../lib/store.js').Dialog} Dialog */
+/** @typedef {import('../lib/state.js').Dialog} Dialog */
 /** @typedef {Extract<Dialog, {kind: 'image'}>} ImageDialog */
 
 /**
@@ -12,32 +13,26 @@ import { createOverlay, dialogHead } from './overlay.js';
  * @param {() => void} deps.fallbackFocus takes focus when the control that opened the viewer is gone
  */
 export function createImageViewer({ onClose, onLoad, fallbackFocus }) {
-  const {
-    el: head,
-    heading,
-    closeButton,
-  } = dialogHead({
-    id: 'image-viewer-heading',
-    onClose,
-    size: ICON_MEDIUM,
-  });
   const stage = make('div', { class: 'image-stage' });
-  const panel = make(
-    'div',
-    {
-      class: 'dialog image-viewer',
-      role: 'dialog',
-      'aria-modal': 'true',
-      'aria-labelledby': 'image-viewer-heading',
+  const viewer = createDialog({
+    name: 'image-viewer',
+    className: 'image-viewer',
+    kind: 'image',
+    size: ICON_MEDIUM,
+    onClose,
+    fallbackFocus,
+    children: [stage],
+    onOpen: (dialog) => void open(dialog),
+    onHide: () => {
+      ticket.cancel();
+      release();
+      setChildren(stage);
     },
-    head,
-    stage,
-  );
-  const overlay = createOverlay({ panel, onClose, fallbackFocus });
+  });
 
   /** @type {string|null} */
   let objectUrl = null;
-  let ticket = 0;
+  const ticket = createTicket();
 
   function release() {
     if (objectUrl !== null) {
@@ -48,13 +43,13 @@ export function createImageViewer({ onClose, onLoad, fallbackFocus }) {
 
   /** @param {ImageDialog} dialog */
   async function open(dialog) {
-    const mine = ++ticket;
-    setChildren(heading, dialog.label);
+    const mine = ticket.begin();
+    setChildren(viewer.heading, dialog.label);
     setChildren(stage, make('p', { class: 'muted' }, 'Loading…'));
-    closeButton.focus();
+    viewer.closeButton?.focus();
     const loaded = await onLoad(dialog.sessionId, dialog.uuid, dialog.index);
     // The viewer may have closed while the image was on its way
-    if (mine !== ticket) {
+    if (ticket.isStale(mine)) {
       return;
     }
     if (typeof loaded === 'string') {
@@ -66,17 +61,10 @@ export function createImageViewer({ onClose, onLoad, fallbackFocus }) {
   }
 
   return {
-    el: overlay.el,
+    el: viewer.el,
     /** @param {Dialog|null} dialog */
     update(dialog) {
-      const change = overlay.toggle(dialog?.kind === 'image');
-      if (change === 'opened' && dialog?.kind === 'image') {
-        void open(dialog);
-      } else if (change === 'closed') {
-        ticket += 1;
-        release();
-        setChildren(stage);
-      }
+      viewer.sync(dialog);
     },
   };
 }

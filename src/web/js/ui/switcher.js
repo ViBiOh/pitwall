@@ -1,11 +1,11 @@
 import { STATUS_LABELS, relativeTime, revealInvisible } from '../lib/format.js';
-import { keepActive, wrapIndex } from '../lib/listbox.js';
+import { keepActive } from '../lib/listbox.js';
 import { switcherEntries } from '../lib/switcher.js';
 import { make, setChildren } from './dom.js';
-import { markActive, optionRow } from './listbox.js';
-import { createOverlay, dialogHead } from './overlay.js';
+import { arrowTarget, comboboxInput, markActive, optionRow, optionRows } from './listbox.js';
+import { createDialog } from './overlay.js';
 
-/** @typedef {import('../lib/store.js').AppState} AppState */
+/** @typedef {import('../lib/state.js').AppState} AppState */
 /** @typedef {import('../lib/switcher.js').SwitcherEntry} SwitcherEntry */
 
 const LIST_ID = 'switcher-list';
@@ -16,21 +16,13 @@ const LIST_ID = 'switcher-list';
  * @param {(sessionId: string) => void} deps.onOpen
  */
 export function createSwitcher({ onClose, onOpen }) {
-  const input = /** @type {HTMLInputElement} */ (
-    make('input', {
-      type: 'text',
-      class: 'path-input switcher-input',
-      name: 'switcher',
-      role: 'combobox',
-      placeholder: 'Search sessions by title or project',
-      autocomplete: 'off',
-      spellcheck: false,
-      'aria-label': 'Search sessions',
-      'aria-autocomplete': 'list',
-      'aria-expanded': 'true',
-      'aria-controls': LIST_ID,
-    })
-  );
+  const input = comboboxInput({
+    listId: LIST_ID,
+    className: 'path-input switcher-input',
+    name: 'switcher',
+    placeholder: 'Search sessions by title or project',
+    label: 'Search sessions',
+  });
   const list = make('ul', { class: 'switcher-list', id: LIST_ID, role: 'listbox' });
   const empty = make('p', { class: 'muted switcher-empty', hidden: true }, 'No session matches.');
   const more = make(
@@ -38,22 +30,14 @@ export function createSwitcher({ onClose, onOpen }) {
     { class: 'muted switcher-more', hidden: true },
     'Past sessions show here as far as the sidebar has loaded them.',
   );
-  const head = dialogHead({ title: 'Go to session', onClose });
-  const dialog = make(
-    'div',
-    {
-      class: 'dialog switcher',
-      role: 'dialog',
-      'aria-modal': 'true',
-      'aria-label': 'Go to session',
-    },
-    head.el,
-    input,
-    list,
-    empty,
-    more,
-  );
-  const overlay = createOverlay({ panel: dialog, onClose, keepFocus: () => picked });
+  const dialog = createDialog({
+    name: 'switcher',
+    className: 'switcher',
+    title: 'Go to session',
+    onClose,
+    keepFocus: () => picked,
+    children: [input, list, empty, more],
+  });
 
   /** @type {SwitcherEntry[]} */
   let shown = [];
@@ -63,10 +47,8 @@ export function createSwitcher({ onClose, onOpen }) {
   let latest = null;
   let picked = false;
 
-  const rows = () => Array.from(list.querySelectorAll('li'));
-
   function syncActive() {
-    markActive(input, rows(), active);
+    markActive(input, optionRows(list), active);
   }
 
   /** @param {string} sessionId */
@@ -130,15 +112,17 @@ export function createSwitcher({ onClose, onOpen }) {
       render(latest, true);
     }
   });
-  dialog.addEventListener('keydown', (event) => {
-    if (event.target !== input || event.isComposing) {
+  dialog.panel.addEventListener('keydown', (event) => {
+    if (event.target !== input) {
       return;
     }
-    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && shown.length > 0) {
-      event.preventDefault();
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      active = wrapIndex(active, step, shown.length);
+    const target = arrowTarget(event, active, shown.length);
+    if (target !== null) {
+      active = target;
       syncActive();
+      return;
+    }
+    if (event.isComposing) {
       return;
     }
     // The page would otherwise take Enter to send the message being written
@@ -153,13 +137,13 @@ export function createSwitcher({ onClose, onOpen }) {
   });
 
   return {
-    el: overlay.el,
+    el: dialog.el,
     /**
      * @param {AppState} state
      * @param {boolean} visible
      */
     update(state, visible) {
-      const change = overlay.toggle(visible);
+      const change = dialog.toggle(visible);
       const opened = change === 'opened';
       if (opened) {
         picked = false;

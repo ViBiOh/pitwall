@@ -10,6 +10,7 @@ import {
 import { promptHistory, recallFromKey } from '../lib/recall.js';
 import { isBusy, openOverlays, openSummary, shownTranscript } from '../lib/selectors.js';
 import { createAttachmentTray } from './attachment-tray.js';
+import { iconButton } from './buttons.js';
 import { createCommandMenu } from './command-menu.js';
 import { make, setCss } from './dom.js';
 import { icon } from './icons.js';
@@ -17,7 +18,7 @@ import { KEYS, withShortcut } from './platform.js';
 import { identifyImages, readAttachment } from './attachment-files.js';
 import { installAttachmentInput } from './attachment-input.js';
 
-/** @typedef {import('../lib/store.js').AppState} AppState */
+/** @typedef {import('../lib/state.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').Attachment} Attachment */
 /** @typedef {import('../../../protocol.js').Skill} Skill */
 /** @typedef {import('../lib/transcript.js').Transcript} Transcript */
@@ -69,18 +70,11 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       tabindex: -1,
     })
   );
-  const attach = /** @type {HTMLButtonElement} */ (
-    make(
-      'button',
-      {
-        type: 'button',
-        class: 'icon-button',
-        'aria-label': 'Attach images or files',
-        title: 'Attach images or files (or paste or drop them)',
-      },
-      icon('paperclip', ICON_LARGE),
-    )
-  );
+  const attach = iconButton({
+    icon: 'paperclip',
+    label: 'Attach images or files',
+    tooltip: 'Attach images or files (or paste or drop them)',
+  });
   const stop = make(
     'button',
     {

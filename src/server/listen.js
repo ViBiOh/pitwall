@@ -1,56 +1,20 @@
-import { chmod, lstat, mkdir, stat, unlink } from 'node:fs/promises';
+import { chmod, lstat, stat, unlink } from 'node:fs/promises';
 import { connect } from 'node:net';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname } from 'node:path';
 import {
-  GROUP_OTHER_ACCESS,
   GROUP_OTHER_WRITE,
   LOOPBACK_HOST,
-  PRIVATE_DIR_MODE,
   PRIVATE_FILE_MODE,
   SOCKET_UMASK,
   STICKY_BIT,
   SUN_PATH_BYTES_DARWIN,
   SUN_PATH_BYTES_OTHER,
 } from './constants.js';
+import { isErrno } from './errors.js';
 
 /** @param {string} platform */
 const socketPathLimit = (platform) =>
   (platform === 'darwin' ? SUN_PATH_BYTES_DARWIN : SUN_PATH_BYTES_OTHER) - 1;
-
-/**
- * @param {string} first the topmost directory that mkdir created
- * @param {string} dir the deepest one
- * @returns {string[]}
- */
-function createdPaths(first, dir) {
-  return relative(first, dir)
-    .split(sep)
-    .filter((part) => part !== '')
-    .reduce((paths, part) => [...paths, join(paths.at(-1) ?? first, part)], [first]);
-}
-
-/**
- * @param {string} dir
- * @param {{warn: (message: string) => void}} [log]
- */
-export async function ensurePrivateDir(dir, log) {
-  const first = await mkdir(dir, { recursive: true, mode: PRIVATE_DIR_MODE });
-  if (first !== undefined) {
-    // The mode is cut by the umask and some file systems ignore it, so every directory that was
-    // just created, the parents of an instance directory included, is set again
-    for (const created of createdPaths(first, dir)) {
-      await chmod(created, PRIVATE_DIR_MODE);
-    }
-  }
-  const stats = await lstat(dir);
-  if (!stats.isDirectory() || stats.uid !== process.getuid?.()) {
-    throw new Error(`${dir} must be a directory owned by you`);
-  }
-  if ((stats.mode & GROUP_OTHER_ACCESS) !== 0) {
-    await chmod(dir, PRIVATE_DIR_MODE);
-    log?.warn(`tightened permissions on ${dir}`);
-  }
-}
 
 /** @param {string} dir */
 async function assertSafeSocketDir(dir) {
@@ -76,7 +40,7 @@ function isServing(path) {
       resolve(true);
     });
     socket.once('error', (err) => {
-      if (/** @type {NodeJS.ErrnoException} */ (err).code === 'ECONNREFUSED') {
+      if (isErrno(err, 'ECONNREFUSED')) {
         resolve(false);
       } else {
         reject(err);
@@ -91,7 +55,7 @@ async function clearStaleSocket(path) {
   try {
     stats = await lstat(path);
   } catch (err) {
-    if (/** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT') {
+    if (isErrno(err, 'ENOENT')) {
       return;
     }
     throw err;

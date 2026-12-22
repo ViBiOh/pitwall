@@ -1,6 +1,6 @@
 import { UUID_RE } from '../constants.js';
 
-/** @typedef {import('./store.js').Route} Route */
+/** @typedef {import('./state.js').Route} Route */
 
 /**
  * @param {string} hash

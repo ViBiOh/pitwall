@@ -6,7 +6,7 @@ import { all, fakeEvent, focused, installDom } from './dom.js';
 installDom();
 const { make } = await import('../../../src/web/js/ui/dom.js');
 const { closeOnBackdrop, trapTab } = await import('../../../src/web/js/ui/trap.js');
-const { createOverlay, dialogHead } = await import('../../../src/web/js/ui/overlay.js');
+const { createDialog, createOverlay } = await import('../../../src/web/js/ui/overlay.js');
 
 beforeEach(() => {
   installDom();
@@ -140,15 +140,61 @@ describe('closeOnBackdrop', () => {
   });
 });
 
-describe('dialogHead', () => {
-  it('builds a heading and a close button that closes', () => {
+describe('createDialog', () => {
+  /** @param {{closeButton?: boolean}} [options] */
+  function setup({ closeButton } = {}) {
     let closed = 0;
-    const head = dialogHead({ title: 'Clean up', id: 'cleanup-heading', onClose: () => closed++ });
-    assert.equal(head.heading.textContent, 'Clean up');
-    assert.equal(head.heading.getAttribute('id'), 'cleanup-heading');
-    assert.equal(head.closeButton.getAttribute('aria-label'), 'Close');
-    head.closeButton.dispatchEvent(fakeEvent('click'));
-    assert.equal(closed, 1);
+    const dialog = createDialog({
+      name: 'cleanup',
+      title: 'Clean up',
+      className: 'cleanup',
+      kind: 'cleanup',
+      closeButton,
+      onClose: () => closed++,
+      children: [make('p', null, 'body')],
+      onOpen: () => opened++,
+      onHide: () => hidden++,
+    });
+    return { dialog, closed: () => closed };
+  }
+
+  /** @type {number} */
+  let opened;
+  /** @type {number} */
+  let hidden;
+
+  beforeEach(() => {
+    installDom();
+    opened = 0;
+    hidden = 0;
+  });
+
+  it('ties the heading to the dialog and offers a close button that closes', () => {
+    const { dialog, closed } = setup();
+    assert.equal(dialog.heading.textContent, 'Clean up');
+    assert.equal(dialog.heading.getAttribute('id'), 'cleanup-heading');
+    assert.equal(dialog.panel.getAttribute('aria-labelledby'), 'cleanup-heading');
+    assert.equal(dialog.panel.getAttribute('aria-modal'), 'true');
+    assert.equal(dialog.panel.getAttribute('role'), 'dialog');
+    assert.equal(dialog.closeButton?.getAttribute('aria-label'), 'Close');
+    dialog.closeButton?.dispatchEvent(fakeEvent('click'));
+    assert.equal(closed(), 1);
+  });
+
+  it('leaves the close button out on request', () => {
+    const { dialog } = setup({ closeButton: false });
+    assert.equal(dialog.closeButton, null);
+  });
+
+  it('runs the open and hide hooks only for its own kind', () => {
+    const { dialog } = setup();
+    dialog.sync({ kind: 'image', sessionId: 's', uuid: 'u', index: 0, label: 'l' });
+    dialog.sync({ kind: 'cleanup', cwd: null });
+    dialog.sync({ kind: 'cleanup', cwd: null });
+    assert.deepEqual([opened, hidden], [1, 0]);
+    dialog.sync(null);
+    dialog.sync(null);
+    assert.deepEqual([opened, hidden], [1, 1]);
   });
 });
 

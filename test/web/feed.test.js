@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
-import { createFeed } from '../../src/web/js/lib/feed.js';
-import { initialState } from '../../src/web/js/lib/store.js';
-import { event, summary } from './helpers/events.js';
+import { createFeed, pastListKey } from '../../src/web/js/lib/feed.js';
+import { initialState } from '../../src/web/js/lib/state.js';
+import { event, summary } from './helpers/wire-events.js';
 
-/** @typedef {import('../../src/web/js/lib/store.js').Action} Action */
-/** @typedef {import('../../src/web/js/lib/store.js').AppState} AppState */
+/** @typedef {import('../../src/web/js/lib/state.js').Action} Action */
+/** @typedef {import('../../src/web/js/lib/state.js').AppState} AppState */
 
 /** @type {string[]} */
 let log;
@@ -259,7 +259,7 @@ describe('feed sessions', () => {
       'dispatch stream/sessions',
       'announce Claude finished',
       'notify done',
-      'dispatch attention/add',
+      'dispatch attention/added',
       'afterSessions',
     ]);
   });
@@ -269,7 +269,7 @@ describe('feed sessions', () => {
     open = null;
     notifyThrows = true;
     feed.handleFrame(frame('sessions', { sessions: finished, historyRevision: 0 }));
-    assert.deepEqual(types(), ['stream/sessions', 'attention/add']);
+    assert.deepEqual(types(), ['stream/sessions', 'attention/added']);
     assert.ok(log.includes('afterSessions'));
   });
 
@@ -285,7 +285,7 @@ describe('feed sessions', () => {
     state = seen({ sessions: running });
     hidden = true;
     feed.handleFrame(frame('sessions', { sessions: finished, historyRevision: 0 }));
-    assert.deepEqual(types(), ['stream/sessions', 'attention/add']);
+    assert.deepEqual(types(), ['stream/sessions', 'attention/added']);
   });
 
   it('does not notify when notifications are off', () => {
@@ -293,7 +293,7 @@ describe('feed sessions', () => {
     open = null;
     feed.handleFrame(frame('sessions', { sessions: finished, historyRevision: 0 }));
     assert.ok(!log.some((line) => line.startsWith('notify')));
-    assert.deepEqual(types(), ['stream/sessions', 'attention/add']);
+    assert.deepEqual(types(), ['stream/sessions', 'attention/added']);
   });
 
   it('treats the first snapshot as a baseline', () => {
@@ -360,4 +360,24 @@ describe('feed past list', () => {
     send(['s1'], 0);
     assert.equal(past.length, 2);
   });
+});
+
+describe('pastListKey', () => {
+  const live = (/** @type {string} */ sessionId, started = true) => ({ id: sessionId, started });
+  const base = pastListKey([live('a'), live('b')], 3);
+
+  /** @type {Record<string, [Parameters<typeof pastListKey>, boolean]>} */
+  const cases = {
+    'nothing changed': [[[live('a'), live('b')], 3], true],
+    'another client archived or deleted a session': [[[live('a'), live('b')], 4], false],
+    'a session ended or went live': [[[live('a')], 3], false],
+    'the sessions came in another order': [[[live('b'), live('a')], 3], false],
+    'an older server sends no revision': [[[live('a'), live('b')], undefined], false],
+    'a session nothing was sent to came': [[[live('n', false), live('a'), live('b')], 3], true],
+  };
+  for (const [name, [args, same]] of Object.entries(cases)) {
+    it(`${same ? 'keeps' : 'changes'} the key when ${name}`, () => {
+      assert.equal(pastListKey(...args) === base, same);
+    });
+  }
 });

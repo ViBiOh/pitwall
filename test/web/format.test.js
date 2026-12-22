@@ -8,6 +8,7 @@ import {
   duration,
   formatBytes,
   oneLine,
+  recentlyActiveMessage,
   relPath,
   relativeTime,
   resumeCommand,
@@ -270,5 +271,29 @@ describe('resumeCommand', () => {
   };
   for (const [name, [cwd, sessionId]] of Object.entries(refused)) {
     it(`refuses ${name}`, () => assert.equal(resumeCommand(cwd, sessionId), null));
+  }
+});
+
+describe('recentlyActiveMessage', () => {
+  it('names no window while the limits are not loaded', () => {
+    assert.equal(
+      recentlyActiveMessage(null),
+      'This session was recently active, maybe in a terminal.',
+    );
+  });
+
+  /** @type {Record<string, {recentMs: number, window: string}>} */
+  const cases = {
+    'names the window in minutes': { recentMs: 120_000, window: '2 minutes' },
+    'uses the singular for one minute': { recentMs: 60_000, window: '1 minute' },
+    'never reads below one minute': { recentMs: 10_000, window: '1 minute' },
+  };
+  for (const [name, { recentMs, window }] of Object.entries(cases)) {
+    it(name, () => {
+      assert.equal(
+        recentlyActiveMessage(recentMs),
+        `This session was active in the last ${window}, maybe in a terminal.`,
+      );
+    });
   }
 });

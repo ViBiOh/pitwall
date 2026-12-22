@@ -1,16 +1,16 @@
 import { ICON_SMALL } from '../constants.js';
 import { MODE_HINTS, revealInvisible } from '../lib/format.js';
-import { wrapIndex } from '../lib/listbox.js';
 import { filterChoices, indexOfTyped, isProjectSearch, pickerChoices } from '../lib/picker.js';
 import { knownDirectories, newSessionCwd } from '../lib/selectors.js';
 import { withIcon } from './choice-select.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
-import { markActive, optionRow } from './listbox.js';
+import { arrowTarget, comboboxInput, markActive, optionRow, optionRows } from './listbox.js';
 import { createModeSelect } from './mode-select.js';
-import { createOverlay, dialogHead } from './overlay.js';
+import { createBusy } from './guards.js';
+import { createDialog } from './overlay.js';
 
-/** @typedef {import('../lib/store.js').AppState} AppState */
+/** @typedef {import('../lib/state.js').AppState} AppState */
 /** @typedef {import('../lib/picker.js').Choice} Choice */
 /** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
 
@@ -23,23 +23,15 @@ const LIST_ID = 'picker-list';
  * @param {(mode: PermissionMode) => void} deps.onMode
  */
 export function createPicker({ onCancel, onStart, onMode }) {
-  const input = /** @type {HTMLInputElement} */ (
-    make('input', {
-      type: 'text',
-      id: 'picker-path',
-      class: 'path-input',
-      name: 'directory',
-      role: 'combobox',
-      placeholder: 'Project name or /path/to/directory',
-      autocomplete: 'off',
-      spellcheck: false,
-      'aria-autocomplete': 'list',
-      'aria-expanded': 'true',
-      'aria-controls': LIST_ID,
-      'aria-describedby': 'picker-note',
-    })
-  );
-  const error = make('p', { class: 'picker-error', role: 'alert', hidden: true });
+  const input = comboboxInput({
+    listId: LIST_ID,
+    id: 'picker-path',
+    className: 'path-input',
+    name: 'directory',
+    placeholder: 'Project name or /path/to/directory',
+    describedBy: 'picker-note',
+  });
+  const error = make('p', { class: 'dialog-error', role: 'alert', hidden: true });
   const note = make(
     'p',
     { class: 'picker-note muted', id: 'picker-note', hidden: true },
@@ -62,30 +54,29 @@ export function createPicker({ onCancel, onStart, onMode }) {
     make('button', { type: 'submit', class: 'primary' }, 'Start')
   );
   const cancel = make('button', { type: 'button', class: 'secondary' }, 'Cancel');
-  const head = dialogHead({ title: 'New session', id: 'picker-heading', onClose: onCancel });
-  const form = make(
-    'form',
-    {
-      class: 'dialog picker',
-      role: 'dialog',
-      'aria-modal': 'true',
-      'aria-labelledby': 'picker-heading',
-    },
-    head.el,
-    make(
-      'label',
-      { class: 'field-label', for: 'picker-path' },
-      'Search projects or enter a directory',
-    ),
-    input,
-    note,
-    error,
-    choices,
-    make('label', { class: 'field-label' }, 'Permission mode', withIcon('mode', modeSelect.el)),
-    hint,
-    make('div', { class: 'picker-actions' }, cancel, submit),
-  );
-  const overlay = createOverlay({ panel: form, onClose: onCancel, keepFocus: () => handedOff });
+  const dialog = createDialog({
+    name: 'picker',
+    className: 'picker',
+    tag: 'form',
+    title: 'New session',
+    onClose: onCancel,
+    keepFocus: () => handedOff,
+    children: [
+      make(
+        'label',
+        { class: 'field-label', for: 'picker-path' },
+        'Search projects or enter a directory',
+      ),
+      input,
+      note,
+      error,
+      choices,
+      make('label', { class: 'field-label' }, 'Permission mode', withIcon('mode', modeSelect.el)),
+      hint,
+      make('div', { class: 'dialog-actions' }, cancel, submit),
+    ],
+  });
+  const busy = createBusy({ form: dialog.panel, submit });
 
   /** @type {{favorites: Choice[], recent: Choice[]}} */
   let listed = { favorites: [], recent: [] };
@@ -93,7 +84,6 @@ export function createPicker({ onCancel, onStart, onMode }) {
   let shown = [];
   let active = -1;
   let listKey = '';
-  let starting = false;
   let handedOff = false;
 
   /** @param {string} message */
@@ -109,18 +99,14 @@ export function createPicker({ onCancel, onStart, onMode }) {
       fail('Enter a directory');
       return;
     }
-    if (starting) {
+    if (busy.active) {
       return;
     }
-    starting = true;
-    submit.disabled = true;
-    form.setAttribute('aria-busy', 'true');
+    busy.begin();
     error.hidden = true;
     handedOff = true;
     const complaint = await onStart(path);
-    starting = false;
-    submit.disabled = false;
-    form.removeAttribute('aria-busy');
+    busy.end();
     if (complaint !== null) {
       handedOff = false;
       fail(complaint);
@@ -128,7 +114,7 @@ export function createPicker({ onCancel, onStart, onMode }) {
   }
 
   function syncActive() {
-    markActive(input, Array.from(choices.querySelectorAll('li')), active);
+    markActive(input, optionRows(choices), active);
     note.hidden = active !== -1 || input.value.trim() === '';
   }
 
@@ -203,22 +189,16 @@ export function createPicker({ onCancel, onStart, onMode }) {
     syncActive();
   }
 
-  form.addEventListener('submit', (event) => {
+  dialog.panel.addEventListener('submit', (event) => {
     event.preventDefault();
     start();
   });
   input.addEventListener('keydown', (event) => {
-    if ((event.key !== 'ArrowDown' && event.key !== 'ArrowUp') || event.isComposing) {
-      return;
+    const target = arrowTarget(event, active, shown.length);
+    if (target !== null) {
+      active = target;
+      syncActive();
     }
-    event.preventDefault();
-    if (shown.length === 0) {
-      return;
-    }
-    const step = event.key === 'ArrowDown' ? 1 : -1;
-    active =
-      active === -1 && step === -1 ? shown.length - 1 : wrapIndex(active, step, shown.length);
-    syncActive();
   });
   input.addEventListener('input', () => {
     error.hidden = true;
@@ -238,13 +218,13 @@ export function createPicker({ onCancel, onStart, onMode }) {
   }
 
   return {
-    el: overlay.el,
+    el: dialog.el,
     /**
      * @param {AppState} state
      * @param {boolean} visible
      */
     update(state, visible) {
-      const change = overlay.toggle(visible);
+      const change = dialog.toggle(visible);
       if (visible) {
         const { info } = state;
         listed = pickerChoices({

@@ -17,8 +17,7 @@ import {
   matchesSignature,
 } from '../../src/server/images.js';
 import { startTestApp } from '../helpers/app.js';
-import { createFakeAgent } from '../helpers/fake-agent.js';
-import { rawExchange } from '../helpers/http.js';
+import { LOCAL_HOST, rawExchange } from '../helpers/http.js';
 import { attachment, imageBytes } from '../helpers/images.js';
 
 const MEDIA_TYPES = /** @type {const} */ (['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
@@ -84,9 +83,7 @@ test('metadata is the media type and the decoded size', () => {
 
 /** @param {import('node:test').TestContext} t */
 async function start(t) {
-  const fake = createFakeAgent();
-  const app = await startTestApp(t, { agent: fake.agent });
-  return { ...fake, ...app };
+  return startTestApp(t);
 }
 
 /**
@@ -250,8 +247,8 @@ test('the largest allowed request fits the body limit and anything bigger is 413
 
   const head = [
     `POST /api/sessions/${sessionId}/messages HTTP/1.1`,
-    'Host: localhost:33044',
-    'Origin: http://localhost:33044',
+    `Host: ${LOCAL_HOST}`,
+    `Origin: http://${LOCAL_HOST}`,
     `Authorization: Bearer ${ctx.token}`,
     'Content-Type: application/json',
     `Content-Length: ${MAX_ATTACHMENT_BODY_BYTES + 1}`,
@@ -268,8 +265,8 @@ test('the larger body limit applies to image routes only', async (t) => {
   for (const path of [`/api/sessions/${sessionId}/mode`, `/api/sessions/${sessionId}/interrupt`]) {
     const head = [
       `POST ${path} HTTP/1.1`,
-      'Host: localhost:33044',
-      'Origin: http://localhost:33044',
+      `Host: ${LOCAL_HOST}`,
+      `Origin: http://${LOCAL_HOST}`,
       `Authorization: Bearer ${ctx.token}`,
       'Content-Type: application/json',
       `Content-Length: ${MAX_BODY_BYTES + 1}`,

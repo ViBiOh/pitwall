@@ -3,48 +3,32 @@ import { describe, it } from 'node:test';
 
 import {
   cleanupCap,
-  enteredUnstarted,
-  goneUnstarted,
-  isUnstarted,
   hasModal,
   isBusy,
   knownDirectories,
-  leftUnstarted,
   listedSessions,
-  needsNewStream,
   newSessionCwd,
   openCwd,
   openOverlays,
+  openSessionId,
   openSummary,
-  pastListKey,
   serverProjects,
   shownTranscript,
-  unstartedIds,
 } from '../../src/web/js/lib/selectors.js';
-import { initialState } from '../../src/web/js/lib/store.js';
+import { initialState } from '../../src/web/js/lib/state.js';
 import { emptyTranscript } from '../../src/web/js/lib/transcript.js';
-import { summary } from './helpers/events.js';
+import { summary } from './helpers/wire-events.js';
 import { LIMITS } from './helpers/limits.js';
+import { serverInfo } from './helpers/server-info.js';
 
-/** @typedef {import('../../src/web/js/lib/store.js').AppState} AppState */
+/** @typedef {import('../../src/web/js/lib/state.js').AppState} AppState */
 
-/** @type {import('../../src/protocol.js').ServerInfo} */
-const info = {
-  version: '1',
-  host: 'devbox',
-  name: 'devbox',
-  remote: null,
-  platform: 'linux',
+const info = serverInfo({
   root: '/w',
   defaultCwd: '/w/default',
   favorites: [{ label: 'Tunnel', path: '/w/tunnel' }],
   projects: ['/w/recent'],
-  permissionModes: ['default'],
-  defaultPermissionMode: 'default',
-  defaultEffort: 'medium',
-  limits: LIMITS,
-  themes: [],
-};
+});
 
 /**
  * @param {Partial<AppState>} [overrides]
@@ -99,32 +83,6 @@ describe('openCwd', () => {
   };
   for (const [name, [overrides, want]] of Object.entries(cases)) {
     it(name, () => assert.equal(openCwd(state(overrides)), want));
-  }
-});
-
-describe('needsNewStream', () => {
-  /** @typedef {Parameters<typeof needsNewStream>} StreamArgs */
-  /** @type {StreamArgs[0]} */
-  const steady = { open: true, sessionId: 'a', trace: false, gone: false };
-  /** @type {StreamArgs[1]} */
-  const same = { sessionId: 'a', trace: false };
-  /** @type {Record<string, [StreamArgs[0], StreamArgs[1], string[], boolean]>} */
-  const cases = {
-    'nothing changed': [steady, same, ['a'], false],
-    'no stream yet': [{ ...steady, open: false }, same, [], true],
-    'another session on screen': [steady, { ...same, sessionId: 'b' }, ['a', 'b'], true],
-    'trace toggled': [steady, { ...same, trace: true }, ['a'], true],
-    'gone and still gone': [{ ...steady, gone: true }, same, [], false],
-    'gone, then resumed': [{ ...steady, gone: true }, same, ['a'], true],
-    'home view after a gone session': [
-      { ...steady, sessionId: null, gone: true },
-      { sessionId: null, trace: false },
-      ['a'],
-      false,
-    ],
-  };
-  for (const [name, [current, wanted, liveIds, want]] of Object.entries(cases)) {
-    it(name, () => assert.equal(needsNewStream(current, wanted, liveIds), want));
   }
 });
 
@@ -191,26 +149,6 @@ describe('newSessionCwd', () => {
   });
 });
 
-describe('pastListKey', () => {
-  const live = (/** @type {string} */ sessionId, started = true) => ({ id: sessionId, started });
-  const base = pastListKey([live('a'), live('b')], 3);
-
-  /** @type {Record<string, [Parameters<typeof pastListKey>, boolean]>} */
-  const cases = {
-    'nothing changed': [[[live('a'), live('b')], 3], true],
-    'another client archived or deleted a session': [[[live('a'), live('b')], 4], false],
-    'a session ended or went live': [[[live('a')], 3], false],
-    'the sessions came in another order': [[[live('b'), live('a')], 3], false],
-    'an older server sends no revision': [[[live('a'), live('b')], undefined], false],
-    'a session nothing was sent to came': [[[live('n', false), live('a'), live('b')], 3], true],
-  };
-  for (const [name, [args, same]] of Object.entries(cases)) {
-    it(`${same ? 'keeps' : 'changes'} the key when ${name}`, () => {
-      assert.equal(pastListKey(...args) === base, same);
-    });
-  }
-});
-
 describe('cleanupCap', () => {
   it('is what the server allows one cleanup to act on', () => {
     assert.equal(cleanupCap(state()), LIMITS.cleanupMaxSessions);
@@ -229,79 +167,6 @@ describe('listedSessions', () => {
       ['a'],
     );
   });
-});
-
-describe('isUnstarted and unstartedIds', () => {
-  const sessions = [summary({ id: 'a' }), summary({ id: 'n', started: false })];
-
-  /** @type {Record<string, [string, boolean]>} */
-  const cases = {
-    'one nothing was sent to': ['n', true],
-    'one that started': ['a', false],
-    'one that is not live': ['p', false],
-  };
-  for (const [name, [sessionId, want]] of Object.entries(cases)) {
-    it(name, () => assert.equal(isUnstarted(state({ sessions }), sessionId), want));
-  }
-
-  it('lists the ones nothing was sent to', () => {
-    assert.deepEqual(unstartedIds(state({ sessions })), new Set(['n']));
-  });
-});
-
-describe('leftUnstarted', () => {
-  const sessions = [summary({ id: 'a' }), summary({ id: 'n', started: false })];
-  /** @type {Record<string, [import('../../src/web/js/lib/store.js').Route, import('../../src/web/js/lib/store.js').Route, string|null]>} */
-  const cases = {
-    'leaving one nothing was sent to': [
-      { view: 'session', id: 'n' },
-      { view: 'session', id: 'a' },
-      'n',
-    ],
-    'going home from it': [{ view: 'session', id: 'n' }, { view: 'home' }, 'n'],
-    'staying on it': [{ view: 'session', id: 'n' }, { view: 'session', id: 'n' }, null],
-    'leaving one that started': [{ view: 'session', id: 'a' }, { view: 'home' }, null],
-    'leaving a past session': [{ view: 'session', id: 'p' }, { view: 'home' }, null],
-    'leaving home': [{ view: 'home' }, { view: 'session', id: 'n' }, null],
-  };
-  for (const [name, [route, next, want]] of Object.entries(cases)) {
-    it(name, () => assert.equal(leftUnstarted(state({ route, sessions }), next), want));
-  }
-});
-
-describe('enteredUnstarted', () => {
-  const sessions = [summary({ id: 'a' }), summary({ id: 'n', started: false })];
-  /** @type {Record<string, [import('../../src/web/js/lib/store.js').Route, import('../../src/web/js/lib/store.js').Route, string|null]>} */
-  const cases = {
-    'opening one nothing was sent to': [{ view: 'home' }, { view: 'session', id: 'n' }, 'n'],
-    'coming from another session': [
-      { view: 'session', id: 'a' },
-      { view: 'session', id: 'n' },
-      'n',
-    ],
-    'staying on it': [{ view: 'session', id: 'n' }, { view: 'session', id: 'n' }, null],
-    'opening one that started': [{ view: 'home' }, { view: 'session', id: 'a' }, null],
-    'going home': [{ view: 'session', id: 'n' }, { view: 'home' }, null],
-  };
-  for (const [name, [route, next, want]] of Object.entries(cases)) {
-    it(name, () => assert.equal(enteredUnstarted(state({ route, sessions }), next), want));
-  }
-});
-
-describe('goneUnstarted', () => {
-  /** @type {Record<string, [Partial<AppState>, boolean]>} */
-  const cases = {
-    'the one on screen, gone': [{ route: { view: 'session', id: 'n' } }, true],
-    'the one on screen, still listed': [
-      { route: { view: 'session', id: 'n' }, sessions: [summary({ id: 'n', started: false })] },
-      false,
-    ],
-    'another one, gone': [{ route: { view: 'session', id: 'a' } }, false],
-    'home on screen': [{ route: { view: 'home' } }, false],
-  };
-  for (const [name, [overrides, want]] of Object.entries(cases)) {
-    it(name, () => assert.equal(goneUnstarted(state(overrides), new Set(['n'])), want));
-  }
 });
 
 describe('openSummary', () => {
@@ -403,5 +268,16 @@ describe('hasModal', () => {
   };
   for (const [name, [overlays, want]] of Object.entries(cases)) {
     it(name, () => assert.equal(hasModal(overlays), want));
+  }
+});
+
+describe('openSessionId', () => {
+  /** @type {Record<string, [import('../../src/web/js/lib/state.js').Route, string|null]>} */
+  const cases = {
+    'a session on screen': [{ view: 'session', id: 'a' }, 'a'],
+    'the home view': [{ view: 'home' }, null],
+  };
+  for (const [name, [route, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(openSessionId(state({ route })), want));
   }
 });

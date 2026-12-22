@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
-import {
-  LOG_FILE_NAME,
-  LOG_FILE_RETRY_MAX_MS,
-  LOG_FILE_RETRY_MS,
-} from '../../src/server/constants.js';
-import { logFilePath, openLogFile } from '../../src/server/log-file.js';
+import { LOG_FILE_RETRY_MAX_MS, LOG_FILE_RETRY_MS } from '../../src/server/constants.js';
+import { openLogFile } from '../../src/server/log-file.js';
+import { statePaths } from '../../src/server/state-paths.js';
 import { makeTmpDir } from '../helpers/tmp.js';
 
 /** @param {import('node:test').TestContext} t */
@@ -16,7 +13,7 @@ async function setup(t) {
   const dir = await makeTmpDir(t);
   /** @type {unknown[]} */
   const errors = [];
-  const path = join(dir, LOG_FILE_NAME);
+  const path = statePaths(dir).log;
   /** @param {{maxBytes?: number, keep?: number, now?: () => number}} [options] */
   const open = (options = {}) => {
     const file = openLogFile(path, { onError: (err) => errors.push(err), ...options });
@@ -25,10 +22,6 @@ async function setup(t) {
   };
   return { dir, path, errors, open };
 }
-
-test('the log path sits in the state directory', () => {
-  assert.equal(logFilePath('/state'), '/state/pitwall.log');
-});
 
 test('lines are appended to a private file, across reopens', async (t) => {
   const { path, errors, open } = await setup(t);
@@ -57,9 +50,9 @@ test('the file rotates by size and keeps a bounded number of older files', async
     file.write(`${String(i).repeat(29)}\n`);
   }
   assert.deepEqual((await readdir(dir)).sort(), [
-    LOG_FILE_NAME,
-    `${LOG_FILE_NAME}.1`,
-    `${LOG_FILE_NAME}.2`,
+    basename(path),
+    `${basename(path)}.1`,
+    `${basename(path)}.2`,
   ]);
   const read = async (/** @type {string} */ name) =>
     (await readFile(name, 'utf8')).split('\n').filter(Boolean);
@@ -111,8 +104,8 @@ test('a symlink or a directory in place of the file is refused and nothing is wr
   assert.equal(errors.length, 1);
 
   const other = await makeTmpDir(t);
-  await mkdir(join(other, LOG_FILE_NAME));
-  const second = openLogFile(join(other, LOG_FILE_NAME), { onError: (err) => errors.push(err) });
+  await mkdir(statePaths(other).log);
+  const second = openLogFile(statePaths(other).log, { onError: (err) => errors.push(err) });
   second.write('never\n');
   assert.equal(errors.length, 2);
 });

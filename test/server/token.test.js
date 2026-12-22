@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ensurePrivateDir } from '../../src/server/listen.js';
 import { isAuthorized, loadToken, resolveToken } from '../../src/server/token.js';
 import { makeTmpDir } from '../helpers/tmp.js';
+import { createRecordingLogger } from '../helpers/log.js';
 
 const TOKEN = 'A'.repeat(43);
 
@@ -61,11 +61,8 @@ test('loadOrCreateToken tightens a group readable file and warns', async (t) => 
   const dir = await makeTmpDir(t);
   const token = await loadOrCreateToken(dir);
   await chmod(join(dir, 'token'), 0o640);
-  const warnings = [];
-  assert.equal(
-    await loadOrCreateToken(dir, { log: { warn: (line) => warnings.push(line) } }),
-    token,
-  );
+  const { log, warnings } = createRecordingLogger();
+  assert.equal(await loadOrCreateToken(dir, { log }), token);
   assert.equal((await stat(join(dir, 'token'))).mode & 0o777, 0o600);
   assert.equal(warnings.length, 1);
 });
@@ -90,24 +87,6 @@ test('the token file holds the token followed by a newline', async (t) => {
   const dir = await makeTmpDir(t);
   const token = await loadOrCreateToken(dir);
   assert.equal(await readFile(join(dir, 'token'), 'utf8'), `${token}\n`);
-});
-
-test('ensurePrivateDir creates a 0700 directory and tightens an open one', async (t) => {
-  const root = await makeTmpDir(t);
-  const dir = join(root, 'a', 'state');
-  await ensurePrivateDir(dir);
-  assert.equal((await stat(dir)).mode & 0o777, 0o700);
-  await chmod(dir, 0o755);
-  const warnings = [];
-  await ensurePrivateDir(dir, { warn: (line) => warnings.push(line) });
-  assert.equal((await stat(dir)).mode & 0o777, 0o700);
-  assert.equal(warnings.length, 1);
-});
-
-test('ensurePrivateDir refuses a path that is not a directory', async (t) => {
-  const root = await makeTmpDir(t);
-  await writeFile(join(root, 'file'), '');
-  await assert.rejects(ensurePrivateDir(join(root, 'file')));
 });
 
 test('persist leaves no temporary file when the token file cannot be replaced', async (t) => {

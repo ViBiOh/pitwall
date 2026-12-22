@@ -1,96 +1,40 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import { describe, it } from 'node:test';
 
-import { event, resetCounter, summary, task } from '../helpers/events.js';
-import { all, installDom, one } from './dom.js';
+import { event, summary } from '../helpers/wire-events.js';
+import { installDom, one } from './dom.js';
 import { run, sessionState, unstartedState } from './state.js';
 import { transcriptFromEvents } from '../../../src/web/js/lib/transcript.js';
+import {
+  calls,
+  earlier,
+  notices,
+  pill,
+  replayed,
+  rows,
+  scrollUp,
+  scroller,
+  setupTranscriptView,
+  view,
+  withEvents,
+  working,
+} from './transcript-harness.js';
 
 installDom();
-
-const isColoured = (/** @type {any} */ node) => node.className.startsWith('syn-');
-const { createTranscriptView } = await import('../../../src/web/js/ui/transcript-view.js');
-const { STREAMING_RENDER_MS, TRANSCRIPT_RENDER_WINDOW, TRANSCRIPT_SHOW_EARLIER } =
+const { TRANSCRIPT_RENDER_WINDOW, TRANSCRIPT_SHOW_EARLIER } =
   await import('../../../src/web/js/constants.js');
 
-/** @typedef {import('../../../src/web/js/lib/store.js').AppState} AppState */
-/** @typedef {import('../../../src/web/js/lib/store.js').Action} Action */
+/** @typedef {import('../../../src/web/js/lib/state.js').AppState} AppState */
+/** @typedef {import('../../../src/web/js/lib/state.js').Action} Action */
 /** @typedef {import('../../../src/protocol.js').SessionEvent} SessionEvent */
 
-/** @type {string[]} */
-let calls;
-/** @type {ReturnType<typeof createTranscriptView>} */
-let view;
-
-/**
- * @param {SessionEvent[]} events
- * @param {AppState} [start]
- * @param {string} [sessionId]
- * @returns {AppState}
- */
-const withEvents = (events, start = sessionState(), sessionId = 's1') =>
-  run(
-    [
-      {
-        type: 'stream/events',
-        sessionId,
-        entries: events.map((entry) => ({ event: entry, frameId: `f${entry.seq}` })),
-      },
-    ],
-    start,
-  );
-
-/**
- * The stream has sent all of the session's history
- * @param {AppState} state
- */
-const replayed = (state) => run([{ type: 'stream/replayed', sessionId: 's1' }], state);
-
-/** @param {number} count */
-const notices = (count) =>
-  Array.from({ length: count }, (_slot, index) =>
-    event('notice', { level: 'info', text: `note ${index}` }),
-  );
-
-const items = () => one(view.el, '.items');
-const rows = () => all(items(), 'div');
-const earlier = () => one(view.el, '.show-earlier');
-const working = () => one(view.el, '.working');
-const pill = () => one(view.el, '.new-pill');
-const scroller = () => one(view.el, '.transcript');
-
-beforeEach(() => {
-  installDom();
-  resetCounter();
-  calls = [];
-  view = createTranscriptView({
-    actions: {
-      newSession: () => calls.push('new'),
-      openSession: (sessionId) => calls.push(`open ${sessionId}`),
-      retryHistory: (sessionId) => calls.push(`retry ${sessionId}`),
-      openImage: (sessionId, uuid, index, label) =>
-        calls.push(`image ${sessionId} ${uuid} ${index} ${label}`),
-      fork: async (sessionId, upToMessageId) => {
-        calls.push(`fork ${sessionId} ${upToMessageId}`);
-      },
-      writeShellCommand: (command) => calls.push(`shell ${command}`),
-    },
-  });
-});
-
-afterEach(() => mock.timers.reset());
-
-/** The reader scrolls away from the bottom */
-function scrollUp() {
-  scroller().scrollTop = 0;
-  scroller().dispatchEvent(/** @type {any} */ ({ type: 'scroll' }));
-}
+setupTranscriptView();
 
 describe('transcript view screens', () => {
   it('offers a new session and the recent ones on the home view', () => {
     const state = run(
       [
-        { type: 'route/changed', route: { view: 'home' } },
+        { type: 'route/changed', value: { view: 'home' } },
         {
           type: 'past/loaded',
           cwd: null,
@@ -131,8 +75,8 @@ describe('transcript view screens', () => {
       view.update(
         run(
           [
-            { type: 'route/changed', route: { view: 'home' } },
-            { type: 'theme/changed', theme },
+            { type: 'route/changed', value: { view: 'home' } },
+            { type: 'theme/changed', value: theme },
           ],
           sessionState(),
         ),
@@ -158,7 +102,7 @@ describe('transcript view screens', () => {
 
   it('shows loading for a past session that is not loaded yet', () => {
     view.update(
-      run([{ type: 'route/changed', route: { view: 'session', id: 'p9' } }], sessionState()),
+      run([{ type: 'route/changed', value: { view: 'session', id: 'p9' } }], sessionState()),
     );
     assert.match(working().textContent, /Loading/);
   });
@@ -167,7 +111,7 @@ describe('transcript view screens', () => {
     view.update(
       run(
         [
-          { type: 'route/changed', route: { view: 'session', id: 'p9' } },
+          { type: 'route/changed', value: { view: 'session', id: 'p9' } },
           { type: 'history/loading', sessionId: 'p9' },
           { type: 'history/loaded', sessionId: 'p9', value: { error: 'Could not read it' } },
         ],
@@ -177,279 +121,6 @@ describe('transcript view screens', () => {
     assert.match(working().textContent, /Could not read it/);
     one(working(), 'button').click();
     assert.deepEqual(calls, ['retry p9']);
-  });
-});
-
-describe('transcript view items', () => {
-  it('renders the user message, the answer, a notice and the end of the turn', () => {
-    view.update(
-      withEvents([
-        event('user', { uuid: 'u1', text: 'hello there' }),
-        event('text', { blockId: 'b1', parentToolUseId: null, uuid: 'a1', text: 'general reply' }),
-        event('notice', { level: 'warn', text: 'careful now' }),
-        event('turn_end', {
-          ok: true,
-          subtype: 'success',
-          durationMs: 1500,
-          costUsd: 0.1,
-          numTurns: 1,
-          errors: [],
-        }),
-      ]),
-    );
-    const text = items().textContent;
-    assert.match(text, /hello there/);
-    assert.match(text, /general reply/);
-    assert.match(text, /careful now/);
-    assert.match(text, /Done in 1\.5 s/);
-  });
-
-  /** @type {Map<string, {fields: Record<string, unknown>, want: string}>} */
-  const turns = new Map([
-    [
-      'an interrupted turn',
-      { fields: { ok: false, subtype: 'interrupted', errors: [] }, want: 'Interrupted' },
-    ],
-    [
-      'a failed turn',
-      {
-        fields: { ok: false, subtype: 'error_during_execution', errors: ['boom'] },
-        want: 'Error: boom',
-      },
-    ],
-    [
-      'a failed turn without a message',
-      {
-        fields: { ok: false, subtype: 'error_max_turns', errors: [] },
-        want: 'Error: error_max_turns',
-      },
-    ],
-  ]);
-  for (const [name, { fields, want }] of turns) {
-    it(`labels ${name}`, () => {
-      view.update(
-        withEvents([event('turn_end', { durationMs: 1, costUsd: 0, numTurns: 1, ...fields })]),
-      );
-      assert.equal(one(items(), '.turn-meta').textContent, want);
-    });
-  }
-
-  it('shows the tasks still running after the latest turn only', () => {
-    const turn = (/** @type {string} */ tag) =>
-      event('turn_end', {
-        ok: true,
-        subtype: 'success',
-        durationMs: 1,
-        costUsd: 0,
-        numTurns: 1,
-        errors: [],
-        tag,
-      });
-    const state = run(
-      [
-        {
-          type: 'stream/sessions',
-          sessions: [summary({ status: 'background', backgroundTasks: 2 })],
-        },
-      ],
-      withEvents([turn('one'), turn('two')]),
-    );
-    view.update(state);
-    assert.equal(all(items(), '.turn-background').length, 1);
-  });
-
-  it('shows a tool as running in the background until its task leaves the list', () => {
-    const launched = withEvents([
-      event('tool_use', {
-        toolUseId: 't1',
-        parentToolUseId: null,
-        uuid: 'u1',
-        name: 'Agent',
-        input: { description: 'Explore', prompt: 'look' },
-      }),
-      event('tool_result', {
-        toolUseId: 't1',
-        uuid: 'r1',
-        isError: false,
-        text: 'launched',
-        patch: null,
-        backgroundTaskId: 'a1',
-      }),
-    ]);
-    const running = run(
-      [
-        {
-          type: 'stream/tasks',
-          sessionId: 's1',
-          tasks: [task({ taskId: 'a1', kind: 'subagent' })],
-        },
-      ],
-      launched,
-    );
-    view.update(running);
-    const shown = one(items(), '.tool-card');
-    assert.ok(shown.classList.contains('tool-background'));
-    view.update(run([{ type: 'stream/tasks', sessionId: 's1', tasks: [] }], running));
-    assert.ok(one(items(), '.tool-card').classList.contains('tool-done'));
-  });
-
-  it('shows hidden characters in a user message exactly as typed, as plain text', () => {
-    view.update(withEvents([event('user', { uuid: 'u1', text: '<b>bold</b> & more' })]));
-    assert.equal(one(items(), '.bubble-text').textContent, '<b>bold</b> & more');
-    assert.equal(items().querySelector('b'), null);
-  });
-
-  it('makes the links of a user message open in a new tab', () => {
-    view.update(
-      withEvents([event('user', { uuid: 'u1', text: 'read https://example.com/doc first' })]),
-    );
-    const link = one(one(items(), '.bubble-text'), 'a');
-    assert.equal(link.getAttribute('href'), 'https://example.com/doc');
-    assert.equal(link.getAttribute('target'), '_blank');
-    assert.equal(link.getAttribute('rel'), 'noopener noreferrer');
-    assert.equal(one(items(), '.bubble-text').textContent, 'read https://example.com/doc first');
-  });
-
-  it('shows the code a user message holds as code, the rest as typed', () => {
-    view.update(
-      withEvents([
-        event('user', {
-          uuid: 'u1',
-          text: 'why does `npm test` fail?\n```bash\nnpm test -- --watch\n```\nthanks',
-        }),
-      ]),
-    );
-    const bubble = one(items(), '.bubble-text');
-    assert.equal(all(bubble, 'code')[0].textContent, 'npm test');
-    const block = one(bubble, 'pre.bubble-code');
-    assert.equal(block.textContent, 'npm test -- --watch');
-    assert.ok(all(block, '.syn-function').length > 0);
-    assert.equal(bubble.textContent, 'why does npm test fail?npm test -- --watchthanks');
-  });
-
-  /** @param {Record<string, unknown>} fields */
-  const shellResult = (fields) =>
-    event('shell_result', {
-      uuid: 'c1',
-      stdout: '',
-      stderr: '',
-      exitCode: 0,
-      signal: null,
-      timedOut: false,
-      cancelled: false,
-      truncated: false,
-      durationMs: 1500,
-      ...fields,
-    });
-  const command = () => event('shell', { uuid: 'c1', command: 'ls <dir>' });
-  /** @type {Record<string, {events: SessionEvent[], meta: string, status: string, stdout?: string, stderr?: string}>} */
-  const shellCases = {
-    'a command that waits or runs': {
-      events: [command()],
-      meta: 'Queued or running',
-      status: 'running',
-    },
-    'a command that worked': {
-      events: [command(), shellResult({ stdout: 'a.txt\n<b>' })],
-      meta: '1.5 s',
-      status: 'done',
-      stdout: 'a.txt\n<b>',
-    },
-    'a failed command with stderr': {
-      events: [command(), shellResult({ stderr: 'no such dir', exitCode: 2 })],
-      meta: 'Exit code 2',
-      status: 'error',
-      stderr: 'no such dir',
-    },
-    'a timeout with cut output': {
-      events: [
-        command(),
-        shellResult({
-          stdout: 'x',
-          timedOut: true,
-          exitCode: null,
-          truncated: true,
-          durationMs: 120_000,
-        }),
-      ],
-      meta: 'Timed out after 2m 0s · Output truncated',
-      status: 'error',
-      stdout: 'x',
-    },
-    'a cancelled command': {
-      events: [command(), shellResult({ cancelled: true, exitCode: null })],
-      meta: 'Cancelled',
-      status: 'error',
-    },
-    'a command killed by a signal': {
-      events: [command(), shellResult({ signal: 'SIGKILL', exitCode: null })],
-      meta: 'Ended by SIGKILL · No output',
-      status: 'error',
-    },
-  };
-  for (const [name, { events, meta, status, stdout, stderr }] of Object.entries(shellCases)) {
-    it(`shows ${name} as the user's own action`, () => {
-      view.update(withEvents(events));
-      const card = one(one(items(), '.msg-shell'), '.shell-card');
-      assert.equal(one(card, '.shell-command').textContent, '!ls <dir>');
-      assert.ok(all(one(card, '.shell-command'), 'span').some(isColoured));
-      assert.equal(one(card, '.shell-meta').textContent, meta);
-      assert.ok(one(card, '.tool-status').classList.contains(`status-${status}`));
-      const outputs = all(card, 'pre.shell-output');
-      assert.deepEqual(
-        outputs.map((pre) => [pre.classList.contains('shell-stderr'), pre.textContent]),
-        [...(stdout ? [[false, stdout]] : []), ...(stderr ? [[true, stderr]] : [])],
-      );
-      assert.equal(items().querySelector('.tool-card'), null);
-      assert.equal(card.querySelector('b'), null);
-    });
-  }
-
-  it('says a past command without a result has none recorded', () => {
-    const ended = run(
-      [
-        { type: 'stream/sessions', sessions: [] },
-        { type: 'history/loading', sessionId: 's1' },
-        {
-          type: 'history/loaded',
-          sessionId: 's1',
-          value: transcriptFromEvents(
-            's1',
-            [event('shell', { uuid: 'c1', command: 'ls' })],
-            false,
-            '/work',
-          ),
-        },
-      ],
-      sessionState(),
-    );
-    view.update(ended);
-    assert.equal(one(items(), '.shell-meta').textContent, 'No result recorded');
-  });
-
-  it('opens a pasted image from its chip', () => {
-    const images = [
-      { mediaType: 'image/png', bytes: 2048 },
-      { mediaType: 'image/jpeg', bytes: 4096 },
-    ];
-    view.update(withEvents([event('user', { uuid: 'u1', text: 'look', images })]));
-    all(items(), '.attachment-chip')[1].click();
-    assert.deepEqual(calls, ['image s1 u1 1 image · JPEG · 4 KB']);
-  });
-
-  it('lists attached files after the images, as chips that open nothing', () => {
-    const images = [{ mediaType: 'image/png', bytes: 2048 }];
-    const files = [{ name: 'ci.yml', bytes: 512 }];
-    view.update(withEvents([event('user', { uuid: 'u1', text: '', images, files })]));
-    const chips = all(items(), '.attachment-chip');
-    assert.deepEqual(
-      chips.map((chip) => [chip.tagName, chip.textContent]),
-      [
-        ['BUTTON', 'image · PNG · 2 KB'],
-        ['SPAN', 'ci.yml · 512 B'],
-      ],
-    );
-    assert.equal(all(items(), '.bubble-text').length, 0);
   });
 });
 
@@ -504,7 +175,7 @@ describe('transcript view window', () => {
       [{ type: 'stream/sessions', sessions: [summary(), summary({ id: 's2' })] }],
       withEvents(notices(total), state, 's2'),
     );
-    view.update(run([{ type: 'route/changed', route: { view: 'session', id: 's2' } }], other));
+    view.update(run([{ type: 'route/changed', value: { view: 'session', id: 's2' } }], other));
     assert.equal(rows().length, TRANSCRIPT_RENDER_WINDOW);
   });
 });
@@ -676,157 +347,6 @@ describe('transcript view updates', () => {
   });
 });
 
-describe('transcript view streaming', () => {
-  const delta = (/** @type {string} */ piece) =>
-    event('text_delta', { blockId: 'b1', parentToolUseId: null, text: piece });
-  const answer = () => one(items(), '.msg-assistant').textContent;
-
-  beforeEach(() => {
-    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
-  });
-
-  it('draws a burst of deltas at a limited rate and catches up when the timer fires', () => {
-    const first = withEvents([delta('a')]);
-    view.update(first);
-    assert.equal(answer(), 'a');
-    const second = withEvents([delta('b')], first);
-    view.update(second);
-    assert.equal(answer(), 'a');
-    const third = withEvents([delta('c')], second);
-    view.update(third);
-    assert.equal(answer(), 'a');
-    mock.timers.tick(STREAMING_RENDER_MS);
-    assert.equal(answer(), 'abc');
-  });
-
-  it('draws a delta at once when enough time has passed', () => {
-    const first = withEvents([delta('a')]);
-    view.update(first);
-    mock.timers.tick(STREAMING_RENDER_MS + 1);
-    view.update(withEvents([delta('b')], first));
-    assert.equal(answer(), 'ab');
-  });
-
-  it('keeps the elements of the blocks that did not change while a reply grows', () => {
-    const first = withEvents([delta('first paragraph\n\nsecond')]);
-    view.update(first);
-    const answerBody = one(items(), '.md');
-    const [head, tail] = answerBody.childNodes;
-    mock.timers.tick(STREAMING_RENDER_MS + 1);
-    const second = withEvents([delta(' paragraph\n\n```js\nlet x\n```')], first);
-    view.update(second);
-    assert.equal(one(items(), '.md'), answerBody);
-    assert.equal(answerBody.childNodes[0], head);
-    assert.notEqual(answerBody.childNodes[1], tail);
-    assert.equal(answerBody.childNodes.length, 3);
-    assert.equal(answerBody.childNodes[1].textContent, 'second paragraph');
-    assert.match(answerBody.childNodes[2].textContent, /let x/);
-  });
-
-  it('draws the settled text at once, whatever the rate', () => {
-    const first = withEvents([delta('a')]);
-    view.update(first);
-    const second = withEvents([delta('b')], first);
-    view.update(second);
-    assert.equal(answer(), 'a');
-    view.update(
-      withEvents(
-        [event('text', { blockId: 'b1', parentToolUseId: null, uuid: 'a1', text: 'final answer' })],
-        second,
-      ),
-    );
-    assert.equal(answer(), 'final answer');
-  });
-
-  it('redraws a streaming reply in the same element, which loses its mark once settled', () => {
-    const first = withEvents([delta('a')]);
-    view.update(first);
-    const element = one(items(), '.msg-assistant');
-    assert.equal(element.className, 'msg msg-assistant streaming');
-    mock.timers.tick(STREAMING_RENDER_MS + 1);
-    const second = withEvents([delta('b')], first);
-    view.update(second);
-    assert.equal(one(items(), '.msg-assistant'), element);
-    assert.equal(answer(), 'ab');
-    view.update(
-      withEvents(
-        [event('text', { blockId: 'b1', parentToolUseId: null, uuid: 'a1', text: 'ab' })],
-        second,
-      ),
-    );
-    assert.equal(one(items(), '.msg-assistant'), element);
-    assert.equal(element.className, 'msg msg-assistant');
-  });
-
-  it('offers to copy a settled reply as the Markdown Claude wrote', async () => {
-    /** @type {string[]} */
-    const copied = [];
-    Object.defineProperty(globalThis, 'navigator', {
-      configurable: true,
-      value: { clipboard: { writeText: async (/** @type {string} */ text) => copied.push(text) } },
-    });
-    const first = withEvents([delta('**a')]);
-    view.update(first);
-    assert.deepEqual(all(items(), '.msg-actions'), []);
-    const markdown = '**ab**\n\n```js\nx\n```';
-    view.update(
-      withEvents(
-        [event('text', { blockId: 'b1', parentToolUseId: null, uuid: 'a1', text: markdown })],
-        first,
-      ),
-    );
-    const button = all(one(items(), '.msg-actions'), 'button').find(
-      (candidate) => candidate.getAttribute('aria-label') === 'Copy as Markdown',
-    );
-    assert.ok(button);
-    button.dispatchEvent(/** @type {any} */ ({ type: 'click' }));
-    await Promise.resolve();
-    assert.deepEqual(copied, [markdown]);
-  });
-
-  it('offers a shell block of a reply as a command once its fence closes', () => {
-    const first = withEvents([delta('```bash\ngit sta')]);
-    view.update(first);
-    assert.deepEqual(all(items(), '.code-run'), []);
-    const text = '```bash\ngit status\n```';
-    view.update(
-      withEvents(
-        [event('text', { blockId: 'b1', parentToolUseId: null, uuid: 'a1', text })],
-        first,
-      ),
-    );
-    one(items(), '.code-run').click();
-    assert.deepEqual(calls, ['shell git status']);
-  });
-
-  it('forks from a settled answer of the main conversation only', async () => {
-    const first = withEvents([delta('a')]);
-    view.update(first);
-    assert.deepEqual(all(items(), '[aria-label="Fork from here"]'), []);
-    view.update(
-      withEvents(
-        [
-          event('text', { blockId: 'b1', parentToolUseId: null, uuid: 'a1', text: 'answer' }),
-          event('text', { blockId: 'b2', parentToolUseId: 'tool-1', uuid: 'a2', text: 'inner' }),
-        ],
-        first,
-      ),
-    );
-    const forks = all(items(), '[aria-label="Fork from here"]');
-    assert.equal(forks.length, 1);
-    forks[0].dispatchEvent(/** @type {any} */ ({ type: 'click' }));
-    await Promise.resolve();
-    assert.ok(calls.some((entry) => /^fork \S+ a1$/.test(entry)));
-  });
-
-  it('schedules no catch up when nothing is behind', () => {
-    const first = withEvents([delta('a')]);
-    view.update(first);
-    mock.timers.tick(STREAMING_RENDER_MS * 3);
-    assert.equal(answer(), 'a');
-  });
-});
-
 describe('transcript view live region', () => {
   const status = (/** @type {SessionEvent[]} */ events, /** @type {string} */ state) =>
     run(
@@ -866,7 +386,7 @@ describe('transcript view live region', () => {
               type: 'stream/sessions',
               sessions: [summary({ status: 'running' }), summary({ id: 's2', status: 'idle' })],
             },
-            { type: 'route/changed', route: { view: 'session', id: 's2' } },
+            { type: 'route/changed', value: { view: 'session', id: 's2' } },
           ],
           running,
         ),
@@ -874,7 +394,7 @@ describe('transcript view live region', () => {
       ),
       'a past session that finished loading': run(
         [
-          { type: 'route/changed', route: { view: 'session', id: 'p9' } },
+          { type: 'route/changed', value: { view: 'session', id: 'p9' } },
           { type: 'history/loading', sessionId: 'p9' },
           {
             type: 'history/loaded',
@@ -896,7 +416,7 @@ describe('transcript view live region', () => {
   it('clears the loading message once the transcript arrives', () => {
     const loading = run(
       [
-        { type: 'route/changed', route: { view: 'session', id: 'p9' } },
+        { type: 'route/changed', value: { view: 'session', id: 'p9' } },
         { type: 'history/loading', sessionId: 'p9' },
       ],
       sessionState(),

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
 import { all, fakeEvent, focused, installDom, one, pause } from './dom.js';
+import { overlayContract } from './overlay-contract.js';
 
 installDom();
 const { createCleanupDialog } = await import('../../../src/web/js/ui/cleanup-dialog.js');
@@ -81,6 +82,17 @@ beforeEach(() => {
 });
 
 describe('clean up dialog', () => {
+  overlayContract(
+    () => ({
+      el: dialog.el,
+      panel: form(),
+      open: () => open(null),
+      close: () => dialog.update(null, CAP),
+      closeRequests: () => cancelled,
+    }),
+    { fallback: false },
+  );
+
   it('stays hidden unless a clean up dialog is open', async () => {
     assert.equal(dialog.el.hidden, true);
     dialog.update({ kind: 'delete', id: 's', title: 'x', cwd: '/work' }, CAP);
@@ -325,21 +337,12 @@ describe('clean up dialog', () => {
     assert.equal(runs.length, 1);
   });
 
-  it('cancels from the button, the close icon and the backdrop without changing anything', async () => {
+  it('cancels from the button and the close icon without changing anything', async () => {
     await open(null);
     cancelButton().click();
     one(dialog.el, 'button[aria-label="Close"]').click();
-    dialog.el.dispatchEvent(fakeEvent('pointerdown', { target: dialog.el }));
-    dialog.el.dispatchEvent(fakeEvent('click', { target: dialog.el }));
-    assert.equal(cancelled, 3);
+    assert.equal(cancelled, 2);
     assert.deepEqual(runs, []);
-  });
-
-  it('stays open when a text selection is dragged out of the dialog onto the backdrop', async () => {
-    await open(null);
-    form().dispatchEvent(fakeEvent('pointerdown', { target: form() }));
-    dialog.el.dispatchEvent(fakeEvent('click', { target: dialog.el }));
-    assert.equal(cancelled, 0);
   });
 
   it('keeps Tab inside the dialog', async () => {
@@ -368,13 +371,5 @@ describe('clean up dialog', () => {
       cwd: '/work/other',
       dryRun: true,
     });
-  });
-
-  it('gives focus back to what opened it', async () => {
-    const opener = document.createElement('button');
-    opener.focus();
-    await open(null);
-    dialog.update(null, CAP);
-    assert.equal(focused(), opener);
   });
 });

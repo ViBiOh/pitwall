@@ -8,7 +8,7 @@ import {
   emptyTranscript,
   transcriptFromEvents,
 } from '../../src/web/js/lib/transcript.js';
-import { event, permissionRequest, resetCounter } from './helpers/events.js';
+import { event, permissionRequest, resetCounter } from './helpers/wire-events.js';
 import { textItem, toolItem } from './helpers/items.js';
 
 /**

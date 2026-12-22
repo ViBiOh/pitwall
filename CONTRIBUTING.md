@@ -9,7 +9,7 @@ npm ci
 make check
 ```
 
-`make check` runs prettier, eslint, the type check and every test; run it before opening a pull request, there is no CI to run it for you. Run `make doctor` to see whether a machine can run the server.
+`make check` runs prettier, eslint, shellcheck (skipped with a notice when it is not installed), the type check and every test; run it before opening a pull request, there is no CI to run it for you. Run `make doctor` to see whether a machine can run the server.
 
 ## Layout
 

@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2153  # the harness sets STUB_TMUX_LOG, STUB_TMUX_TAG is optional
 {
   for arg; do
     printf '%s\037' "$arg"

@@ -2,7 +2,8 @@ import { ICON_SMALL } from '../constants.js';
 import { revealInvisible } from '../lib/format.js';
 import { TASK_KIND_LABELS, TASK_STATUS_LABELS, taskElapsed } from '../lib/tasks.js';
 import { make, reconcile } from './dom.js';
-import { icon } from './icons.js';
+import { iconButton } from './buttons.js';
+import { createPopover } from './popover.js';
 
 /** @typedef {import('../../../protocol.js').BackgroundTask} BackgroundTask */
 
@@ -21,20 +22,21 @@ function renderTask(task, stopping, onStop) {
       make('span', { class: 'chip task-kind' }, TASK_KIND_LABELS[task.kind] ?? task.kind),
       task.status === 'running'
         ? null
-        : make('span', { class: 'chip chip-warn' }, TASK_STATUS_LABELS[task.status] ?? task.status),
+        : make(
+            'span',
+            { class: 'chip chip-wide tone-warn' },
+            TASK_STATUS_LABELS[task.status] ?? task.status,
+          ),
       make('span', { class: 'task-elapsed' }),
-      make(
-        'button',
-        {
-          type: 'button',
-          class: 'icon-button small task-stop',
-          'aria-label': 'Stop task',
-          title: 'Stop',
-          disabled: stopping,
-          on: { click: onStop },
-        },
-        icon('stop', ICON_SMALL),
-      ),
+      iconButton({
+        icon: 'stop',
+        size: ICON_SMALL,
+        label: 'Stop task',
+        tooltip: 'Stop',
+        className: 'small task-stop',
+        onClick: onStop,
+        attributes: { disabled: stopping },
+      }),
     ),
     make('p', { class: 'task-description' }, revealInvisible(task.description)),
     task.lastProgress === null
@@ -49,18 +51,11 @@ function renderTask(task, stopping, onStop) {
  */
 export function createTaskPopover({ onStop }) {
   const list = make('ul', { class: 'task-list' });
-  const root = make(
-    'div',
-    {
-      class: 'popover',
-      role: 'dialog',
-      'aria-label': 'Background tasks',
-      tabindex: -1,
-      hidden: true,
-    },
-    make('h2', { class: 'popover-title' }, 'Running in background'),
-    list,
-  );
+  const popover = createPopover({
+    title: 'Running in background',
+    label: 'Background tasks',
+    children: [list],
+  });
 
   /** @type {Set<string>} tasks asked to stop, until they leave the list or the request fails */
   const stopping = new Set();
@@ -113,24 +108,19 @@ export function createTaskPopover({ onStop }) {
   }
 
   return {
-    el: root,
+    el: popover.el,
     /**
-     * @param {BackgroundTask[]} tasks
-     * @param {boolean} open
-     * @param {number} now
+     * @param {object} view
+     * @param {boolean} view.open
+     * @param {BackgroundTask[]} view.tasks
+     * @param {number} view.now
      */
-    update(tasks, open, now) {
-      const wasHidden = root.hidden;
-      root.hidden = !open;
-      if (!open) {
-        return;
-      }
-      shown = tasks;
-      shownAt = now;
-      draw();
-      if (wasHidden) {
-        root.focus();
-      }
+    update({ open, tasks, now }) {
+      popover.toggle(open, () => {
+        shown = tasks;
+        shownAt = now;
+        draw();
+      });
     },
   };
 }

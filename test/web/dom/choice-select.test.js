@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
 import { all, fakeEvent, installDom } from './dom.js';
+import { settle } from '../../helpers/wait.js';
 
 installDom();
 const { createChoiceSelect } = await import('../../../src/web/js/ui/choice-select.js');
@@ -29,8 +30,6 @@ function pick(value) {
   select().value = value;
   select().dispatchEvent(fakeEvent('change'));
 }
-const settle = () => new Promise((resolve) => setImmediate(resolve));
-
 beforeEach(() => {
   installDom();
   changes = [];

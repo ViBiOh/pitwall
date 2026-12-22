@@ -1,5 +1,7 @@
 import { TRACE_MAX_ENTRIES, TRACE_TEXT_MAX_CHARS } from './constants.js';
+import { createListeners } from './listeners.js';
 import { createScrubber } from './scrub.js';
+import { clipText } from './text.js';
 
 /** @typedef {import('../protocol.js').TraceEntry} TraceEntry */
 /** @typedef {import('../protocol.js').TraceKind} TraceKind */
@@ -10,8 +12,7 @@ import { createScrubber } from './scrub.js';
 const PERMISSION_HOOK_EVENTS = new Set(['PreToolUse', 'PermissionRequest', 'PermissionDenied']);
 
 /** @param {string} text */
-const clip = (text) =>
-  text.length > TRACE_TEXT_MAX_CHARS ? `${text.slice(0, TRACE_TEXT_MAX_CHARS - 1)}…` : text;
+const clip = (text) => clipText(text, TRACE_TEXT_MAX_CHARS);
 
 /**
  * @param {unknown} content
@@ -147,8 +148,8 @@ function describeMessage(message) {
 export function createTrace({ now, secrets }) {
   /** @type {TraceEntry[]} */
   const entries = [];
-  /** @type {Set<(entry: TraceEntry) => void>} */
-  const listeners = new Set();
+  /** @type {import('./listeners.js').Listeners<[TraceEntry]>} */
+  const listeners = createListeners();
   let lastSeq = 0;
 
   const scrub = createScrubber(secrets);
@@ -171,9 +172,7 @@ export function createTrace({ now, secrets }) {
       if (entries.length > TRACE_MAX_ENTRIES) {
         entries.shift();
       }
-      for (const listener of listeners) {
-        listener(entry);
-      }
+      listeners.emit(entry);
     },
 
     /** @param {Record<string, any>} message an SDK message */
@@ -187,8 +186,7 @@ export function createTrace({ now, secrets }) {
 
     /** @param {(entry: TraceEntry) => void} listener */
     subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
+      return listeners.add(listener);
     },
   };
 }

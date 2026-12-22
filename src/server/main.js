@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_URL_PORT,
+  FORWARD_LINE_PREFIX,
   LOGIN_LINK_MARKER,
   LOOPBACK_HOST,
   SHUTDOWN_GRACE_MS,
@@ -12,10 +13,11 @@ import { resolveDefaultMode } from './default-mode.js';
 import { buildChildEnv } from './env.js';
 import { createHostOpener, hostBrowserCommand } from './host-browser.js';
 import { loadFavorites } from './favorites.js';
-import { ensurePrivateDir, listenOnPort, listenOnSocket } from './listen.js';
+import { listenOnPort, listenOnSocket } from './listen.js';
+import { ensurePrivateDir } from './private-fs.js';
 import { createLogger } from './log.js';
-import { logFilePath, openLogFile } from './log-file.js';
-import { pidFilePath, readServerPid, removePidFile, writePidFile } from './pid-file.js';
+import { openLogFile } from './log-file.js';
+import { readServerPid, removePidFile, writePidFile } from './pid-file.js';
 import { MANIFEST_PATH, manifestFile } from './manifest.js';
 import { createProjectRoot } from './project-root.js';
 import { loadStatic } from './static.js';
@@ -23,6 +25,8 @@ import { loadThemes } from './themes.js';
 import { mintLoginCode, pruneSpentLoginCodes, revokeLoginCodes } from './login-codes.js';
 import { loadToken, resolveToken } from './token.js';
 import { loadVersion } from './version.js';
+import { errorMessage } from './errors.js';
+import { statePaths } from './state-paths.js';
 
 /** @typedef {import('./config.js').Config} Config */
 
@@ -57,7 +61,7 @@ const sshConfigWord = (text) =>
  * Neither the token nor a login code is printed here: the banner ends up in terminal scrollback,
  * which other processes of the same user can read. A port serves a browser on this machine as
  * well as a forwarded one, so the forward is offered as optional there. scripts/pitwall.sh relays
- * the line that starts with "laptop ".
+ * the line that starts with FORWARD_LINE_PREFIX.
  * @param {AppConfig} config
  * @param {string} version
  */
@@ -65,8 +69,8 @@ function bannerLines(config, version) {
   const target = config.socketPath ?? `${LOOPBACK_HOST}:${config.port}`;
   const forwardLabel =
     config.socketPath === null
-      ? 'laptop ~/.ssh/config, only for a browser on another machine:'
-      : 'laptop ~/.ssh/config:';
+      ? `${FORWARD_LINE_PREFIX}~/.ssh/config, only for a browser on another machine:`
+      : `${FORWARD_LINE_PREFIX}~/.ssh/config:`;
   const urlFlags = [
     ...(config.instance === null ? [] : [`--instance=${config.instance}`]),
     ...(config.urlPort === DEFAULT_URL_PORT ? [] : [`--url-port=${config.urlPort}`]),
@@ -88,8 +92,8 @@ function bannerLines(config, version) {
 function statusLines(config, server) {
   return [
     `listen ${config.socketPath ?? `${LOOPBACK_HOST}:${config.port}`}`,
-    `logfile ${logFilePath(config.stateDir)}`,
-    `pidfile ${pidFilePath(config.stateDir)}`,
+    `logfile ${statePaths(config.stateDir).log}`,
+    `pidfile ${statePaths(config.stateDir).pid}`,
     ...(server.state === 'running' ? [`pid ${server.pid}`] : []),
     ...(server.state === 'stale' ? [`stale ${server.pid ?? 'unreadable'}`] : []),
   ];
@@ -133,7 +137,7 @@ export async function main(argv, deps = {}) {
       return 0;
     }
     if (parsed.command === 'logfile') {
-      stdout.write(`${logFilePath(config.stateDir)}\n`);
+      stdout.write(`${statePaths(config.stateDir).log}\n`);
       return 0;
     }
     if (parsed.command === 'status') {
@@ -155,7 +159,7 @@ export async function main(argv, deps = {}) {
       agent: deps.agent,
     });
   } catch (err) {
-    stderr.write(`pitwall: ${err instanceof Error ? err.message : err}\n`);
+    stderr.write(`pitwall: ${errorMessage(err)}\n`);
     return 1;
   }
 }
@@ -168,11 +172,9 @@ export async function main(argv, deps = {}) {
 async function run(flags, version, { env, stdout, stderr, signals, exit, webRoot, agent }) {
   const earlyLog = createLogger({ debug: flags.debug, out: stderr });
   await ensurePrivateDir(flags.stateDir, earlyLog);
-  const logFile = openLogFile(logFilePath(flags.stateDir), {
+  const logFile = openLogFile(statePaths(flags.stateDir).log, {
     onError: (err) =>
-      earlyLog.warn(
-        `server log file unavailable, will retry: ${err instanceof Error ? err.message : err}`,
-      ),
+      earlyLog.warn(`server log file unavailable, will retry: ${errorMessage(err)}`),
   });
   const log = createLogger({
     debug: flags.debug,
@@ -265,9 +267,7 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
   }
   app
     .restore(config.restore)
-    .catch((err) =>
-      log.error(`restore failed: ${scrub(err instanceof Error ? err.message : String(err))}`),
-    );
+    .catch((err) => log.error(`restore failed: ${scrub(errorMessage(err))}`));
 
   const stop = async () => {
     await app.close();
@@ -288,14 +288,10 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
     return stopping;
   };
   const onFatal = (/** @type {unknown} */ err) => {
-    log.error(`uncaught exception: ${scrub(err instanceof Error ? err.message : String(err))}`);
+    log.error(`uncaught exception: ${scrub(errorMessage(err))}`);
     log.debug(scrub(err instanceof Error ? (err.stack ?? '') : ''));
     stopOnce()
-      .catch((stopErr) =>
-        log.error(
-          `shutdown failed: ${scrub(stopErr instanceof Error ? stopErr.message : String(stopErr))}`,
-        ),
-      )
+      .catch((stopErr) => log.error(`shutdown failed: ${scrub(errorMessage(stopErr))}`))
       .finally(() => exit(1));
   };
   signals.on('uncaughtException', onFatal);

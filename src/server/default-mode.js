@@ -1,9 +1,5 @@
-import {
-  DEFAULT_PERMISSION_MODE,
-  KEY_PREVIEW_CHARS,
-  PERMISSION_MODES,
-  SETTING_SOURCES,
-} from './constants.js';
+import { DEFAULT_PERMISSION_MODE, SETTING_SOURCES, asPermissionMode } from './constants.js';
+import { resolveDefaultSetting } from './default-setting.js';
 
 /** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
 
@@ -42,35 +38,23 @@ export async function resolveDefaultMode({ flag, allowBypass, cwd, agent, log })
   if (flag) {
     return flag;
   }
-  /** @type {unknown} */
-  let wanted;
-  try {
-    const first = await readDefaultMode(agent, cwd, SETTING_SOURCES);
-    wanted = first.dropped
-      ? (await readDefaultMode(agent, cwd, SETTING_SOURCES_WITHOUT_PROJECT)).wanted
-      : first.wanted;
-  } catch (err) {
-    log.warn(
-      `could not read the Claude Code settings (${err instanceof Error ? err.message : err}); using ${DEFAULT_PERMISSION_MODE}`,
-    );
-    return DEFAULT_PERMISSION_MODE;
-  }
-  if (wanted === undefined) {
-    return DEFAULT_PERMISSION_MODE;
-  }
-  const mode = PERMISSION_MODES.find((candidate) => candidate === wanted);
-  if (!mode) {
-    log.warn(
-      `ignoring permissions.defaultMode "${String(wanted).slice(0, KEY_PREVIEW_CHARS)}" in the Claude Code settings: unknown mode`,
-    );
-    return DEFAULT_PERMISSION_MODE;
-  }
-  if (mode === 'bypassPermissions' && !allowBypass) {
-    log.warn(
-      `permissions.defaultMode in the Claude Code settings is bypassPermissions; using ${DEFAULT_PERMISSION_MODE} without --allow-bypass`,
-    );
-    return DEFAULT_PERMISSION_MODE;
-  }
-  log.info(`default permission mode ${mode} from the Claude Code settings`);
-  return mode;
+  return resolveDefaultSetting({
+    read: async () => {
+      const first = await readDefaultMode(agent, cwd, SETTING_SOURCES);
+      return first.dropped
+        ? (await readDefaultMode(agent, cwd, SETTING_SOURCES_WITHOUT_PROJECT)).wanted
+        : first.wanted;
+    },
+    parse: asPermissionMode,
+    fallback: DEFAULT_PERMISSION_MODE,
+    refuse: (mode) =>
+      mode === 'bypassPermissions' && !allowBypass
+        ? `permissions.defaultMode in the Claude Code settings is bypassPermissions; using ${DEFAULT_PERMISSION_MODE} without --allow-bypass`
+        : null,
+    setting: 'permissions.defaultMode',
+    label: 'permission mode',
+    unknownKind: 'mode',
+    fallbackText: DEFAULT_PERMISSION_MODE,
+    log,
+  });
 }

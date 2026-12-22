@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ROUTE_TEXT_PARAM_MAX_CHARS } from '../../src/server/constants.js';
-import { HttpError } from '../../src/server/http.js';
+import { MAX_BODY_BYTES, ROUTE_TEXT_PARAM_MAX_CHARS } from '../../src/server/constants.js';
+import { HttpError } from '../../src/server/errors.js';
 import { createRouter } from '../../src/server/router.js';
 
 const UUID = '0b7e1c2a-4d5e-4f60-8a71-92b3c4d5e6f7';
@@ -21,13 +21,23 @@ const handlers = {
 
 const router = createRouter(
   /** @type {import('../../src/server/router.js').Route<() => string>[]} */ ([
-    ['GET', '/api/info', handlers.info, SMALL],
-    ['GET', '/api/sessions', handlers.list, SMALL],
-    ['POST', '/api/sessions', handlers.create, LARGE],
-    ['GET', '/api/sessions/:id', handlers.read, SMALL],
-    ['DELETE', '/api/sessions/:id', handlers.remove, SMALL],
-    ['POST', '/api/sessions/:id/mcp/:name/reconnect', handlers.reconnect, SMALL],
-    ['POST', '/api/sessions/:id/permissions/:requestId', handlers.decide, SMALL],
+    { method: 'GET', path: '/api/info', handler: handlers.info, bodyLimit: SMALL },
+    { method: 'GET', path: '/api/sessions', handler: handlers.list, bodyLimit: SMALL },
+    { method: 'POST', path: '/api/sessions', handler: handlers.create, bodyLimit: LARGE },
+    { method: 'GET', path: '/api/sessions/:id', handler: handlers.read, bodyLimit: SMALL },
+    { method: 'DELETE', path: '/api/sessions/:id', handler: handlers.remove, bodyLimit: SMALL },
+    {
+      method: 'POST',
+      path: '/api/sessions/:id/mcp/:name/reconnect',
+      handler: handlers.reconnect,
+      bodyLimit: SMALL,
+    },
+    {
+      method: 'POST',
+      path: '/api/sessions/:id/permissions/:requestId',
+      handler: handlers.decide,
+      bodyLimit: SMALL,
+    },
   ]),
 );
 
@@ -260,8 +270,8 @@ test('the first route of a method wins when two routes share a path', () => {
   const first = () => 'first';
   const second = () => 'second';
   const twice = createRouter([
-    ['GET', '/api/x', first, SMALL],
-    ['GET', '/api/x', second, LARGE],
+    { method: 'GET', path: '/api/x', handler: first, bodyLimit: SMALL },
+    { method: 'GET', path: '/api/x', handler: second, bodyLimit: LARGE },
   ]);
   const resolved = twice.resolve('GET', '/api/x');
   assert.equal(resolved.handler, first);
@@ -270,4 +280,13 @@ test('the first route of a method wins when two routes share a path', () => {
 
 test('a router without routes finds nothing', () => {
   assert.throws(() => createRouter([]).resolve('GET', '/api/info'), httpError(404, 'not_found'));
+});
+
+test('a route without a body limit takes MAX_BODY_BYTES', () => {
+  const handler = () => 'x';
+  const resolved = createRouter([{ method: 'GET', path: '/api/x', handler }]).resolve(
+    'GET',
+    '/api/x',
+  );
+  assert.equal(resolved.bodyLimit, MAX_BODY_BYTES);
 });

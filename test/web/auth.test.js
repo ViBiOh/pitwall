@@ -1,16 +1,13 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
-import {
-  LOGIN_EXPIRED,
-  SIGNED_OUT,
-  TOKEN_KEY,
-  createAuth,
-  loginCodeIn,
-} from '../../src/web/js/lib/auth.js';
+import { LOGIN_EXPIRED, SIGNED_OUT, createAuth, loginCodeIn } from '../../src/web/js/lib/auth.js';
 import { createConnector } from '../../src/web/js/lib/connector.js';
+import { STORAGE_KEYS } from '../../src/web/js/lib/storage-keys.js';
 import { ApiError } from '../../src/web/js/net/api.js';
 import { INFO } from './dom/state.js';
+
+const TOKEN_KEY = STORAGE_KEYS.token;
 
 /** @type {Map<string, string>} */
 let store;

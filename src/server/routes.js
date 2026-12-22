@@ -1,5 +1,5 @@
-import { DomainError } from './errors.js';
-import { HttpError, sendBytes } from './http.js';
+import { DomainError, HttpError } from './errors.js';
+import { sendBytes } from './http.js';
 import {
   parseArchive,
   parseCallback,
@@ -19,36 +19,43 @@ import {
   parseSetModel,
   parseStreamQuery,
 } from './validate.js';
-import {
-  CLEANUP_MAX_SESSIONS,
-  FILE_EXTENSIONS,
-  HTTP_STATUS,
-  MAX_BODY_BYTES,
-  MAX_ATTACHMENT_BODY_BYTES,
-  MAX_FILE_BYTES,
-  MAX_FILES,
-  MAX_IMAGE_BYTES,
-  MAX_IMAGES,
-  MAX_PROMPT_CHARS,
-  MAX_SESSIONS,
-  TITLE_MAX_CHARS,
-  TRACE_MAX_ENTRIES,
-} from './constants.js';
-import { IMAGE_MEDIA_TYPES } from './images.js';
+import { HTTP_STATUS, MAX_ATTACHMENT_BODY_BYTES } from './constants.js';
+import { createServerInfo } from './server-info.js';
+
+/** @typedef {ReturnType<ReturnType<typeof import('./session-manager.js').createSessionManager>['get']>} LiveSession */
 
 /**
- * @typedef {object} Context
+ * @typedef {object} RequestContext
  * @property {import('node:http').IncomingMessage} req
  * @property {import('node:http').ServerResponse} res
  * @property {Record<string, string>} params
  * @property {URLSearchParams} query
  * @property {unknown} body
  */
-/** @typedef {(ctx: Context) => Promise<{status: number, body?: unknown} | undefined> | {status: number, body?: unknown} | undefined} Handler */
+/** @typedef {RequestContext & {session: NonNullable<LiveSession>}} Context session is the live session of `:id`, for a route that declares `session` */
+/** @typedef {{status: number, body?: unknown} | undefined} Result */
+/** @typedef {(ctx: RequestContext) => Promise<Result> | Result} Handler */
+/**
+ * @typedef {object} RouteSpec
+ * @property {string} method
+ * @property {string} path
+ * @property {(ctx: Context) => Promise<Result> | Result} handler
+ * @property {number} [bodyLimit]
+ * @property {'live' | 'running'} [session] looked up before the body is validated; `running` also needs Claude Code to be up
+ * @property {boolean} [empty] the body must be absent or `{}`
+ */
+
+/** @param {unknown} [body] */
+const reply = (body) => ({ status: HTTP_STATUS.OK, body });
+/** @param {unknown} body */
+const created = (body) => ({ status: HTTP_STATUS.CREATED, body });
+/** @param {unknown} [body] */
+const accepted = (body) => ({ status: HTTP_STATUS.ACCEPTED, body });
+const noContent = () => ({ status: HTTP_STATUS.NO_CONTENT });
 
 /**
  * @param {object} deps
- * @param {{root: string, cwd: string, host: string, name: string, remote: boolean | null, favorites: import('../protocol.js').ServerInfo['favorites'], permissionModes: import('../protocol.js').PermissionMode[], permissionMode: import('../protocol.js').PermissionMode, effort: import('../protocol.js').EffortLevel}} deps.config
+ * @param {import('./config.js').AppConfig} deps.config
  * @param {string} deps.version
  * @param {ReturnType<typeof import('./session-manager.js').createSessionManager>} deps.manager
  * @param {ReturnType<typeof import('./history.js').createHistory>} deps.history
@@ -58,35 +65,8 @@ import { IMAGE_MEDIA_TYPES } from './images.js';
  * @returns {import('./router.js').Route<Handler>[]}
  */
 export function createRoutes({ config, version, manager, history, cleanup, stream, themes }) {
-  const { permissionModes, favorites } = config;
-  const favoritePaths = new Set(favorites.map((favorite) => favorite.path));
-  const info = {
-    version,
-    host: config.host,
-    name: config.name,
-    remote: config.remote,
-    platform: process.platform,
-    root: config.root,
-    defaultCwd: config.cwd,
-    favorites,
-    permissionModes,
-    defaultPermissionMode: config.permissionMode,
-    defaultEffort: config.effort,
-    limits: {
-      maxPromptChars: MAX_PROMPT_CHARS,
-      maxSessions: MAX_SESSIONS,
-      maxImages: MAX_IMAGES,
-      maxImageBytes: MAX_IMAGE_BYTES,
-      imageMediaTypes: IMAGE_MEDIA_TYPES,
-      maxFiles: MAX_FILES,
-      maxFileBytes: MAX_FILE_BYTES,
-      fileExtensions: FILE_EXTENSIONS,
-      traceMaxEntries: TRACE_MAX_ENTRIES,
-      cleanupMaxSessions: CLEANUP_MAX_SESSIONS,
-      maxTitleChars: TITLE_MAX_CHARS,
-    },
-    themes,
-  };
+  const { permissionModes } = config;
+  const serverInfo = createServerInfo({ config, version, themes, history });
 
   /** @param {string} sessionId */
   function requireSession(sessionId) {
@@ -104,312 +84,268 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
     return session;
   }
 
-  /** @type {import('./router.js').Route<Handler>[]} */
-  const routes = [
-    [
-      'GET',
-      '/api/info',
-      async () => ({
-        status: HTTP_STATUS.OK,
-        body: { ...info, projects: await history.recentProjects(favoritePaths) },
-      }),
-      MAX_BODY_BYTES,
-    ],
-    [
-      'GET',
-      '/api/sessions',
-      () => ({ status: HTTP_STATUS.OK, body: manager.snapshot() }),
-      MAX_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/sessions',
-      async ({ body }) => {
+  /**
+   * @param {string} sessionId
+   * @returns {Promise<{live: LiveSession, transcriptId: string, cwd: string} | null>}
+   */
+  async function findSession(sessionId) {
+    const live = manager.get(sessionId);
+    if (live) {
+      return { live, transcriptId: live.transcriptId, cwd: live.cwd };
+    }
+    const past = await history.getPast(sessionId);
+    return past ? { live: undefined, transcriptId: past.id, cwd: past.cwd } : null;
+  }
+
+  /** @param {string} sessionId */
+  async function resolveSession(sessionId) {
+    const found = await findSession(sessionId);
+    if (!found) {
+      throw new DomainError('not_found', 'No such session');
+    }
+    return found;
+  }
+
+  const lookups = { live: requireSession, running: requireRunning };
+
+  /** @type {RouteSpec[]} */
+  const specs = [
+    { method: 'GET', path: '/api/info', handler: async () => reply(await serverInfo()) },
+    { method: 'GET', path: '/api/sessions', handler: () => reply(manager.snapshot()) },
+    {
+      method: 'POST',
+      path: '/api/sessions',
+      bodyLimit: MAX_ATTACHMENT_BODY_BYTES,
+      handler: async ({ body }) => {
         const session = await manager.create(parseCreateSession(body, permissionModes));
-        return { status: HTTP_STATUS.CREATED, body: { session: session.summary() } };
+        return created({ session: session.summary() });
       },
-      MAX_ATTACHMENT_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/sessions/:id/messages',
-      ({ params, body }) => {
-        const session = requireSession(params.id);
+    },
+    {
+      method: 'POST',
+      path: '/api/sessions/:id/messages',
+      bodyLimit: MAX_ATTACHMENT_BODY_BYTES,
+      session: 'live',
+      handler: ({ session, body }) => {
         const { text, images, files, shell } = parseSendMessage(body);
-        return {
-          status: HTTP_STATUS.ACCEPTED,
-          body: { uuid: session.send(text, [...images, ...files], { shell }) },
-        };
+        return accepted({ uuid: session.send(text, [...images, ...files], { shell }) });
       },
-      MAX_ATTACHMENT_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/sessions/:id/interrupt',
-      async ({ params, body }) => {
-        const session = requireSession(params.id);
-        parseEmpty(body);
+    },
+    {
+      method: 'POST',
+      path: '/api/sessions/:id/interrupt',
+      session: 'live',
+      empty: true,
+      handler: async ({ session }) => {
         await session.interrupt();
-        return { status: HTTP_STATUS.ACCEPTED, body: {} };
+        return accepted({});
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/sessions/:id/tasks/:taskId/stop',
-      async ({ params, body }) => {
-        const session = requireSession(params.id);
-        parseEmpty(body);
+    },
+    {
+      method: 'POST',
+      path: '/api/sessions/:id/tasks/:taskId/stop',
+      session: 'live',
+      empty: true,
+      handler: async ({ session, params }) => {
         await session.stopTask(params.taskId);
-        return { status: HTTP_STATUS.ACCEPTED, body: {} };
+        return accepted({});
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/sessions/:id/mode',
-      async ({ params, body }) => {
-        const session = requireSession(params.id);
+    },
+    {
+      method: 'POST',
+      path: '/api/sessions/:id/mode',
+      session: 'live',
+      handler: async ({ session, body }) => {
         const { permissionMode } = parseSetMode(body, permissionModes);
-        return {
-          status: HTTP_STATUS.OK,
-          body: { permissionMode: await session.setMode(permissionMode) },
-        };
+        return reply({ permissionMode: await session.setMode(permissionMode) });
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/sessions/:id/model',
-      async ({ params, body }) => {
-        const session = requireSession(params.id);
+    },
+    {
+      method: 'POST',
+      path: '/api/sessions/:id/model',
+      session: 'live',
+      handler: async ({ session, body }) => {
         const { model } = parseSetModel(body);
-        return { status: HTTP_STATUS.OK, body: { model: await session.setModel(model) } };
+        return reply({ model: await session.setModel(model) });
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/sessions/:id/effort',
-      async ({ params, body }) => {
-        const session = requireSession(params.id);
+    },
+    {
+      method: 'POST',
+      path: '/api/sessions/:id/effort',
+      session: 'live',
+      handler: async ({ session, body }) => {
         const { effort } = parseSetEffort(body);
-        return { status: HTTP_STATUS.OK, body: { effort: await session.setEffort(effort) } };
+        return reply({ effort: await session.setEffort(effort) });
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/sessions/:id/permissions/:requestId',
-      ({ params, body }) => {
-        const session = requireSession(params.id);
+    },
+    {
+      method: 'POST',
+      path: '/api/sessions/:id/permissions/:requestId',
+      session: 'live',
+      handler: ({ session, params, body }) => {
         session.broker.decide(params.requestId, parseDecision(body));
-        return { status: HTTP_STATUS.OK, body: {} };
+        return reply({});
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'GET',
-      '/api/sessions/:id/mcp',
-      async ({ params }) => ({
-        status: HTTP_STATUS.OK,
-        body: { servers: await requireRunning(params.id).mcp.refresh() },
-      }),
-      MAX_BODY_BYTES,
-    ],
-    [
-      'GET',
-      '/api/sessions/:id/skills',
-      async ({ params }) => ({
-        status: HTTP_STATUS.OK,
-        body: { skills: await requireRunning(params.id).skills() },
-      }),
-      MAX_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/sessions/:id/mcp/:name/reconnect',
-      async ({ params, body }) => {
-        const session = requireRunning(params.id);
-        parseEmpty(body);
-        return {
-          status: HTTP_STATUS.OK,
-          body: { servers: await session.mcp.reconnect(params.name) },
-        };
-      },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/sessions/:id/mcp/:name/enabled',
-      async ({ params, body }) => {
-        const session = requireRunning(params.id);
+    },
+    {
+      method: 'GET',
+      path: '/api/sessions/:id/mcp',
+      session: 'running',
+      handler: async ({ session }) => reply({ servers: await session.mcp.refresh() }),
+    },
+    {
+      method: 'GET',
+      path: '/api/sessions/:id/skills',
+      session: 'running',
+      handler: async ({ session }) => reply({ skills: await session.skills() }),
+    },
+    {
+      method: 'POST',
+      path: '/api/sessions/:id/mcp/:name/reconnect',
+      session: 'running',
+      empty: true,
+      handler: async ({ session, params }) =>
+        reply({ servers: await session.mcp.reconnect(params.name) }),
+    },
+    {
+      method: 'POST',
+      path: '/api/sessions/:id/mcp/:name/enabled',
+      session: 'running',
+      handler: async ({ session, params, body }) => {
         const { enabled } = parseEnabled(body);
-        return {
-          status: HTTP_STATUS.OK,
-          body: { servers: await session.mcp.setEnabled(params.name, enabled) },
-        };
+        return reply({ servers: await session.mcp.setEnabled(params.name, enabled) });
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/sessions/:id/mcp/:name/auth',
-      async ({ params, body }) => {
-        const session = requireRunning(params.id);
-        parseEmpty(body);
-        return { status: HTTP_STATUS.OK, body: await session.mcp.startAuth(params.name) };
-      },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'DELETE',
-      '/api/sessions/:id/mcp/:name/auth',
-      async ({ params }) => ({
-        status: HTTP_STATUS.OK,
-        body: { servers: await requireRunning(params.id).mcp.signOut(params.name) },
-      }),
-      MAX_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/sessions/:id/mcp/:name/auth/callback',
-      async ({ params, body }) => {
-        const session = requireRunning(params.id);
+    },
+    {
+      method: 'POST',
+      path: '/api/sessions/:id/mcp/:name/auth',
+      session: 'running',
+      empty: true,
+      handler: async ({ session, params }) => reply(await session.mcp.startAuth(params.name)),
+    },
+    {
+      method: 'DELETE',
+      path: '/api/sessions/:id/mcp/:name/auth',
+      session: 'running',
+      handler: async ({ session, params }) =>
+        reply({ servers: await session.mcp.signOut(params.name) }),
+    },
+    {
+      method: 'POST',
+      path: '/api/sessions/:id/mcp/:name/auth/callback',
+      session: 'running',
+      handler: async ({ session, params, body }) => {
         const { url } = parseCallback(body);
-        return {
-          status: HTTP_STATUS.OK,
-          body: { servers: await session.mcp.completeAuth(params.name, url) },
-        };
+        return reply({ servers: await session.mcp.completeAuth(params.name, url) });
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'DELETE',
-      '/api/sessions/:id',
-      ({ params, query }) => {
+    },
+    {
+      method: 'DELETE',
+      path: '/api/sessions/:id',
+      handler: ({ params, query }) => {
         if (!manager.close(params.id, { unstarted: parseCloseQuery(query) })) {
           throw new DomainError('not_found', 'No such live session');
         }
-        return { status: HTTP_STATUS.NO_CONTENT };
+        return noContent();
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'GET',
-      '/api/history',
-      async ({ query }) => {
+    },
+    {
+      method: 'GET',
+      path: '/api/history',
+      handler: async ({ query }) => {
         const page = parseHistoryQuery(query);
-        return {
-          status: HTTP_STATUS.OK,
-          body: await history.listPast({ ...page, exclude: manager.ids() }),
-        };
+        return reply(await history.listPast({ ...page, exclude: manager.ids() }));
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'GET',
-      '/api/history/:id',
-      async ({ params }) => {
-        const session = await history.getPast(params.id);
-        if (!session) {
-          throw new DomainError('not_found', 'No such session');
-        }
+    },
+    {
+      method: 'GET',
+      path: '/api/history/:id',
+      handler: async ({ params }) => {
+        const session = await history.requirePast(params.id);
         const { events, trimmed } = await history.loadHistoryEvents(params.id, session.cwd);
-        return { status: HTTP_STATUS.OK, body: { session, events, trimmed } };
+        return reply({ session, events, trimmed });
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'GET',
-      '/api/history/:id/images/:uuid/:index',
-      async ({ res, params }) => {
-        const dir = manager.get(params.id)?.cwd ?? (await history.getPast(params.id))?.cwd;
-        const image =
-          dir === undefined
-            ? null
-            : await history.loadImage(params.id, dir, params.uuid, Number(params.index));
+    },
+    {
+      method: 'GET',
+      path: '/api/history/:id/images/:uuid/:index',
+      handler: async ({ res, params }) => {
+        const found = await findSession(params.id);
+        const image = found
+          ? await history.loadImage(params.id, found.cwd, params.uuid, Number(params.index))
+          : null;
         if (!image) {
           throw new DomainError('not_found', 'No such image');
         }
         sendBytes(res, image.mediaType, image.bytes);
         return undefined;
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'DELETE',
-      '/api/history/:id',
-      async ({ params, query }) => {
+    },
+    {
+      method: 'DELETE',
+      path: '/api/history/:id',
+      handler: async ({ params, query }) => {
         await cleanup.remove(params.id, { force: parseForceQuery(query) });
-        return { status: HTTP_STATUS.NO_CONTENT };
+        return noContent();
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/history/:id/archive',
-      async ({ params, body }) => {
+    },
+    {
+      method: 'POST',
+      path: '/api/history/:id/archive',
+      handler: async ({ params, body }) => {
         const { archived, force } = parseArchive(body);
         await cleanup.archive(params.id, archived, { force });
-        return { status: HTTP_STATUS.OK, body: {} };
+        return reply({});
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/history/:id/title',
-      async ({ params, body }) => {
+    },
+    {
+      method: 'POST',
+      path: '/api/history/:id/title',
+      handler: async ({ params, body }) => {
+        const { live } = await resolveSession(params.id);
         const { title } = parseRename(body);
-        const live = manager.get(params.id);
-        if (live) {
-          await live.rename(title);
-        } else {
-          await cleanup.rename(params.id, title);
-        }
-        return { status: HTTP_STATUS.OK, body: { title } };
+        await (live ? live.rename(title) : cleanup.rename(params.id, title));
+        return reply({ title });
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/history/:id/fork',
-      async ({ params, body }) => {
+    },
+    {
+      method: 'POST',
+      path: '/api/history/:id/fork',
+      handler: async ({ params, body }) => {
+        const source = await resolveSession(params.id);
         const { upToMessageId } = parseFork(body);
-        const live = manager.get(params.id);
-        const source = live
-          ? { id: live.transcriptId, cwd: live.cwd }
-          : await history.getPast(params.id);
-        if (!source) {
-          throw new DomainError('not_found', 'No such session');
-        }
-        const sessionId = await history.fork(source.id, source.cwd, upToMessageId);
-        return { status: HTTP_STATUS.OK, body: { sessionId } };
+        return reply({
+          sessionId: await history.fork(source.transcriptId, source.cwd, upToMessageId),
+        });
       },
-      MAX_BODY_BYTES,
-    ],
-    [
-      'POST',
-      '/api/history/cleanup',
-      async ({ body }) => ({ status: HTTP_STATUS.OK, body: await cleanup.run(parseCleanup(body)) }),
-      MAX_BODY_BYTES,
-    ],
-    [
-      'GET',
-      '/api/stream',
-      ({ req, res, query }) => {
+    },
+    {
+      method: 'POST',
+      path: '/api/history/cleanup',
+      handler: async ({ body }) => reply(await cleanup.run(parseCleanup(body))),
+    },
+    {
+      method: 'GET',
+      path: '/api/stream',
+      handler: ({ req, res, query }) => {
         stream.handle(req, res, parseStreamQuery(query));
         return undefined;
       },
-      MAX_BODY_BYTES,
-    ],
+    },
   ];
-  return routes.map(([method, pattern, handler, bodyLimit]) => [
+
+  return specs.map(({ method, path, bodyLimit, session, empty, handler }) => ({
     method,
-    pattern,
-    withHttpErrors(handler),
+    path,
     bodyLimit,
-  ]);
+    handler: withHttpErrors(async (ctx) => {
+      const live = session && lookups[session](ctx.params.id);
+      if (empty) {
+        parseEmpty(ctx.body);
+      }
+      return handler({ ...ctx, session: /** @type {Context['session']} */ (live) });
+    }),
+  }));
 }
 
 /**
@@ -424,7 +360,6 @@ function withHttpErrors(handler) {
     } catch (err) {
       if (err instanceof DomainError) {
         throw new HttpError(
-          err.status,
           err.code,
           err.message,
           err.retryAfterSeconds === undefined

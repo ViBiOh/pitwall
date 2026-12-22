@@ -3,11 +3,12 @@ import { describe, it } from 'node:test';
 
 import {
   backgroundLabel,
-  sameTasks,
+  SHOWN_TASK_FIELDS,
   stillRunningLabel,
   taskElapsed,
 } from '../../src/web/js/lib/tasks.js';
-import { task } from './helpers/events.js';
+import { sameRows } from '../../src/web/js/lib/rows.js';
+import { task } from './helpers/wire-events.js';
 
 /** @typedef {import('../../src/protocol.js').BackgroundTask} BackgroundTask */
 
@@ -42,7 +43,7 @@ describe('taskElapsed', () => {
   }
 });
 
-describe('sameTasks', () => {
+describe('sameRows of tasks', () => {
   /** @type {Record<string, [BackgroundTask[], BackgroundTask[], boolean]>} */
   const cases = {
     'both empty': [[], [], true],
@@ -55,6 +56,6 @@ describe('sameTasks', () => {
     'order changed': [[task(), task({ taskId: 't2' })], [task({ taskId: 't2' }), task()], false],
   };
   for (const [name, [before, after, want]] of Object.entries(cases)) {
-    it(name, () => assert.equal(sameTasks(before, after), want));
+    it(name, () => assert.equal(sameRows(before, after, SHOWN_TASK_FIELDS), want));
   }
 });

@@ -3,9 +3,10 @@ import { DELETE_WARNING } from '../lib/cleanup.js';
 import { revealInvisible } from '../lib/format.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
-import { createOverlay } from './overlay.js';
+import { createBusy, createTicket } from './guards.js';
+import { createDialog } from './overlay.js';
 
-/** @typedef {import('../lib/store.js').Dialog} Dialog */
+/** @typedef {import('../lib/state.js').Dialog} Dialog */
 
 /**
  * @param {object} deps
@@ -22,73 +23,67 @@ export function createDeleteDialog({ onCancel, onConfirm, fallbackFocus }) {
     make('button', { type: 'submit', class: 'danger' }, 'Delete')
   );
   const [lead, command, tail] = DELETE_WARNING;
-  const form = make(
-    'form',
-    {
-      class: 'dialog confirm',
-      role: 'alertdialog',
-      'aria-modal': 'true',
-      'aria-labelledby': 'delete-heading',
-      'aria-describedby': 'delete-warning',
-    },
-    make(
-      'div',
-      { class: 'dialog-head' },
-      make('h2', { id: 'delete-heading' }, 'Delete this session?'),
-    ),
-    make('div', { class: 'confirm-subject' }, title, project),
-    make(
-      'p',
-      { id: 'delete-warning', class: 'confirm-warning' },
-      lead,
-      make('code', null, command),
-      tail,
-    ),
-    error,
-    make('div', { class: 'dialog-actions' }, cancel, confirm),
-  );
-  const overlay = createOverlay({ panel: form, onClose: onCancel, fallbackFocus });
+  const dialog = createDialog({
+    name: 'delete',
+    className: 'confirm',
+    tag: 'form',
+    role: 'alertdialog',
+    describedBy: 'delete-warning',
+    title: 'Delete this session?',
+    kind: 'delete',
+    closeButton: false,
+    onClose: onCancel,
+    fallbackFocus,
+    children: [
+      make('div', { class: 'confirm-subject' }, title, project),
+      make(
+        'p',
+        { id: 'delete-warning', class: 'confirm-warning' },
+        lead,
+        make('code', null, command),
+        tail,
+      ),
+      error,
+      make('div', { class: 'dialog-actions' }, cancel, confirm),
+    ],
+    onOpen: open,
+  });
+  const busy = createBusy({ form: dialog.panel, submit: confirm });
+  const ticket = createTicket();
 
   let sessionId = '';
-  let busy = false;
   let force = false;
-  let ticket = 0;
 
-  /** @param {Extract<Dialog, {kind: 'delete'}>} dialog */
-  function open(dialog) {
-    ticket += 1;
-    sessionId = dialog.id;
-    busy = false;
+  /** @param {Extract<Dialog, {kind: 'delete'}>} shown */
+  function open(shown) {
+    ticket.cancel();
+    sessionId = shown.id;
+    busy.end();
     force = false;
-    confirm.disabled = false;
     confirm.textContent = 'Delete';
     error.hidden = true;
-    setChildren(title, revealInvisible(dialog.title));
+    setChildren(title, revealInvisible(shown.title));
     setChildren(
       project,
       icon('folder', ICON_SMALL),
-      make('span', null, revealInvisible(dialog.cwd)),
+      make('span', null, revealInvisible(shown.cwd)),
     );
     cancel.focus();
   }
 
-  form.addEventListener('submit', async (event) => {
+  dialog.panel.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (busy) {
+    if (busy.active) {
       return;
     }
-    busy = true;
-    confirm.disabled = true;
+    busy.begin();
     error.hidden = true;
-    form.setAttribute('aria-busy', 'true');
-    const mine = ticket;
+    const mine = ticket.begin();
     const complaint = await onConfirm(sessionId, force);
-    if (mine !== ticket) {
+    if (ticket.isStale(mine)) {
       return;
     }
-    busy = false;
-    confirm.disabled = false;
-    form.removeAttribute('aria-busy');
+    busy.end();
     if (complaint !== null) {
       force = complaint.recent;
       confirm.textContent = force ? 'Delete anyway' : 'Delete';
@@ -100,13 +95,10 @@ export function createDeleteDialog({ onCancel, onConfirm, fallbackFocus }) {
   cancel.addEventListener('click', () => onCancel());
 
   return {
-    el: overlay.el,
-    /** @param {Dialog|null} dialog */
-    update(dialog) {
-      const change = overlay.toggle(dialog?.kind === 'delete');
-      if (change === 'opened' && dialog?.kind === 'delete') {
-        open(dialog);
-      }
+    el: dialog.el,
+    /** @param {Dialog|null} shown */
+    update(shown) {
+      dialog.sync(shown);
     },
   };
 }

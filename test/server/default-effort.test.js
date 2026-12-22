@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolveDefaultEffort } from '../../src/server/default-effort.js';
-import { createRecordingLogger } from '../helpers/app.js';
+import { createRecordingLogger } from '../helpers/log.js';
 import { createFakeAgent } from '../helpers/fake-agent.js';
 
 test('the default effort follows the flag, then the settings, and is medium otherwise', async () => {

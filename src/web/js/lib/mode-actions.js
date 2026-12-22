@@ -1,3 +1,5 @@
+import { attempt } from './attempt.js';
+
 /** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
 
 /**
@@ -14,14 +16,7 @@ export function createModeActions({ applyToSession, remember, fail }) {
      * @param {PermissionMode} mode
      * @returns {Promise<{permissionMode: PermissionMode}|null>} the mode now in effect, null when the change failed
      */
-    async setMode(sessionId, mode) {
-      try {
-        return await applyToSession(sessionId, mode);
-      } catch (err) {
-        fail(err);
-        return null;
-      }
-    },
+    setMode: (sessionId, mode) => attempt(() => applyToSession(sessionId, mode), fail, null),
     setDraftMode: remember,
   };
 }

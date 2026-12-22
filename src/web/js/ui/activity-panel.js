@@ -1,12 +1,12 @@
-import { COPY_LABEL_CHARS, ICON_LARGE, PIN_THRESHOLD_PX, TRACE_RENDER_MAX } from '../constants.js';
-import { oneLine, revealInvisible } from '../lib/format.js';
+import { COPY_LABEL_CHARS, PIN_THRESHOLD_PX, TRACE_RENDER_MAX } from '../constants.js';
+import { oneLine, plural, revealInvisible } from '../lib/format.js';
 import { TRACE_KINDS, clockTime, countKinds, filterTrace, traceLine } from '../lib/trace.js';
+import { iconButton } from './buttons.js';
 import { copyButton } from './copy-button.js';
 import { make, reconcile, setChildren } from './dom.js';
-import { icon } from './icons.js';
-import { KEYS, withShortcut } from './platform.js';
+import { KEYS } from './platform.js';
 
-/** @typedef {import('../lib/store.js').AppState} AppState */
+/** @typedef {import('../lib/state.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').TraceEntry} TraceEntry */
 /** @typedef {import('../../../protocol.js').TraceKind} TraceKind */
 
@@ -40,16 +40,11 @@ function renderRow(entry) {
  * @param {() => void} deps.onClose
  */
 export function createActivityPanel({ onClose }) {
-  const closeButton = make(
-    'button',
-    {
-      type: 'button',
-      class: 'icon-button',
-      'aria-label': 'Close activity',
-      ...withShortcut('Close activity', KEYS.activity),
-    },
-    icon('x', ICON_LARGE),
-  );
+  const closeButton = iconButton({
+    icon: 'x',
+    label: 'Close activity',
+    shortcut: KEYS.activity,
+  });
   const count = make('span', { class: 'activity-count muted' });
   const search = /** @type {HTMLInputElement} */ (
     make('input', {
@@ -150,7 +145,7 @@ export function createActivityPanel({ onClose }) {
     count.textContent =
       shown.length > visible.length
         ? `last ${visible.length} of ${shown.length}`
-        : `${shown.length} ${shown.length === 1 ? 'line' : 'lines'}`;
+        : plural(shown.length, 'line');
     empty.hidden = visible.length > 0;
     empty.textContent = all.length === 0 ? 'Waiting for activity…' : 'No line matches the filter';
     if (following) {

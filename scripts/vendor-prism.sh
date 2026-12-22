@@ -9,10 +9,12 @@ INTEGRITY='sha512-DEvV2ZF2r2/63V+tK8hQvrR2ZGn10srHbXviTlcv7Kpzw8jWiNTqbVgjO3IY8R
 # Dependency order matters: a grammar that extends another comes after it
 LANGUAGES=(clike javascript typescript bash python json diff go yaml sql markup markdown)
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+root="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 target="${root}/src/web/js/vendor/prism.js"
+# Staged next to the target, so that the final rename is atomic.
+staged="${target}.$$.tmp"
 work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
+trap 'rm -rf "${work}" "${staged}"' EXIT
 
 (cd "${work}" && npm pack "prismjs@${VERSION}" --silent >/dev/null)
 tarball="${work}/prismjs-${VERSION}.tgz"
@@ -50,11 +52,8 @@ built="${work}/prism.js"
   echo 'export default Prism;'
 } >"${built}"
 
-# The work directory may be on another filesystem, where mv copies in place: stage next to the
-# target, so that the final rename is atomic.
-mkdir -p "$(dirname "${target}")"
-staged="${target}.$$.tmp"
-trap 'rm -rf "${work}" "${staged}"' EXIT
+# The work directory may be on another filesystem, where mv copies in place.
+mkdir -p "$(dirname -- "${target}")"
 cp "${built}" "${staged}"
 mv "${staged}" "${target}"
 

@@ -1,5 +1,5 @@
 import { COPIED_MS, ICON_SMALL } from '../constants.js';
-import { make } from './dom.js';
+import { iconButton } from './buttons.js';
 import { icon } from './icons.js';
 
 /** @type {() => void} */
@@ -24,11 +24,13 @@ export function setCopySuccessHandler(handler) {
  * @returns {HTMLElement}
  */
 export function copyButton(text, label) {
-  const button = make(
-    'button',
-    { type: 'button', class: 'icon-button small', 'aria-label': label, title: 'Copy' },
-    icon('copy', ICON_SMALL),
-  );
+  const button = iconButton({
+    icon: 'copy',
+    size: ICON_SMALL,
+    label,
+    tooltip: 'Copy',
+    className: 'small',
+  });
   /** @type {ReturnType<typeof setTimeout>|null} */
   let restore = null;
   button.addEventListener('click', async () => {

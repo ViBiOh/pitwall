@@ -1,9 +1,8 @@
 import { ICON_SMALL } from '../constants.js';
 import { parseMarkdown } from '../lib/markdown.js';
 import { renderMarkdown } from '../lib/markdown-dom.js';
+import { iconButton } from './buttons.js';
 import { copyButton } from './copy-button.js';
-import { make } from './dom.js';
-import { icon } from './icons.js';
 
 /** @typedef {(command: string) => void} RunCommand */
 
@@ -20,17 +19,13 @@ const rendered = new WeakMap();
  */
 function runButton(command, onRun) {
   const label = 'Put in the message box as a ! command';
-  return make(
-    'button',
-    {
-      type: 'button',
-      class: 'icon-button small code-run',
-      'aria-label': label,
-      title: label,
-      on: { click: () => onRun(command) },
-    },
-    icon('terminal', ICON_SMALL),
-  );
+  return iconButton({
+    icon: 'terminal',
+    size: ICON_SMALL,
+    label,
+    className: 'small code-run',
+    onClick: () => onRun(command),
+  });
 }
 
 /**

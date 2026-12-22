@@ -11,7 +11,6 @@ import { DomainError } from '../../src/server/errors.js';
 import { createAuthFlows } from '../../src/server/mcp-auth.js';
 import { startTestApp } from '../helpers/app.js';
 import { isDomainError } from '../helpers/errors.js';
-import { createFakeAgent } from '../helpers/fake-agent.js';
 import { assistantText, system } from '../helpers/sdk-fixtures.js';
 import { settle } from '../helpers/wait.js';
 
@@ -758,14 +757,13 @@ test('a flow cannot be completed once the submit control is gone', async () => {
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {(mcp: ReturnType<typeof createFakeAgent>['mcp']) => void} [prepare]
+ * @param {(mcp: import('../helpers/fake-agent.js').FakeAgent['mcp']) => void} [prepare]
  */
 async function startApp(t, prepare) {
-  const fake = createFakeAgent();
-  fake.mcp.servers = [{ name: 'alpha', status: 'needs-auth' }];
-  prepare?.(fake.mcp);
   const clock = { now: 5_000_000 };
-  const app = await startTestApp(t, { agent: fake.agent, now: () => clock.now });
+  const app = await startTestApp(t, { now: () => clock.now });
+  app.mcp.servers = [{ name: 'alpha', status: 'needs-auth' }];
+  prepare?.(app.mcp);
   const session = await app.createSession();
   const auth = (/** @type {string} */ name, /** @type {string} */ suffix, json = {}) =>
     app.call({
@@ -773,7 +771,7 @@ async function startApp(t, prepare) {
       path: `/api/sessions/${session.id}/mcp/${encodeURIComponent(name)}${suffix}`,
       json,
     });
-  return { ...fake, ...app, clock, session, auth };
+  return { ...app, clock, session, auth };
 }
 
 /** @param {{json: any}} response */

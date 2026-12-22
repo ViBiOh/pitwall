@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
-import { pastSession, summary } from '../helpers/events.js';
+import { pastSession, summary } from '../helpers/wire-events.js';
 import { all, fakeEvent, focused, installDom, one, pause } from './dom.js';
 import { INFO, run } from './state.js';
 
@@ -10,8 +10,8 @@ const { createApp } = await import('../../../src/web/js/ui/app.js');
 const { createStore, reducer } = await import('../../../src/web/js/lib/store.js');
 const { resolveKey } = await import('../../../src/web/js/lib/keymap.js');
 
-/** @typedef {import('../../../src/web/js/lib/store.js').Action} Action */
-/** @typedef {import('../../../src/web/js/lib/store.js').AppState} AppState */
+/** @typedef {import('../../../src/web/js/lib/state.js').Action} Action */
+/** @typedef {import('../../../src/web/js/lib/state.js').AppState} AppState */
 
 /** @type {string[]} */
 let calls;
@@ -106,8 +106,8 @@ afterEach(() => {
 describe('dialogs in the app', () => {
   it('closes a dialog on Escape before anything else behind it', async () => {
     await send(
-      { type: 'ui/picker', open: true },
-      { type: 'ui/dialog', dialog: { kind: 'cleanup', cwd: null } },
+      { type: 'ui/open', name: 'picker', open: true },
+      { type: 'ui/dialog', value: { kind: 'cleanup', cwd: null } },
     );
     assert.equal(app.keyContext(/** @type {any} */ ({ target: document.body })).overlayOpen, true);
     calls.length = 0;
@@ -116,18 +116,21 @@ describe('dialogs in the app', () => {
   });
 
   it('counts a dialog as an open overlay so Escape never interrupts the session', async () => {
-    await send({ type: 'ui/dialog', dialog: { kind: 'cleanup', cwd: null } });
+    await send({ type: 'ui/dialog', value: { kind: 'cleanup', cwd: null } });
     assert.equal(app.keyContext(/** @type {any} */ ({ target: document.body })).overlayOpen, true);
-    await send({ type: 'ui/dialog', dialog: null });
+    await send({ type: 'ui/dialog', value: null });
     assert.equal(app.keyContext(/** @type {any} */ ({ target: document.body })).overlayOpen, false);
   });
 
   it('reports a modal overlay apart from the other overlays', async () => {
     const modal = () => app.keyContext(/** @type {any} */ ({ target: document.body })).modalOpen;
     assert.equal(modal(), false);
-    await send({ type: 'ui/help', open: true });
+    await send({ type: 'ui/open', name: 'help', open: true });
     assert.equal(modal(), true);
-    await send({ type: 'ui/help', open: false }, { type: 'ui/drawer', open: true });
+    await send(
+      { type: 'ui/open', name: 'help', open: false },
+      { type: 'ui/open', name: 'drawer', open: true },
+    );
     assert.equal(modal(), false);
   });
 
@@ -137,8 +140,8 @@ describe('dialogs in the app', () => {
         type: 'stream/sessions',
         sessions: [summary({ id: 's1', status: 'running', sdkSessionId: SDK_ID })],
       },
-      { type: 'route/changed', route: { view: 'session', id: 's1' } },
-      { type: 'ui/popover', popover: 'terminal' },
+      { type: 'route/changed', value: { view: 'session', id: 's1' } },
+      { type: 'ui/popover', value: 'terminal' },
     );
     assert.equal(app.keyContext(/** @type {any} */ ({ target: document.body })).overlayOpen, true);
     calls.length = 0;
@@ -158,8 +161,8 @@ describe('dialogs in the app', () => {
           }),
         ],
       },
-      { type: 'route/changed', route: { view: 'session', id: 's1' } },
-      { type: 'ui/popover', popover: 'compact' },
+      { type: 'route/changed', value: { view: 'session', id: 's1' } },
+      { type: 'ui/popover', value: 'compact' },
     );
     assert.equal(app.keyContext(/** @type {any} */ ({ target: document.body })).overlayOpen, true);
     calls.length = 0;
@@ -171,16 +174,22 @@ describe('dialogs in the app', () => {
     /** @type {Record<string, {open: Action[], closes: string[]}>} */
     const cases = {
       'a dialog': {
-        open: [{ type: 'ui/dialog', dialog: { kind: 'cleanup', cwd: null } }],
+        open: [{ type: 'ui/dialog', value: { kind: 'cleanup', cwd: null } }],
         closes: ['closeDialog []'],
       },
-      'the picker': { open: [{ type: 'ui/picker', open: true }], closes: ['setPicker [false]'] },
-      'the help': { open: [{ type: 'ui/help', open: true }], closes: ['setHelp [false]'] },
+      'the picker': {
+        open: [{ type: 'ui/open', name: 'picker', open: true }],
+        closes: ['setPicker [false]'],
+      },
+      'the help': {
+        open: [{ type: 'ui/open', name: 'help', open: true }],
+        closes: ['setHelp [false]'],
+      },
       'header popovers': {
         open: [
           { type: 'stream/sessions', sessions: [summary({ id: 's1', sdkSessionId: SDK_ID })] },
-          { type: 'route/changed', route: { view: 'session', id: 's1' } },
-          { type: 'ui/popover', popover: 'terminal' },
+          { type: 'route/changed', value: { view: 'session', id: 's1' } },
+          { type: 'ui/popover', value: 'terminal' },
         ],
         closes: ['setPopover [null]'],
       },
@@ -189,10 +198,10 @@ describe('dialogs in the app', () => {
 
     /** @type {Action[]} */
     const closeAll = [
-      { type: 'ui/dialog', dialog: null },
-      { type: 'ui/picker', open: false },
-      { type: 'ui/help', open: false },
-      { type: 'ui/popover', popover: null },
+      { type: 'ui/dialog', value: null },
+      { type: 'ui/open', name: 'picker', open: false },
+      { type: 'ui/open', name: 'help', open: false },
+      { type: 'ui/popover', value: null },
     ];
 
     for (const [name, { open, closes }] of Object.entries(cases)) {
@@ -205,22 +214,25 @@ describe('dialogs in the app', () => {
   });
 
   it('only closes the quick switcher when it is already open', async () => {
-    await send({ type: 'ui/switcher', open: true });
+    await send({ type: 'ui/open', name: 'switcher', open: true });
     calls.length = 0;
     app.handle('quickSwitch');
     assert.deepEqual(calls, ['setSwitcher [false]']);
   });
 
   it('keeps the focus in the switcher search box when it replaces a dialog', async () => {
-    await send({ type: 'ui/dialog', dialog: { kind: 'cleanup', cwd: null } });
-    await send({ type: 'ui/dialog', dialog: null }, { type: 'ui/switcher', open: true });
+    await send({ type: 'ui/dialog', value: { kind: 'cleanup', cwd: null } });
+    await send(
+      { type: 'ui/dialog', value: null },
+      { type: 'ui/open', name: 'switcher', open: true },
+    );
     assert.equal(focused(), one(root, '.switcher-input'));
   });
 
   it('shows the delete confirmation for the session picked and deletes only on confirm', async () => {
     await send({
       type: 'ui/dialog',
-      dialog: { kind: 'delete', id: 'p1', title: PAST.title, cwd: PAST.cwd },
+      value: { kind: 'delete', id: 'p1', title: PAST.title, cwd: PAST.cwd },
     });
     const form = one(root, 'form.confirm');
     assert.equal(form.parentNode.hidden, false);
@@ -235,7 +247,7 @@ describe('dialogs in the app', () => {
     const entry = all(root, 'button').find((button) => button.textContent === 'Clean up…');
     entry.click();
     assert.deepEqual(calls, ['openCleanup [null]']);
-    await send({ type: 'ui/dialog', dialog: { kind: 'cleanup', cwd: null } });
+    await send({ type: 'ui/dialog', value: { kind: 'cleanup', cwd: null } });
     assert.deepEqual(calls.slice(1), [
       'previewCleanup [{"action":"archive","olderThanDays":30,"dryRun":true}]',
     ]);
@@ -243,7 +255,7 @@ describe('dialogs in the app', () => {
 
   it('tells the dialog how many sessions one cleanup can act on', async () => {
     answers.previewCleanup = { count: 1000 };
-    await send({ type: 'ui/dialog', dialog: { kind: 'cleanup', cwd: null } });
+    await send({ type: 'ui/dialog', value: { kind: 'cleanup', cwd: null } });
     assert.equal(one(root, '.cleanup-count').textContent, '1000+ sessions will be archived');
   });
 
@@ -274,7 +286,7 @@ describe('dialogs in the app', () => {
   });
 
   it('sizes the sidebar column from the store and wires the resize handle', async () => {
-    await send({ type: 'sidebar/resized', width: 320 });
+    await send({ type: 'sidebar/resized', value: 320 });
     assert.equal(one(root, '.app').cssProperties.get('--sidebar-width'), '320px');
     one(root, '.sidebar-resizer').dispatchEvent(fakeEvent('keydown', { key: 'ArrowRight' }));
     assert.deepEqual(calls, ['resizeSidebar [336]', 'saveSidebarWidth []']);
@@ -287,7 +299,7 @@ describe('sessions in the app', () => {
   /** @type {Action[]} */
   const openLive = [
     { type: 'stream/sessions', sessions: [LIVE] },
-    { type: 'route/changed', route: { view: 'session', id: 's1' } },
+    { type: 'route/changed', value: { view: 'session', id: 's1' } },
   ];
 
   it('opens the next and the previous session in the order the sidebar lists them', async () => {
@@ -320,7 +332,7 @@ describe('sessions in the app', () => {
     for (const [name, { status, confirmed, want }] of Object.entries(cases)) {
       await send(
         { type: 'stream/sessions', sessions: [{ ...LIVE, status }] },
-        { type: 'route/changed', route: { view: 'session', id: 's1' } },
+        { type: 'route/changed', value: { view: 'session', id: 's1' } },
       );
       answers.confirm = confirmed;
       calls.length = 0;
@@ -334,18 +346,18 @@ describe('sessions in the app', () => {
     /** @type {Record<string, {route: Action, want: string[]}>} */
     const cases = {
       'a live session': {
-        route: { type: 'route/changed', route: { view: 'session', id: 's1' } },
+        route: { type: 'route/changed', value: { view: 'session', id: 's1' } },
         want: [
           `askDelete [${JSON.stringify({ id: 's1', title: LIVE.title, cwd: LIVE.cwd, live: true })}]`,
         ],
       },
       'a past session': {
-        route: { type: 'route/changed', route: { view: 'session', id: 'p1' } },
+        route: { type: 'route/changed', value: { view: 'session', id: 'p1' } },
         want: [
           `askDelete [${JSON.stringify({ id: 'p1', title: PAST.title, cwd: PAST.cwd, live: false })}]`,
         ],
       },
-      'no session': { route: { type: 'route/changed', route: { view: 'home' } }, want: [] },
+      'no session': { route: { type: 'route/changed', value: { view: 'home' } }, want: [] },
     };
     for (const [name, { route, want }] of Object.entries(cases)) {
       await send({ type: 'stream/sessions', sessions: [LIVE] }, route);
@@ -366,7 +378,7 @@ describe('sessions in the app', () => {
     await send({ type: 'stream/sessions', sessions: [LIVE] });
     cards()[0].click();
     assert.notEqual(focused(), one(root, '.composer-input'));
-    await send({ type: 'route/changed', route: { view: 'session', id: 's1' } });
+    await send({ type: 'route/changed', value: { view: 'session', id: 's1' } });
     assert.equal(focused(), one(root, '.composer-input'));
     one(root, '.row-menu-button').focus();
     cards()[0].click();
@@ -381,17 +393,17 @@ describe('sessions in the app', () => {
     const OTHER = summary({ id: 's2', cwd: '/work/app', title: 'Other one' });
     answers.startIn = null;
 
-    /** @type {Record<string, {overlay: 'ui/switcher'|'ui/picker', open: () => Promise<void>, route: Action}>} */
+    /** @type {Record<string, {overlay: 'switcher'|'picker', open: () => Promise<void>, route: Action}>} */
     const cases = {
       'session picked in the switcher': {
-        overlay: 'ui/switcher',
+        overlay: 'switcher',
         open: async () => {
           all(root, '.switcher-option')[1].click();
         },
-        route: { type: 'route/changed', route: { view: 'session', id: 's2' } },
+        route: { type: 'route/changed', value: { view: 'session', id: 's2' } },
       },
       'session started from the picker': {
-        overlay: 'ui/picker',
+        overlay: 'picker',
         open: async () => {
           const path = one(root, '#picker-path');
           path.value = '/work/app';
@@ -399,24 +411,25 @@ describe('sessions in the app', () => {
           one(root, 'form.picker').dispatchEvent(fakeEvent('submit'));
           await pause();
         },
-        route: { type: 'route/changed', route: { view: 'session', id: 's2' } },
+        route: { type: 'route/changed', value: { view: 'session', id: 's2' } },
       },
       'new session shortcut over the picker': {
-        overlay: 'ui/picker',
+        overlay: 'picker',
         open: async () => {
           app.handle('newSession');
         },
-        route: { type: 'route/changed', route: { view: 'session', id: 's2' } },
+        route: { type: 'route/changed', value: { view: 'session', id: 's2' } },
       },
     };
 
     for (const [name, { overlay, open, route }] of Object.entries(cases)) {
       await send({ type: 'stream/sessions', sessions: [LIVE, OTHER] }, ...openLive.slice(1), {
-        type: overlay,
+        type: 'ui/open',
+        name: overlay,
         open: true,
       });
       await open();
-      await send({ type: overlay, open: false }, route);
+      await send({ type: 'ui/open', name: overlay, open: false }, route);
       assert.equal(focused(), one(root, '.composer-input'), name);
       document.body.focus();
     }
@@ -437,10 +450,10 @@ describe('screens of the app', () => {
   });
 
   it('keeps the page behind a dialog from taking focus or clicks', async () => {
-    await send({ type: 'ui/help', open: true });
+    await send({ type: 'ui/open', name: 'help', open: true });
     const behind = [one(root, '.sidebar'), one(root, '.main')];
     assert.ok(behind.every((node) => node.inert === true));
-    await send({ type: 'ui/help', open: false });
+    await send({ type: 'ui/open', name: 'help', open: false });
     assert.ok(behind.every((node) => node.inert === false));
   });
 

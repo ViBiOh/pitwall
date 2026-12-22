@@ -54,3 +54,37 @@ export function closeOnBackdrop(backdrop, onClose) {
     }
   });
 }
+
+/**
+ * Dismisses a panel on a press outside it. Escape is routed elsewhere.
+ * @param {object} deps
+ * @param {() => Element[]} deps.panels the elements a press must land outside of, the panel and its trigger
+ * @param {() => void} deps.onDismiss
+ * @param {boolean} [deps.capture] listen before the page's own handlers, which may stop the event
+ */
+export function dismissOnOutside({ panels, onDismiss, capture = false }) {
+  let armed = false;
+
+  /** @param {Event} event */
+  function onPress(event) {
+    const { target } = event;
+    if (target instanceof Node && !panels().some((panel) => panel.contains(target))) {
+      onDismiss();
+    }
+  }
+
+  return {
+    arm() {
+      if (!armed) {
+        armed = true;
+        document.addEventListener('pointerdown', onPress, capture);
+      }
+    },
+    disarm() {
+      if (armed) {
+        armed = false;
+        document.removeEventListener('pointerdown', onPress, capture);
+      }
+    },
+  };
+}

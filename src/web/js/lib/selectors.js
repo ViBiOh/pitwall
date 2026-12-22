@@ -3,43 +3,11 @@ import { resumeCommand } from './format.js';
 import { modelLabel } from './models.js';
 import { groupByProject, knownProjects, startDirectory } from './projects.js';
 
-/** @typedef {import('./store.js').AppState} AppState */
+/** @typedef {import('./state.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').McpServerView} McpServerView */
-/** @typedef {'dialog'|'activity'|'picker'|'switcher'|'help'|import('./store.js').Popover|'drawer'} Overlay */
+/** @typedef {'dialog'|'activity'|'picker'|'switcher'|'help'|import('./state.js').Popover|'drawer'} Overlay */
 
 const MODAL_OVERLAYS = new Set(['dialog', 'picker', 'switcher', 'help']);
-
-/**
- * The server answers `session_gone` once and never attaches that stream to the session again,
- * so a session that comes back (resumed by a send or from another tab) needs a fresh stream.
- * @param {object} current
- * @param {boolean} current.open
- * @param {string|null} current.sessionId
- * @param {boolean} current.trace
- * @param {boolean} current.gone the server reported the stream's session gone
- * @param {object} wanted
- * @param {string|null} wanted.sessionId
- * @param {boolean} wanted.trace
- * @param {string[]} liveIds
- * @returns {boolean}
- */
-export function needsNewStream(current, wanted, liveIds) {
-  if (!current.open || current.sessionId !== wanted.sessionId || current.trace !== wanted.trace) {
-    return true;
-  }
-  return current.gone && wanted.sessionId !== null && liveIds.includes(wanted.sessionId);
-}
-
-/**
- * A session nothing was sent to has no transcript, so its coming and going leaves the past list as it was.
- * @param {{id: string, started: boolean}[]} sessions live sessions
- * @param {number|undefined} historyRevision grows whenever any client archives or deletes a past session
- * @returns {string} differs whenever the past list may have changed under the client
- */
-export function pastListKey(sessions, historyRevision) {
-  const started = sessions.filter((session) => session.started).map((session) => session.id);
-  return `${historyRevision}:${started.join()}`;
-}
 
 /**
  * @param {AppState} state
@@ -114,7 +82,16 @@ export function terminalCommand(state) {
 
 /**
  * @param {AppState} state
- * @param {import('./store.js').Popover} name
+ * @param {import('./state.js').Popover} name
+ * @returns {boolean} the popover is the one open and its panel exists
+ */
+export function popoverShown(state, name) {
+  return state.ui.popover === name && popoverAvailable(state, name);
+}
+
+/**
+ * @param {AppState} state
+ * @param {import('./state.js').Popover} name
  * @returns {boolean} the header has a panel to show for it
  */
 export function popoverAvailable(state, name) {
@@ -228,64 +205,6 @@ export function listedSessions(state) {
 
 /**
  * @param {AppState} state
- * @param {string} sessionId
- * @returns {boolean} the session is live and nothing was sent to it
- */
-export function isUnstarted(state, sessionId) {
-  return state.sessions.some((session) => session.id === sessionId && !session.started);
-}
-
-/**
- * @param {AppState} state
- * @returns {Set<string>} the live sessions nothing was sent to
- */
-export function unstartedIds(state) {
-  return new Set(state.sessions.filter((session) => !session.started).map((session) => session.id));
-}
-
-/**
- * @param {AppState} state
- * @param {import('./store.js').Route} next
- * @returns {string|null} the session nothing was sent to that the route leaves, which leaving closes
- */
-export function leftUnstarted(state, next) {
-  const { route } = state;
-  if (route.view !== 'session' || (next.view === 'session' && next.id === route.id)) {
-    return null;
-  }
-  return isUnstarted(state, route.id) ? route.id : null;
-}
-
-/**
- * @param {AppState} state
- * @param {import('./store.js').Route} next
- * @returns {string|null} the session nothing was sent to that the route opens, coming from elsewhere
- */
-export function enteredUnstarted(state, next) {
-  const { route } = state;
-  if (next.view !== 'session' || (route.view === 'session' && route.id === next.id)) {
-    return null;
-  }
-  return isUnstarted(state, next.id) ? next.id : null;
-}
-
-/**
- * A session nothing was sent to has no transcript, so once it is gone there is nothing to show.
- * @param {AppState} state
- * @param {Set<string>} unstarted the sessions nothing was sent to in the list before
- * @returns {boolean} the session on screen was one of them and is gone
- */
-export function goneUnstarted(state, unstarted) {
-  const { route } = state;
-  return (
-    route.view === 'session' &&
-    unstarted.has(route.id) &&
-    !state.sessions.some((session) => session.id === route.id)
-  );
-}
-
-/**
- * @param {AppState} state
  * @returns {import('./projects.js').ProjectGroup[]} what the sidebar lists, in the order it lists it
  */
 export function sidebarGroups(state) {
@@ -363,4 +282,12 @@ export function newSessionCwd(state) {
  */
 export function modelName(state, session) {
   return session.model === null ? null : modelLabel(state.models[session.id] ?? [], session.model);
+}
+
+/**
+ * @param {AppState} state
+ * @returns {string|null} the session on screen
+ */
+export function openSessionId(state) {
+  return state.route.view === 'session' ? state.route.id : null;
 }

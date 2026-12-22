@@ -3,8 +3,9 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { MAX_SESSIONS } from '../../src/server/constants.js';
-import { LIVE_LIST_FILE, createLiveList } from '../../src/server/live-list.js';
-import { createRecordingLogger } from '../helpers/app.js';
+import { createLiveList } from '../../src/server/live-list.js';
+import { statePaths } from '../../src/server/state-paths.js';
+import { createRecordingLogger } from '../helpers/log.js';
 import { makeTmpDir } from '../helpers/tmp.js';
 
 const SESSION_ID = '11111111-1111-4111-8111-111111111111';
@@ -14,7 +15,7 @@ const OTHER = '22222222-2222-4222-8222-222222222222';
 async function setup(t) {
   const stateDir = await makeTmpDir(t);
   const { log, lines } = createRecordingLogger();
-  const file = join(stateDir, LIVE_LIST_FILE);
+  const file = statePaths(stateDir).liveList;
   return { list: createLiveList({ stateDir, log }), lines, file, stateDir };
 }
 
@@ -78,6 +79,7 @@ test('an unusable list or entry is skipped with a warning', async (t) => {
         { id: 'nope', permissionMode: 'plan', model: null },
         { id: OTHER, permissionMode: 'yolo', model: null },
         { id: OTHER, permissionMode: 'plan', model: '' },
+        { id: OTHER, permissionMode: 'plan', model: 'two\nlines' },
         { id: OTHER, permissionMode: 'plan', model: null, costUsd: -1 },
         { id: OTHER, permissionMode: 'plan', model: null, effort: 'turbo' },
         null,

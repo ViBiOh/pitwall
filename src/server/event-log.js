@@ -5,6 +5,7 @@ import {
   RANDOM_ID_BYTES,
   TRUNCATION_RESERVE,
 } from './constants.js';
+import { createListeners } from './listeners.js';
 
 /** @typedef {import('../protocol.js').SessionEvent} SessionEvent */
 /** @typedef {{type: string, ts?: number, [key: string]: unknown}} EventInput */
@@ -54,8 +55,8 @@ export class EventLog {
   #deltas = new Map();
   /** @type {Set<string>} */
   #openRequests = new Set();
-  /** @type {Set<(event: SessionEvent) => void>} */
-  #subscribers = new Set();
+  /** @type {import('./listeners.js').Listeners<[SessionEvent]>} */
+  #subscribers = createListeners();
   #maxEvents;
   #maxBytes;
   #now;
@@ -100,9 +101,7 @@ export class EventLog {
       this.#openRequests.delete(event.requestId);
     }
     this.#evict();
-    for (const notify of this.#subscribers) {
-      notify(event);
-    }
+    this.#subscribers.emit(event);
     return event;
   }
 
@@ -119,8 +118,7 @@ export class EventLog {
 
   /** @param {(event: SessionEvent) => void} listener */
   subscribe(listener) {
-    this.#subscribers.add(listener);
-    return () => this.#subscribers.delete(listener);
+    return this.#subscribers.add(listener);
   }
 
   /** @returns {boolean} */

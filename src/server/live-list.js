@@ -1,14 +1,13 @@
-import { join } from 'node:path';
 import { writePrivateFileAtomic } from './atomic-file.js';
-import { EFFORT_LEVELS, MAX_SESSIONS, PERMISSION_MODES, UUID_RE } from './constants.js';
+import { MAX_SESSIONS, UUID_RE, asEffort, asPermissionMode } from './constants.js';
 import { readSmallFile } from './small-file.js';
+import { statePaths } from './state-paths.js';
 import { isModelText } from './text.js';
+import { errorMessage } from './errors.js';
 
 /** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
 /** @typedef {import('../protocol.js').EffortLevel} EffortLevel */
 /** @typedef {{id: string, permissionMode: PermissionMode, model: string | null, effort: EffortLevel | null, costUsd: number | null}} LiveEntry  id is the transcript to resume */
-
-export const LIVE_LIST_FILE = 'live-sessions.json';
 
 /**
  * A list saved before costs or efforts were kept has no costUsd, which reads as nothing spent,
@@ -26,11 +25,9 @@ function isEntry(value) {
   return (
     typeof id === 'string' &&
     UUID_RE.test(id) &&
-    PERMISSION_MODES.includes(/** @type {PermissionMode} */ (permissionMode)) &&
+    asPermissionMode(permissionMode) !== undefined &&
     (model === null || isModelText(model)) &&
-    (effort === undefined ||
-      effort === null ||
-      EFFORT_LEVELS.includes(/** @type {EffortLevel} */ (effort))) &&
+    (effort === undefined || effort === null || asEffort(effort) !== undefined) &&
     (costUsd === undefined ||
       costUsd === null ||
       (typeof costUsd === 'number' && Number.isFinite(costUsd) && costUsd >= 0))
@@ -45,7 +42,7 @@ function isEntry(value) {
  * @param {import('./log.js').Logger} deps.log
  */
 export function createLiveList({ stateDir, log }) {
-  const file = join(stateDir, LIVE_LIST_FILE);
+  const file = statePaths(stateDir).liveList;
   let held = true;
   /** @type {LiveEntry[] | null} */
   let pending = null;
@@ -63,7 +60,7 @@ export function createLiveList({ stateDir, log }) {
       .then(() => writePrivateFileAtomic(file, `${content}\n`))
       .catch((err) => {
         written = '';
-        log.warn(`live session list not saved: ${err instanceof Error ? err.message : err}`);
+        log.warn(`live session list not saved: ${errorMessage(err)}`);
       });
   }
 

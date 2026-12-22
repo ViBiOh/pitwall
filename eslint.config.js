@@ -5,6 +5,16 @@ const HTML_PROPERTY = '/^(innerHTML|outerHTML|srcdoc)$/';
 const HTML_METHOD =
   '/^(insertAdjacentHTML|createContextualFragment|setHTMLUnsafe|parseHTMLUnsafe)$/';
 
+const ID_LENGTH_EXCEPTIONS = ['i', 'j', 'k', 'a', 'b', 'req', 'res', 'err'];
+
+/** @param {string[]} [extra] */
+const idLength = (extra = []) => [
+  'error',
+  { min: 3, properties: 'never', exceptions: [...ID_LENGTH_EXCEPTIONS, ...extra] },
+];
+
+const SDK_MESSAGE = 'Only src/server/sdk.js imports the SDK.';
+
 /** @param {{properties: boolean}} options */
 const noHtmlSinks = ({ properties }) => [
   'error',
@@ -52,14 +62,7 @@ export default [
     rules: {
       curly: ['error', 'all'],
       eqeqeq: ['error', 'always'],
-      'id-length': [
-        'error',
-        {
-          min: 3,
-          properties: 'never',
-          exceptions: ['i', 'j', 'k', 'a', 'b', 'req', 'res', 'err'],
-        },
-      ],
+      'id-length': idLength(),
       'no-nested-ternary': 'error',
       'no-var': 'error',
       'prefer-const': 'error',
@@ -72,21 +75,14 @@ export default [
     },
   },
   {
-    files: ['bin/**', 'src/server/**', 'test/**', '*.config.js'],
+    files: ['bin/**', 'scripts/**', 'src/server/**', 'test/**', '*.config.js'],
     languageOptions: { globals: globals.node },
   },
   {
     files: ['test/**'],
     rules: {
       'no-restricted-syntax': noHtmlSinks({ properties: false }),
-      'id-length': [
-        'error',
-        {
-          min: 3,
-          properties: 'never',
-          exceptions: ['i', 'j', 'k', 'a', 'b', 't', 'req', 'res', 'err'],
-        },
-      ],
+      'id-length': idLength(['t']),
     },
   },
   {
@@ -118,7 +114,7 @@ export default [
         ...noHtmlSinks({ properties: true }),
         {
           selector: "ImportExpression[source.value='@anthropic-ai/claude-agent-sdk']",
-          message: 'Only src/server/sdk.js imports the SDK.',
+          message: SDK_MESSAGE,
         },
       ],
       'no-restricted-imports': [
@@ -127,7 +123,7 @@ export default [
           paths: [
             {
               name: '@anthropic-ai/claude-agent-sdk',
-              message: 'Only src/server/sdk.js imports the SDK.',
+              message: SDK_MESSAGE,
             },
           ],
         },

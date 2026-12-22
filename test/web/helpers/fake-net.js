@@ -56,8 +56,6 @@ export function createFakeTimers() {
   };
 }
 
-export { settle } from '../../helpers/wait.js';
-
 /**
  * @param {(url: string, init: RequestInit) => Promise<Response>} handler
  * @returns {typeof fetch}

@@ -1,6 +1,6 @@
 import { ICON_SMALL } from '../constants.js';
+import { iconButton } from './buttons.js';
 import { make } from './dom.js';
-import { icon } from './icons.js';
 
 /**
  * @param {object} deps
@@ -10,18 +10,14 @@ import { icon } from './icons.js';
  */
 export function createTitleEditor({ onStart, onSave, onCancel }) {
   const heading = make('h1', { class: 'topbar-title' });
-  const start = make(
-    'button',
-    {
-      type: 'button',
-      class: 'icon-button small rename-button',
-      'aria-label': 'Rename session',
-      title: 'Rename session',
-      hidden: true,
-      on: { click: () => onStart() },
-    },
-    icon('edit', ICON_SMALL),
-  );
+  const start = iconButton({
+    icon: 'edit',
+    size: ICON_SMALL,
+    label: 'Rename session',
+    className: 'small rename-button',
+    onClick: onStart,
+    attributes: { hidden: true },
+  });
   const input = /** @type {HTMLInputElement} */ (
     make('input', {
       type: 'text',

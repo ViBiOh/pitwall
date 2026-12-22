@@ -1,32 +1,30 @@
-import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { isAbsolute, join } from 'node:path';
 import {
   HEADERS_TIMEOUT_MS,
   HTTP_STATUS,
   LARGE_BODY_RETRY_SECONDS,
   MAX_BODY_BYTES,
   MAX_CONCURRENT_LARGE_BODIES,
-  MAX_LOGIN_BODY_BYTES,
-  RANDOM_ID_BYTES,
   REQUEST_TIMEOUT_MS,
 } from './constants.js';
-import { createCleanup } from './cleanup.js';
-import { createHistory } from './history.js';
-import { createLiveList } from './live-list.js';
-import { consumeLoginCode } from './login-codes.js';
-import { createLoginThrottle } from './login-throttle.js';
-import { assertBodyAllowed, HttpError, readJson, sendEmpty, sendError, sendJson } from './http.js';
-import { createProjectRoot } from './project-root.js';
-import { createRoutes } from './routes.js';
-import { createRouter } from './router.js';
+import {
+  errorMessage,
+  forbiddenHost,
+  forbiddenOrigin,
+  HttpError,
+  internalError,
+  methodNotAllowed,
+  notFound,
+  rateLimited,
+  unauthorized,
+} from './errors.js';
+import { readJsonBody, sendEmpty, sendError, sendJson } from './http.js';
+import { createLogin } from './login.js';
 import { createScrubber, secretValuesOf } from './scrub.js';
 import { SECURITY_HEADERS, isAllowedHost, isAllowedOrigin } from './security.js';
-import { createSessionManager } from './session-manager.js';
+import { createServices } from './services.js';
 import { pickVariant } from './static.js';
-import { createStreamHandler } from './stream.js';
 import { isAuthorized } from './token.js';
-import { parseLogin } from './validate.js';
 
 /**
  * @param {string} url
@@ -41,7 +39,7 @@ function splitUrl(url) {
 
 /**
  * @param {object} deps
- * @param {Parameters<typeof createRoutes>[0]['config'] & Parameters<typeof createSessionManager>[0]['config'] & {stateDir: string}} deps.config
+ * @param {import('./config.js').AppConfig} deps.config
  * @param {import('./sdk.js').Agent} deps.agent
  * @param {Record<string, string | undefined>} deps.env
  * @param {string} deps.version
@@ -72,95 +70,22 @@ export function createApp({
 }) {
   const secrets = [token, ...secretValuesOf(env)];
   const scrub = createScrubber(secrets);
-  const root = createProjectRoot(config.root);
-  const history = createHistory({ agent, root, now });
-  const live = createLiveList({ stateDir: config.stateDir, log });
-  const manager = createSessionManager({
-    agent,
+  const { live, manager, stream, router } = createServices({
     config,
+    agent,
     env,
-    history,
-    root,
+    version,
     secrets,
+    themes,
     log,
     now,
     openUrl,
     createShell,
-    onLive: (entries) => live.save(entries),
     restoreSettleMs,
     unstartedIdleMs,
   });
-  const configDir = env.CLAUDE_CONFIG_DIR;
-  const cleanup = createCleanup({
-    agent,
-    history,
-    liveIds: () => manager.ids(),
-    lock: (sessionId) => manager.lock(sessionId),
-    onChange: () => manager.bumpHistoryRevision(),
-    log,
-    projectsDir: join(
-      configDir && isAbsolute(configDir) ? configDir : join(config.home, '.claude'),
-      'projects',
-    ),
-  });
-  const stream = createStreamHandler({
-    manager,
-    version,
-    bootId: randomBytes(RANDOM_ID_BYTES).toString('hex'),
-  });
-  const router = createRouter(
-    createRoutes({ config, version, manager, history, cleanup, stream, themes }),
-  );
-  const loginThrottle = createLoginThrottle({ now });
+  const login = createLogin({ stateDir: config.stateDir, token, now });
   let largeBodies = 0;
-
-  /**
-   * @param {import('node:http').IncomingMessage} req
-   * @param {import('node:http').ServerResponse} res
-   * @param {string} host
-   */
-  async function login(req, res, host) {
-    if (req.method !== 'POST') {
-      throw new HttpError(
-        HTTP_STATUS.METHOD_NOT_ALLOWED,
-        'method_not_allowed',
-        'Method not allowed',
-        { Allow: 'POST' },
-      );
-    }
-    if (!isAllowedOrigin(req.headers.origin, host)) {
-      throw new HttpError(HTTP_STATUS.FORBIDDEN, 'forbidden_origin', 'Origin not allowed');
-    }
-    // Codes cannot be guessed, so the throttle only slows what fails: a valid code is always taken
-    const wait = loginThrottle.retryAfter();
-    try {
-      assertBodyAllowed(req, { limit: MAX_LOGIN_BODY_BYTES });
-      const { code } = parseLogin(await readJson(req, { limit: MAX_LOGIN_BODY_BYTES }));
-      if (!(await consumeLoginCode(config.stateDir, code, { now }))) {
-        throw new HttpError(
-          HTTP_STATUS.UNAUTHORIZED,
-          'invalid_code',
-          'This login link was already used or has expired; run `make url` for a new one',
-        );
-      }
-    } catch (err) {
-      // Every refused body feeds the throttle, but a fault of the server says nothing about a guess
-      if (!(err instanceof HttpError) || err.status >= HTTP_STATUS.INTERNAL) {
-        throw err;
-      }
-      if (wait > 0) {
-        throw new HttpError(
-          HTTP_STATUS.TOO_MANY_REQUESTS,
-          'rate_limited',
-          'Too many wrong login codes; wait a little',
-          { 'Retry-After': String(wait) },
-        );
-      }
-      loginThrottle.fail();
-      throw err;
-    }
-    sendJson(res, HTTP_STATUS.OK, { token });
-  }
 
   /**
    * Bodies that may hold images stay in memory until the request ends, so only a few run at once.
@@ -174,11 +99,9 @@ export function createApp({
       return work();
     }
     if (largeBodies >= MAX_CONCURRENT_LARGE_BODIES) {
-      throw new HttpError(
-        HTTP_STATUS.TOO_MANY_REQUESTS,
-        'rate_limited',
+      throw rateLimited(
+        LARGE_BODY_RETRY_SECONDS,
         'Too many large uploads at once; try again in a moment',
-        { 'Retry-After': String(LARGE_BODY_RETRY_SECONDS) },
       );
     }
     largeBodies += 1;
@@ -196,16 +119,11 @@ export function createApp({
    */
   function serveStatic(req, res, pathname) {
     if (req.method !== 'GET') {
-      throw new HttpError(
-        HTTP_STATUS.METHOD_NOT_ALLOWED,
-        'method_not_allowed',
-        'Method not allowed',
-        { Allow: 'GET' },
-      );
+      throw methodNotAllowed('GET');
     }
     const file = files.get(pathname);
     if (!file) {
-      throw new HttpError(HTTP_STATUS.NOT_FOUND, 'not_found', 'Not found');
+      throw notFound();
     }
     const { encoding, body } = pickVariant(file, req.headers['accept-encoding']);
     res.writeHead(HTTP_STATUS.OK, {
@@ -224,7 +142,7 @@ export function createApp({
   async function dispatch(req, res) {
     const { host } = req.headers;
     if (!isAllowedHost(host)) {
-      throw new HttpError(HTTP_STATUS.FORBIDDEN, 'forbidden_host', 'Host not allowed');
+      throw forbiddenHost();
     }
     const { pathname, search } = splitUrl(req.url ?? '');
     if (!pathname.startsWith('/api/')) {
@@ -236,18 +154,15 @@ export function createApp({
       return;
     }
     if (!isAuthorized(req.headers.authorization, token)) {
-      throw new HttpError(HTTP_STATUS.UNAUTHORIZED, 'unauthorized', 'Missing or invalid token', {
-        'WWW-Authenticate': 'Bearer',
-      });
+      throw unauthorized();
     }
     const method = req.method ?? 'GET';
     if (method !== 'GET' && !isAllowedOrigin(req.headers.origin, host)) {
-      throw new HttpError(HTTP_STATUS.FORBIDDEN, 'forbidden_origin', 'Origin not allowed');
+      throw forbiddenOrigin();
     }
     const { handler, params, bodyLimit } = router.resolve(method, pathname);
     const result = await withBodyBudget(bodyLimit, async () => {
-      assertBodyAllowed(req, { limit: bodyLimit });
-      const body = await readJson(req, { limit: bodyLimit });
+      const body = await readJsonBody(req, { limit: bodyLimit });
       return handler({ req, res, params, query: new URLSearchParams(search), body });
     });
     if (!result) {
@@ -268,7 +183,7 @@ export function createApp({
       await dispatch(req, res);
     } catch (err) {
       if (res.destroyed) {
-        log.debug(`request aborted by the client: ${err instanceof Error ? err.message : err}`);
+        log.debug(`request aborted by the client: ${errorMessage(err)}`);
         return;
       }
       if (res.headersSent) {
@@ -282,9 +197,9 @@ export function createApp({
         sendError(res, err);
         return;
       }
-      log.error(`request failed: ${scrub(err instanceof Error ? err.message : String(err))}`);
+      log.error(`request failed: ${scrub(errorMessage(err))}`);
       log.debug(scrub(err instanceof Error ? (err.stack ?? '') : ''));
-      sendError(res, new HttpError(HTTP_STATUS.INTERNAL, 'internal', 'Internal server error'));
+      sendError(res, internalError());
     }
   });
   server.headersTimeout = HEADERS_TIMEOUT_MS;

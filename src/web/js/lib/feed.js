@@ -1,8 +1,7 @@
 import { diffSummaries } from './attention.js';
-import { pastListKey } from './selectors.js';
 
-/** @typedef {import('./store.js').AppState} AppState */
-/** @typedef {import('./store.js').Action} Action */
+/** @typedef {import('./state.js').AppState} AppState */
+/** @typedef {import('./state.js').Action} Action */
 /** @typedef {import('./sse-parser.js').SseFrame} SseFrame */
 /** @typedef {import('./attention.js').Attention} Attention */
 /** @typedef {import('../../../protocol.js').SessionEvent} SessionEvent */
@@ -12,6 +11,17 @@ import { pastListKey } from './selectors.js';
 /** @typedef {{kind: 'event', sessionId: string, event: SessionEvent, frameId: string}} QueuedEvent */
 /** @typedef {{kind: 'trace', sessionId: string, entry: TraceEntry}} QueuedTrace */
 /** @typedef {{kind: 'reset', sessionId: string, data: ResetData}} QueuedReset */
+
+/**
+ * A session nothing was sent to has no transcript, so its coming and going leaves the past list as it was.
+ * @param {{id: string, started: boolean}[]} sessions live sessions
+ * @param {number|undefined} historyRevision grows whenever any client archives or deletes a past session
+ * @returns {string} differs whenever the past list may have changed under the client
+ */
+export function pastListKey(sessions, historyRevision) {
+  const started = sessions.filter((session) => session.started).map((session) => session.id);
+  return `${historyRevision}:${started.join()}`;
+}
 
 /**
  * Turns stream frames into store actions. Events, trace lines and resets wait for the next frame
@@ -170,7 +180,7 @@ export function createFeed({
       }
     }
     if (added.length > 0) {
-      dispatch({ type: 'attention/add', ids: added });
+      dispatch({ type: 'attention/added', ids: added });
     }
     afterSessions();
     const key = pastListKey(sessions, historyRevision);

@@ -37,7 +37,7 @@ export const MARKDOWN_MIN_RULE_MARKS = 3;
 export const MARKDOWN_MIN_FENCE_MARKS = 3;
 
 export const SUMMARY_MAX_CHARS = 120;
-export const TITLE_MAX_CHARS = 120;
+export const TITLE_DISPLAY_CHARS = 120;
 export const ONE_LINE_MAX_CHARS = 80;
 
 export const BACKOFF_MS = [500, 1000, 2000, 4000, 8000, 15000];
@@ -56,13 +56,22 @@ export const HTTP_NOT_FOUND = 404;
 export const HTTP_TOO_MANY_REQUESTS = 429;
 export const HTTP_NO_CONTENT = 204;
 
+export const CODE_RECENTLY_ACTIVE = 'recently_active';
+export const CODE_ALREADY_LIVE = 'already_live';
+export const CODE_INVALID_CODE = 'invalid_code';
+export const CODE_TOO_MANY_STREAMS = 'too_many_streams';
+export const CODE_TIMEOUT = 'timeout';
+export const CODE_NETWORK = 'network';
+export const CODE_BAD_RESPONSE = 'bad_response';
+export const CODE_HTTP_ERROR = 'http_error';
+export const CODE_UNKNOWN = 'unknown';
+
 export const METER_WARN_PERCENT = 70;
 export const METER_DANGER_PERCENT = 90;
 export const METER_FULL_PERCENT = 100;
 export const COMPACT_COMMAND = '/compact';
 
 export const PAST_PAGE_SIZE = 50;
-export const PAST_MAX_LIMIT = 100;
 export const PAST_REFRESH_MAX_PAGES = 6;
 export const HISTORY_CACHE_MAX = 8;
 export const REQUEST_TIMEOUT_MS = 60000;
@@ -82,8 +91,6 @@ export const TICK_MS = 30000;
 export const COPIED_MS = 1500;
 export const APPROVAL_GUARD_MS = 500;
 export const MIN_VISIBLE_RATIO = 0.5;
-export const MAX_FEEDBACK_CHARS = 2000;
-export const MAX_ANSWER_CHARS = 4000;
 export const COLLAPSED_RESULT_LINES = 40;
 export const PIN_THRESHOLD_PX = 80;
 export const COMPOSER_MAX_HEIGHT_RATIO = 0.4;

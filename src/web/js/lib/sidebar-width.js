@@ -5,8 +5,6 @@ import {
   SIDEBAR_MIN_WIDTH,
 } from '../constants.js';
 
-export const SIDEBAR_WIDTH_KEY = 'pitwall.sidebarWidth';
-
 /**
  * @param {number} width
  * @returns {number} whole pixels within the allowed range

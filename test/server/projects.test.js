@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { MAX_CWD_CHARS } from '../../src/server/constants.js';
 import { startTestApp } from '../helpers/app.js';
-import { createFakeAgent } from '../helpers/fake-agent.js';
 import { makeTmpDir } from '../helpers/tmp.js';
 
 const UUID_A = '0000000a-0000-4000-8000-000000000000';
@@ -30,15 +29,14 @@ async function start(t, { favorites = [] } = {}) {
     { sessionId: UUID_B, summary: 'in beta', lastModified: 20, cwd: beta },
     { sessionId: UUID_OUT, summary: 'elsewhere', lastModified: 10, cwd: outside },
   ];
-  const fake = createFakeAgent({ past, messages: { [UUID_A]: [], [UUID_OUT]: [] } });
   const app = await startTestApp(t, {
-    agent: fake.agent,
+    agentOptions: { past, messages: { [UUID_A]: [], [UUID_OUT]: [] } },
     dir,
     config: {
       favorites: favorites.map((name) => ({ label: name, path: join(dir, name) })),
     },
   });
-  return { ...fake, ...app, dir, outside, alpha, beta };
+  return { ...app, dir, outside, alpha, beta };
 }
 
 test('info lists the root, the default directory, favorites and recent projects', async (t) => {

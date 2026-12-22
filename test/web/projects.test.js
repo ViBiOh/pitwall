@@ -12,7 +12,7 @@ import {
   startDirectory,
   unfoldAwaiting,
 } from '../../src/web/js/lib/projects.js';
-import { summary } from './helpers/events.js';
+import { summary } from './helpers/wire-events.js';
 
 /**
  * @param {string} sessionId

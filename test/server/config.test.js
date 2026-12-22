@@ -10,6 +10,7 @@ import {
   NAME_MAX_CHARS,
 } from '../../src/server/constants.js';
 import { parseCli } from '../../src/server/config.js';
+import { statePaths } from '../../src/server/state-paths.js';
 import { makeTmpDir } from '../helpers/tmp.js';
 
 /** @param {import('node:test').TestContext} t */
@@ -49,7 +50,7 @@ test('defaults', async (t) => {
     stateRoot: join(home, '.local/state/pitwall'),
     stateDir: join(home, '.local/state/pitwall'),
     configDir: join(home, '.config/pitwall'),
-    socketPath: join(home, '.local/state/pitwall/tunnel.sock'),
+    socketPath: statePaths(join(home, '.local/state/pitwall')).socket,
     port: null,
     urlPort: 33044,
     permissionMode: null,
@@ -94,7 +95,7 @@ test('an instance has a state directory, socket, token and log of its own', asyn
   assert.equal(second.instance, 'second');
   assert.equal(second.stateRoot, stateRoot);
   assert.equal(second.stateDir, join(stateRoot, 'instances', 'second'));
-  assert.equal(second.socketPath, join(stateRoot, 'instances', 'second', 'tunnel.sock'));
+  assert.equal(second.socketPath, statePaths(join(stateRoot, 'instances', 'second')).socket);
   assert.equal(third.stateDir, join(stateRoot, 'instances', 'third_2-x'));
   assert.notEqual(second.stateDir, third.stateDir);
   assert.equal(main.stateDir, stateRoot);

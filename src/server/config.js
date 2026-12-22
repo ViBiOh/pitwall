@@ -1,24 +1,26 @@
 import { realpathSync, statSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
-  APP_DIR_NAME,
   DEFAULT_URL_PORT,
   EFFORT_LEVELS,
   ENV_NAME_RE,
-  INSTANCE_NAME_RE,
   INSTANCES_DIR_NAME,
+  INSTANCE_NAME_RE,
   MAX_ENV_DENY,
   MAX_PORT,
   NAME_MAX_CHARS,
   PERMISSION_MODES,
   PORT_RE,
   UNPRINTABLE_RE,
+  asEffort,
+  asPermissionMode,
 } from './constants.js';
-import { resolveConfigDir } from './favorites.js';
-import { homeDir } from './home.js';
+import { appConfigDir, appStateDir, homeDir } from './home.js';
+import { SOCKET_FILE_NAME, statePaths } from './state-paths.js';
 import { isInside } from './project-root.js';
+import { errorMessage } from './errors.js';
 
 export const USAGE = `Usage: pitwall [options]
        pitwall url                print the login URL and exit
@@ -29,7 +31,7 @@ export const USAGE = `Usage: pitwall [options]
   --project <dir>          favorite directory, repeatable (also read from \${XDG_CONFIG_HOME:-~/.config}/pitwall/projects)
   --name <label>           server name shown in the UI (default: hostname)
   --instance <name>        keep the socket, token and log of a second server apart (default: the main instance)
-  --socket <path>          Unix socket (default: tunnel.sock in the state directory)
+  --socket <path>          Unix socket (default: ${SOCKET_FILE_NAME} in the state directory)
   --port <n>               listen on 127.0.0.1:<n> instead of a socket
   --url-port <n>           laptop port shown in the URL (default: 33044, or --port)
   --permission-mode <m>    default for new sessions (default: permissions.defaultMode from the Claude Code settings, else auto)
@@ -104,16 +106,6 @@ const OPTIONS = /** @type {const} */ ({
   version: { type: 'boolean', short: 'v' },
 });
 
-/**
- * @param {Record<string, string | undefined>} env
- * @returns {string}
- */
-function resolveStateRoot(env) {
-  const xdg = env.XDG_STATE_HOME;
-  const base = xdg && isAbsolute(xdg) ? xdg : join(homeDir(env), '.local', 'state');
-  return join(base, APP_DIR_NAME);
-}
-
 /** @param {string | undefined} raw */
 function parseInstance(raw) {
   if (raw !== undefined && !INSTANCE_NAME_RE.test(raw)) {
@@ -138,8 +130,8 @@ function parsePort(raw, name) {
   return port;
 }
 
-/** A problem with the machine or the settings, which the usage text would not help with. */
-class ConfigError extends Error {}
+/** A configuration or machine problem: its message is printed without the usage text. */
+class NoUsageError extends Error {}
 
 /**
  * @param {string} dir
@@ -151,10 +143,10 @@ function realDirectory(dir, flag) {
   try {
     real = realpathSync(dir);
   } catch {
-    throw new ConfigError(`${flag} ${dir} is not a directory`);
+    throw new NoUsageError(`${flag} ${dir} is not a directory`);
   }
   if (!statSync(real).isDirectory()) {
-    throw new ConfigError(`${flag} ${dir} is not a directory`);
+    throw new NoUsageError(`${flag} ${dir} is not a directory`);
   }
   return real;
 }
@@ -171,7 +163,7 @@ function resolveCwd(given, root) {
   }
   const real = realDirectory(given, '--cwd');
   if (!isInside(root, real)) {
-    throw new ConfigError(`--cwd ${given} is outside --root ${root}`);
+    throw new NoUsageError(`--cwd ${given} is outside --root ${root}`);
   }
   return real;
 }
@@ -261,8 +253,8 @@ export function parseCli(argv, env) {
   } catch (err) {
     return {
       command: 'error',
-      message: err instanceof Error ? err.message : String(err),
-      usage: !(err instanceof ConfigError),
+      message: errorMessage(err),
+      usage: !(err instanceof NoUsageError),
     };
   }
 }
@@ -273,7 +265,7 @@ export function parseCli(argv, env) {
  * @returns {Config}
  */
 function buildConfig(values, env) {
-  const stateRoot = resolveStateRoot(env);
+  const stateRoot = appStateDir(env);
   const instance = parseInstance(values.instance);
   const stateDir = instance === null ? stateRoot : join(stateRoot, INSTANCES_DIR_NAME, instance);
   const port = parsePort(values.port, '--port');
@@ -281,15 +273,17 @@ function buildConfig(values, env) {
     throw new Error('--socket and --port cannot be combined');
   }
   const allowBypass = !!values['allow-bypass'];
-  const permissionMode = values['permission-mode'] ?? null;
-  if (permissionMode !== null && !PERMISSION_MODES.includes(permissionMode)) {
+  const rawMode = values['permission-mode'];
+  const permissionMode = asPermissionMode(rawMode) ?? null;
+  if (rawMode !== undefined && permissionMode === null) {
     throw new Error(`--permission-mode must be one of ${PERMISSION_MODES.join(', ')}`);
   }
   if (permissionMode === 'bypassPermissions' && !allowBypass) {
     throw new Error('--permission-mode bypassPermissions requires --allow-bypass');
   }
-  const effort = values.effort ?? null;
-  if (effort !== null && !EFFORT_LEVELS.includes(effort)) {
+  const rawEffort = values.effort;
+  const effort = asEffort(rawEffort) ?? null;
+  if (rawEffort !== undefined && effort === null) {
     throw new Error(`--effort must be one of ${EFFORT_LEVELS.join(', ')}`);
   }
   const root = realDirectory(values.root ?? homeDir(env), '--root');
@@ -304,8 +298,8 @@ function buildConfig(values, env) {
     instance,
     stateRoot,
     stateDir,
-    configDir: resolveConfigDir(env),
-    socketPath: port === null ? resolve(values.socket ?? join(stateDir, 'tunnel.sock')) : null,
+    configDir: appConfigDir(env),
+    socketPath: port === null ? resolve(values.socket ?? statePaths(stateDir).socket) : null,
     port,
     urlPort: parsePort(values['url-port'], '--url-port') ?? port ?? DEFAULT_URL_PORT,
     permissionMode,

@@ -11,10 +11,10 @@ describe('connection banner', () => {
   it('appears only when the server refused another stream', () => {
     const banner = createConnectionBanner({ onRetry: () => {}, onReload: () => {} });
     for (const connection of /** @type {const} */ (['connecting', 'open', 'reconnecting'])) {
-      banner.update(run([{ type: 'stream/state', state: connection }], sessionState()));
+      banner.update(run([{ type: 'connection/changed', value: connection }], sessionState()));
       assert.equal(banner.el.hidden, true, connection);
     }
-    banner.update(run([{ type: 'stream/state', state: 'refused' }], sessionState()));
+    banner.update(run([{ type: 'connection/changed', value: 'refused' }], sessionState()));
     assert.equal(banner.el.hidden, false);
     assert.equal(banner.el.textContent, 'Too many tabs open on this serverTry againReload');
     assert.equal(all(banner.el, 'button')[0].hidden, false);

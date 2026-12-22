@@ -1,6 +1,6 @@
 import { basename, isAbsolute, join, resolve } from 'node:path';
-import { APP_DIR_NAME, MAX_FAVORITES } from './constants.js';
-import { homeDir } from './home.js';
+import { MAX_FAVORITES } from './constants.js';
+import { appConfigDir, homeDir } from './home.js';
 import { readSmallFile } from './small-file.js';
 
 /** @typedef {import('../protocol.js').ServerInfo['favorites'][number]} Favorite */
@@ -16,17 +16,7 @@ const expandHome = (path, home) =>
  * @param {Record<string, string | undefined>} env
  * @returns {string}
  */
-export function resolveConfigDir(env) {
-  const xdg = env.XDG_CONFIG_HOME;
-  const base = xdg && isAbsolute(xdg) ? xdg : join(homeDir(env), '.config');
-  return join(base, APP_DIR_NAME);
-}
-
-/**
- * @param {Record<string, string | undefined>} env
- * @returns {string}
- */
-const favoritesFile = (env) => join(resolveConfigDir(env), 'projects');
+const favoritesFile = (env) => join(appConfigDir(env), 'projects');
 
 /**
  * @param {string} text

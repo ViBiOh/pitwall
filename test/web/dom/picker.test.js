@@ -21,7 +21,7 @@ let complaint;
 const state = () =>
   run([
     { type: 'info/loaded', info: INFO, preferredMode: null },
-    { type: 'ui/picker', open: true },
+    { type: 'ui/open', name: 'picker', open: true },
   ]);
 const input = () => one(picker.el, '#picker-path');
 const note = () => one(picker.el, '.picker-note');
@@ -118,7 +118,7 @@ describe('project picker', () => {
     typePath('/etc');
     one(picker.el, 'form').dispatchEvent(fakeEvent('submit'));
     await pause();
-    const error = one(picker.el, '.picker-error');
+    const error = one(picker.el, '.dialog-error');
     assert.equal(error.hidden, false);
     assert.equal(error.textContent, complaint);
     typePath('/work/app');
@@ -130,7 +130,7 @@ describe('project picker', () => {
     one(picker.el, 'form').dispatchEvent(fakeEvent('submit'));
     await pause();
     assert.deepEqual(started, []);
-    assert.equal(one(picker.el, '.picker-error').textContent, 'Enter a directory');
+    assert.equal(one(picker.el, '.dialog-error').textContent, 'Enter a directory');
   });
 
   it('reports the mode picked for the next session', () => {

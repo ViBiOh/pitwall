@@ -1,9 +1,13 @@
-import { HTTP_STATUS, ROUTE_TEXT_PARAM_MAX_CHARS, UUID_RE } from './constants.js';
-import { HttpError } from './http.js';
+import { MAX_BODY_BYTES, ROUTE_TEXT_PARAM_MAX_CHARS, UUID_RE } from './constants.js';
+import { methodNotAllowed, notFound } from './errors.js';
 
 /**
  * @template Handler
- * @typedef {[method: string, pattern: string, handler: Handler, bodyLimit: number]} Route
+ * @typedef {object} Route
+ * @property {string} method
+ * @property {string} path
+ * @property {Handler} handler
+ * @property {number} [bodyLimit] MAX_BODY_BYTES when absent
  */
 
 const TEXT_PARAMS = new Set([':name', ':taskId']);
@@ -33,9 +37,9 @@ function decodeText(segment) {
  * @param {Route<Handler>[]} table
  */
 export function createRouter(table) {
-  const routes = table.map(([method, pattern, handler, bodyLimit]) => ({
+  const routes = table.map(({ method, path, handler, bodyLimit = MAX_BODY_BYTES }) => ({
     method,
-    segments: pattern.split('/').slice(1),
+    segments: path.split('/').slice(1),
     handler,
     bodyLimit,
   }));
@@ -94,16 +98,9 @@ export function createRouter(table) {
         allowed.push(route.method);
       }
       if (allowed.length > 0) {
-        throw new HttpError(
-          HTTP_STATUS.METHOD_NOT_ALLOWED,
-          'method_not_allowed',
-          'Method not allowed',
-          {
-            Allow: allowed.join(', '),
-          },
-        );
+        throw methodNotAllowed(allowed.join(', '));
       }
-      throw new HttpError(HTTP_STATUS.NOT_FOUND, 'not_found', 'Not found');
+      throw notFound();
     },
   };
 }

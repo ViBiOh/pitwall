@@ -2,15 +2,16 @@ import { randomUUID } from 'node:crypto';
 import {
   MAX_SESSIONS,
   RESTORE_SETTLE_MS,
-  SHORT_ID_CHARS,
   SUMMARY_COALESCE_MS,
   UNSTARTED_IDLE_MS,
 } from './constants.js';
-import { DomainError } from './errors.js';
+import { DomainError, errorMessage } from './errors.js';
 import { readGitBranch } from './git-branch.js';
+import { createListeners } from './listeners.js';
 import { createQuota } from './quota.js';
 import { LiveSession } from './session.js';
 import { createShellRunner } from './shell.js';
+import { shortId } from './text.js';
 
 /** @typedef {import('./sdk.js').Agent} Agent */
 /** @typedef {import('./log.js').Logger} Logger */
@@ -57,8 +58,8 @@ export function createSessionManager({
   const sessions = new Map();
   /** @type {Set<string>} sessions started by restore, kept in the saved list even once failed */
   const restoredIds = new Set();
-  /** @type {Set<(data: import('../protocol.js').SessionsData) => void>} */
-  const subscribers = new Set();
+  /** @type {import('./listeners.js').Listeners<[import('../protocol.js').SessionsData]>} */
+  const subscribers = createListeners();
   /** @type {Set<string>} past sessions that a resume or a delete is working on */
   const locked = new Set();
   let closed = false;
@@ -135,7 +136,7 @@ export function createSessionManager({
       setTimeout(() => {
         idleTimers.delete(sessionId);
         if (idleUnstarted(sessionId)) {
-          log.info(`session ${sessionId.slice(0, SHORT_ID_CHARS)} closed: nothing sent to it`);
+          log.info(`session ${shortId(sessionId)} closed: nothing sent to it`);
           remove(sessionId);
         }
       }, unstartedIdleMs).unref(),
@@ -154,9 +155,7 @@ export function createSessionManager({
     timer = setTimeout(() => {
       timer = null;
       const data = snapshot();
-      for (const callback of subscribers) {
-        callback(data);
-      }
+      subscribers.emit(data);
     }, SUMMARY_COALESCE_MS);
   }
 
@@ -228,7 +227,92 @@ export function createSessionManager({
     changed();
   }
 
+  /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  model is picked once Claude Code offers it, costUsd was spent before a restart, shown until the first turn ends; shell makes the prompt a `!` command */
+  async function create({
+    permissionMode,
+    resume,
+    prompt,
+    images = [],
+    files = [],
+    shell = false,
+    cwd,
+    model = null,
+    effort = null,
+    costUsd = null,
+  }) {
+    // Refused before any history or directory read; the same checks run again after them
+    assertOpen();
+    assertStartable(resume);
+    const release = resume ? claim(resume) : () => {};
+    try {
+      let title = null;
+      let prefill = null;
+      let sessionCwd = null;
+      if (resume) {
+        const past = await history.requirePast(resume);
+        title = past.title;
+        sessionCwd = past.cwd;
+        prefill = await history.loadHistoryEvents(resume, past.cwd);
+      } else {
+        sessionCwd = await root.resolve(cwd ?? config.cwd);
+        if (sessionCwd === null) {
+          throw new DomainError(
+            'bad_request',
+            `"cwd" must be an existing directory inside ${root.path}`,
+          );
+        }
+      }
+      assertOpen();
+      // Checked again right before the spawn: the path may have been swapped while history loaded.
+      if ((await root.resolve(sessionCwd)) !== sessionCwd) {
+        throw new DomainError('bad_request', `The directory changed or left ${root.path}`);
+      }
+      // Another request may have taken the slot or the id, or the server may be closing, meanwhile.
+      assertOpen();
+      const replaced = assertStartable(resume);
+      const sessionId = resume ?? randomUUID();
+      const session = new LiveSession({
+        sessionId,
+        agent,
+        cwd: sessionCwd,
+        config,
+        env,
+        secrets,
+        log,
+        now,
+        onChange: changed,
+        quota,
+        openUrl,
+        permissionMode: permissionMode ?? config.permissionMode,
+        resume: resume !== undefined,
+        readBranch,
+        createShell,
+        title,
+        prefill,
+        prompt: prompt ?? null,
+        attachments: [...images, ...files],
+        shell,
+        model,
+        effort: effort ?? config.effort,
+        costUsd,
+      });
+      // Removed once the new session exists, so a constructor that throws keeps the old entry
+      if (replaced) {
+        remove(replaced.id);
+      }
+      sessions.set(sessionId, session);
+      startIdleTimer(sessionId);
+      history.invalidateProjects();
+      log.info(`session ${shortId(sessionId)} created (mode=${session.summary().permissionMode})`);
+      changed();
+      return session;
+    } finally {
+      release();
+    }
+  }
+
   return {
+    create,
     list,
 
     /** @param {string} sessionId */
@@ -258,94 +342,6 @@ export function createSessionManager({
         watchers.delete(sessionId);
         startIdleTimer(sessionId);
       };
-    },
-
-    /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  model is picked once Claude Code offers it, costUsd was spent before a restart, shown until the first turn ends; shell makes the prompt a `!` command */
-    async create({
-      permissionMode,
-      resume,
-      prompt,
-      images = [],
-      files = [],
-      shell = false,
-      cwd,
-      model = null,
-      effort = null,
-      costUsd = null,
-    }) {
-      assertOpen();
-      assertStartable(resume);
-      const release = resume ? claim(resume) : () => {};
-      try {
-        let title = null;
-        let prefill = null;
-        let sessionCwd = null;
-        if (resume) {
-          const past = await history.getPast(resume);
-          if (!past) {
-            throw new DomainError('not_found', 'No such session inside the root');
-          }
-          title = past.title;
-          sessionCwd = past.cwd;
-          prefill = await history.loadHistoryEvents(resume, past.cwd);
-        } else {
-          sessionCwd = await root.resolve(cwd ?? config.cwd);
-          if (sessionCwd === null) {
-            throw new DomainError(
-              'bad_request',
-              `"cwd" must be an existing directory inside ${root.path}`,
-            );
-          }
-        }
-        assertOpen();
-        // Checked again right before the spawn: the path may have been swapped while history loaded.
-        if ((await root.resolve(sessionCwd)) !== sessionCwd) {
-          throw new DomainError('bad_request', `The directory changed or left ${root.path}`);
-        }
-        // Another request may have taken the slot or the id, or the server may be closing, meanwhile.
-        assertOpen();
-        const replaced = assertStartable(resume);
-        const sessionId = resume ?? randomUUID();
-        const session = new LiveSession({
-          sessionId,
-          agent,
-          cwd: sessionCwd,
-          config,
-          env,
-          secrets,
-          log,
-          now,
-          onChange: changed,
-          quota,
-          openUrl,
-          permissionMode: permissionMode ?? config.permissionMode,
-          resume: resume !== undefined,
-          readBranch,
-          createShell,
-          title,
-          prefill,
-          prompt: prompt ?? null,
-          attachments: [...images, ...files],
-          shell,
-          model,
-          effort: effort ?? config.effort,
-          costUsd,
-        });
-        // Removed once the new session exists, so a constructor that throws keeps the old entry
-        if (replaced) {
-          remove(replaced.id);
-        }
-        sessions.set(sessionId, session);
-        startIdleTimer(sessionId);
-        history.invalidateProjects();
-        log.info(
-          `session ${sessionId.slice(0, SHORT_ID_CHARS)} created (mode=${session.summary().permissionMode})`,
-        );
-        changed();
-        return session;
-      } finally {
-        release();
-      }
     },
 
     lock,
@@ -402,7 +398,7 @@ export function createSessionManager({
         // Marked before the start, so a session that fails while it starts is kept already
         restoredIds.add(id);
         try {
-          await this.create({
+          await create({
             resume: id,
             permissionMode: permissionModes.includes(permissionMode) ? permissionMode : undefined,
             model,
@@ -412,9 +408,7 @@ export function createSessionManager({
           restored += 1;
         } catch (err) {
           restoredIds.delete(id);
-          log.warn(
-            `session ${id.slice(0, SHORT_ID_CHARS)} not restored: ${err instanceof Error ? err.message : err}`,
-          );
+          log.warn(`session ${shortId(id)} not restored: ${errorMessage(err)}`);
         }
       }
       if (entries.length > 0) {
@@ -433,8 +427,7 @@ export function createSessionManager({
 
     /** @param {(data: import('../protocol.js').SessionsData) => void} callback */
     onSummaries(callback) {
-      subscribers.add(callback);
-      return () => subscribers.delete(callback);
+      return subscribers.add(callback);
     },
   };
 }

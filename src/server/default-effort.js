@@ -1,4 +1,5 @@
-import { DEFAULT_EFFORT, EFFORT_LEVELS, KEY_PREVIEW_CHARS, SETTING_SOURCES } from './constants.js';
+import { DEFAULT_EFFORT, SETTING_SOURCES, asEffort } from './constants.js';
+import { resolveDefaultSetting } from './default-setting.js';
 
 /** @typedef {import('../protocol.js').EffortLevel} EffortLevel */
 
@@ -18,27 +19,16 @@ export async function resolveDefaultEffort({ flag, cwd, agent, log }) {
   if (flag) {
     return flag;
   }
-  /** @type {unknown} */
-  let wanted;
-  try {
-    const resolved = await agent.resolveSettings({ cwd, settingSources: [...SETTING_SOURCES] });
-    wanted = resolved.effective.effortLevel;
-  } catch (err) {
-    log.warn(
-      `could not read the Claude Code settings (${err instanceof Error ? err.message : err}); using effort ${DEFAULT_EFFORT}`,
-    );
-    return DEFAULT_EFFORT;
-  }
-  if (wanted === undefined) {
-    return DEFAULT_EFFORT;
-  }
-  const effort = EFFORT_LEVELS.find((level) => level === wanted);
-  if (!effort) {
-    log.warn(
-      `ignoring effortLevel "${String(wanted).slice(0, KEY_PREVIEW_CHARS)}" in the Claude Code settings: unknown level`,
-    );
-    return DEFAULT_EFFORT;
-  }
-  log.info(`default effort ${effort} from the Claude Code settings`);
-  return effort;
+  return resolveDefaultSetting({
+    read: async () =>
+      (await agent.resolveSettings({ cwd, settingSources: [...SETTING_SOURCES] })).effective
+        .effortLevel,
+    parse: asEffort,
+    fallback: DEFAULT_EFFORT,
+    setting: 'effortLevel',
+    label: 'effort',
+    unknownKind: 'level',
+    fallbackText: `effort ${DEFAULT_EFFORT}`,
+    log,
+  });
 }

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
-import { all, fakeEvent, focused, installDom, one } from './dom.js';
+import { all, focused, installDom, one } from './dom.js';
+import { overlayContract } from './overlay-contract.js';
 
 installDom();
 const { createHelp } = await import('../../../src/web/js/ui/help.js');
@@ -24,6 +25,15 @@ describe('help overlay', () => {
     help = createHelp({ onClose: () => (closed += 1), fallbackFocus: () => (fallbacks += 1) });
   });
 
+  overlayContract(() => ({
+    el: help.el,
+    panel: one(help.el, '.dialog'),
+    open: () => help.update(true),
+    close: () => help.update(false),
+    closeRequests: () => closed,
+    fallbacks: () => fallbacks,
+  }));
+
   it('is hidden until opened, then takes focus on its close button', () => {
     assert.equal(help.el.hidden, true);
     help.update(true);
@@ -39,40 +49,10 @@ describe('help overlay', () => {
     assert.equal(focused(), outside);
   });
 
-  it('gives the focus back to what opened it, else to the fallback', () => {
-    const opener = globalThis.document.createElement('button');
-    globalThis.document.body.append(opener);
-
-    /** @type {Record<string, {connected: boolean, want: () => unknown, wantFallbacks: number}>} */
-    const cases = {
-      'opener still on the page': { connected: true, want: () => opener, wantFallbacks: 0 },
-      'opener gone': { connected: false, want: () => one(help.el, 'button'), wantFallbacks: 1 },
-    };
-
-    for (const [name, { connected, want, wantFallbacks }] of Object.entries(cases)) {
-      fallbacks = 0;
-      opener.focus();
-      help.update(true);
-      if (!connected) {
-        opener.remove();
-      }
-      help.update(false);
-      assert.equal(focused(), want(), name);
-      assert.equal(fallbacks, wantFallbacks, name);
-    }
-  });
-
-  it('closes from the button and from a press on the backdrop only', () => {
+  it('closes from its close button', () => {
     help.update(true);
     one(help.el, 'button').click();
     assert.equal(closed, 1);
-    help.el.dispatchEvent(fakeEvent('pointerdown'));
-    help.el.dispatchEvent(fakeEvent('click'));
-    assert.equal(closed, 2);
-    const dialog = one(help.el, '.dialog');
-    dialog.dispatchEvent(fakeEvent('pointerdown'));
-    dialog.dispatchEvent(fakeEvent('click'));
-    assert.equal(closed, 2);
   });
 
   it('lists every shortcut as a keyed row and states the composer rules', () => {

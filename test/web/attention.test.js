@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { diffSummaries, stillNeedsNotice } from '../../src/web/js/lib/attention.js';
-import { summary } from './helpers/events.js';
+import { summary } from './helpers/wire-events.js';
 
 /** @typedef {import('../../src/protocol.js').SessionSummary} SessionSummary */
 /** @typedef {import('../../src/web/js/lib/attention.js').Attention} Attention */

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createLogger } from '../../src/server/log.js';
 
-const FIXED = new Date('2026-11-30T14:00:00.000Z');
+const FIXED = Date.parse('2026-11-30T14:00:00.000Z');
 
 test('log lines carry the ISO time, the level and the message', () => {
   /** @type {string[]} */

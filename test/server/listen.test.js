@@ -6,7 +6,7 @@ import { statSync } from 'node:fs';
 import { chmod, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { ensurePrivateDir, listenOnPort, listenOnSocket } from '../../src/server/listen.js';
+import { listenOnPort, listenOnSocket } from '../../src/server/listen.js';
 import { makeTmpDir } from '../helpers/tmp.js';
 
 /** @param {import('node:http').Server} server */
@@ -20,54 +20,6 @@ test('the socket is created with mode 0600 and removed when the server closes', 
   assert.equal((await stat(path)).mode & 0o777, 0o600);
   await close(server);
   await assert.rejects(stat(path), { code: 'ENOENT' });
-});
-
-test('ensurePrivateDir sets 0700 on every directory it creates and leaves existing parents alone', async (t) => {
-  const dir = await makeTmpDir(t);
-  await chmod(dir, 0o755);
-  const cases = {
-    'instance directory under a missing instances directory': {
-      path: ['a', 'instances', 'x'],
-      created: [['a'], ['a', 'instances'], ['a', 'instances', 'x']],
-    },
-    'a single new directory': { path: ['solo'], created: [['solo']] },
-  };
-  for (const [name, { path, created }] of Object.entries(cases)) {
-    await ensurePrivateDir(join(dir, ...path));
-    for (const parts of created) {
-      assert.equal((await stat(join(dir, ...parts))).mode & 0o777, 0o700, `${name}: ${parts}`);
-    }
-  }
-  assert.equal((await stat(dir)).mode & 0o777, 0o755);
-});
-
-test('ensurePrivateDir leaves loose parents that already existed as they are', async (t) => {
-  const dir = await makeTmpDir(t);
-  const parent = join(dir, 'parent');
-  await ensurePrivateDir(parent);
-  await chmod(parent, 0o755);
-  await ensurePrivateDir(join(parent, 'child'));
-  assert.equal((await stat(parent)).mode & 0o777, 0o755);
-  assert.equal((await stat(join(parent, 'child'))).mode & 0o777, 0o700);
-});
-
-test('ensurePrivateDir refuses a path that is a file', async (t) => {
-  const dir = await makeTmpDir(t);
-  const file = join(dir, 'file');
-  await writeFile(file, 'x');
-  await assert.rejects(ensurePrivateDir(file), { code: 'EEXIST' });
-});
-
-test('ensurePrivateDir creates a 0700 directory and tightens a loose one', async (t) => {
-  const dir = await makeTmpDir(t);
-  const state = join(dir, 'state');
-  await ensurePrivateDir(state);
-  assert.equal((await stat(state)).mode & 0o777, 0o700);
-  await chmod(state, 0o755);
-  const warnings = /** @type {string[]} */ ([]);
-  await ensurePrivateDir(state, { warn: (message) => warnings.push(message) });
-  assert.equal((await stat(state)).mode & 0o777, 0o700);
-  assert.equal(warnings.length, 1);
 });
 
 test('a custom socket parent is never chmodded', async (t) => {

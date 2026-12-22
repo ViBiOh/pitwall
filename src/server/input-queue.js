@@ -1,17 +1,21 @@
 /**
  * @template Item
- * @returns {{iterable: AsyncIterable<Item>, push: (item: Item) => void, close: () => void}}
+ * @returns {{iterable: AsyncIterable<Item>, push: (item: Item) => void, close: () => void, fail: (err: unknown) => void}}
  */
 export function createInputQueue() {
   /** @type {Item[]} */
   const buffer = [];
   let closed = false;
+  /** @type {{error: unknown} | null} */
+  let failure = null;
   let wake = () => {};
 
   async function* drain() {
     for (;;) {
       if (buffer.length > 0) {
         yield /** @type {Item} */ (buffer.shift());
+      } else if (failure) {
+        throw failure.error;
       } else if (closed) {
         return;
       } else {
@@ -33,6 +37,14 @@ export function createInputQueue() {
     },
     close() {
       closed = true;
+      wake();
+    },
+    // What was pushed before still arrives, then the consumer throws the error
+    fail(err) {
+      if (!closed) {
+        failure = { error: err };
+        closed = true;
+      }
       wake();
     },
   };

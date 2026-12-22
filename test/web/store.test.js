@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
-import { createStore, initialState, reducer } from '../../src/web/js/lib/store.js';
-import { event, resetCounter, summary, task } from './helpers/events.js';
-import { LIMITS } from './helpers/limits.js';
-
-/** @param {import('../../src/web/js/lib/store.js').Action[]} actions */
-const run = (actions, start = initialState) => actions.reduce(reducer, start);
+import { initialState, KEPT_ON_RESET } from '../../src/web/js/lib/state.js';
+import { createStore, reducer } from '../../src/web/js/lib/store.js';
+import { run } from './dom/state.js';
+import { event, resetCounter, summary, task } from './helpers/wire-events.js';
+import { serverInfo } from './helpers/server-info.js';
 
 /**
  * @param {string} sessionId
  * @param {string} frameId
  * @param {import('../../src/protocol.js').SessionEvent} next
- * @returns {import('../../src/web/js/lib/store.js').Action}
+ * @returns {import('../../src/web/js/lib/state.js').Action}
  */
 const streamed = (sessionId, frameId, next) => ({
   type: 'stream/events',
@@ -20,23 +19,11 @@ const streamed = (sessionId, frameId, next) => ({
   entries: [{ event: next, frameId }],
 });
 
-/** @type {import('../../src/protocol.js').ServerInfo} */
-const info = {
+const info = serverInfo({
   version: '0.1.0',
-  host: 'devbox',
-  name: 'devbox',
-  remote: null,
-  platform: 'linux',
-  root: '/work',
-  defaultCwd: '/work',
-  favorites: [],
-  projects: [],
   permissionModes: ['default', 'plan'],
   defaultPermissionMode: 'plan',
-  defaultEffort: 'medium',
-  limits: LIMITS,
-  themes: [],
-};
+});
 
 describe('store reducer', () => {
   beforeEach(resetCounter);
@@ -55,8 +42,8 @@ describe('store reducer', () => {
     const seen = run([{ type: 'stream/sessions', sessions: [summary()] }]);
     const reconnected = run(
       [
-        { type: 'stream/state', state: 'reconnecting' },
-        { type: 'stream/state', state: 'connecting' },
+        { type: 'connection/changed', value: 'reconnecting' },
+        { type: 'connection/changed', value: 'connecting' },
       ],
       seen,
     );
@@ -74,7 +61,7 @@ describe('store reducer', () => {
   it('records a refused stream without dropping what was seen', () => {
     const next = run([
       { type: 'stream/sessions', sessions: [summary()] },
-      { type: 'stream/state', state: 'refused' },
+      { type: 'connection/changed', value: 'refused' },
     ]);
     assert.equal(next.connection, 'refused');
     assert.equal(next.snapshot, 'seen');
@@ -83,7 +70,7 @@ describe('store reducer', () => {
   it('keeps the snapshot while the stream is open', () => {
     const next = run([
       { type: 'stream/sessions', sessions: [summary()] },
-      { type: 'stream/state', state: 'open' },
+      { type: 'connection/changed', value: 'open' },
     ]);
     assert.equal(next.snapshot, 'seen');
   });
@@ -167,8 +154,8 @@ describe('store reducer', () => {
   });
 
   it('changes route and closes the drawer', () => {
-    const open = run([{ type: 'ui/drawer', open: true }]);
-    const next = run([{ type: 'route/changed', route: { view: 'session', id: 's1' } }], open);
+    const open = run([{ type: 'ui/open', name: 'drawer', open: true }]);
+    const next = run([{ type: 'route/changed', value: { view: 'session', id: 's1' } }], open);
     assert.deepEqual([next.route, next.ui.drawerOpen], [{ view: 'session', id: 's1' }, false]);
   });
 
@@ -240,7 +227,7 @@ describe('store reducer', () => {
 
   describe('past list loading', () => {
     const page = (/** @type {string[]} */ ids, append = false) =>
-      /** @type {import('../../src/web/js/lib/store.js').Action} */ ({
+      /** @type {import('../../src/web/js/lib/state.js').Action} */ ({
         type: 'past/loaded',
         cwd: null,
         archived: false,
@@ -280,7 +267,7 @@ describe('store reducer', () => {
   describe('project filter', () => {
     /** @param {string|null} cwd */
     const loaded = (cwd) =>
-      /** @type {import('../../src/web/js/lib/store.js').Action} */ ({
+      /** @type {import('../../src/web/js/lib/state.js').Action} */ ({
         type: 'past/loaded',
         cwd,
         archived: false,
@@ -292,13 +279,13 @@ describe('store reducer', () => {
 
     it('empties the past list when the filter changes', () => {
       const before = run([loaded(null)]);
-      const next = run([{ type: 'filter/changed', cwd: '/work/a' }], before);
+      const next = run([{ type: 'filter/changed', value: '/work/a' }], before);
       assert.equal(next.projectFilter, '/work/a');
       assert.deepEqual(next.past, { items: [], hasMore: false, nextOffset: 0, loading: false });
     });
 
     it('drops a page that was requested under another filter', () => {
-      const filtered = run([{ type: 'filter/changed', cwd: '/work/a' }]);
+      const filtered = run([{ type: 'filter/changed', value: '/work/a' }]);
       assert.equal(run([loaded(null)], filtered), filtered);
       assert.equal(run([loaded('/work/b')], filtered), filtered);
       assert.equal(run([loaded('/work/a')], filtered).past.nextOffset, 7);
@@ -306,8 +293,8 @@ describe('store reducer', () => {
 
     it('accepts a page again once the filter is cleared', () => {
       const cleared = run([
-        { type: 'filter/changed', cwd: '/work/a' },
-        { type: 'filter/changed', cwd: null },
+        { type: 'filter/changed', value: '/work/a' },
+        { type: 'filter/changed', value: null },
       ]);
       assert.equal(run([loaded(null)], cleared).past.nextOffset, 7);
     });
@@ -319,7 +306,7 @@ describe('store reducer', () => {
 
     /** @param {string[]} ids */
     const frame = (ids) =>
-      /** @type {import('../../src/web/js/lib/store.js').Action} */ ({
+      /** @type {import('../../src/web/js/lib/state.js').Action} */ ({
         type: 'stream/sessions',
         sessions: ids.map((sessionId) => summary({ id: sessionId })),
       });
@@ -331,7 +318,7 @@ describe('store reducer', () => {
         live('b'),
         { type: 'stream/tasks', sessionId: 'a', tasks: [task()] },
         { type: 'stream/tasks', sessionId: 'b', tasks: [task()] },
-        { type: 'attention/add', ids: ['a', 'b'] },
+        { type: 'attention/added', ids: ['a', 'b'] },
       ]);
       const next = run([frame(['b'])], busy);
       assert.deepEqual(Object.keys(next.live), ['b']);
@@ -345,7 +332,7 @@ describe('store reducer', () => {
         frame(['a']),
         live('a'),
         { type: 'stream/tasks', sessionId: 'a', tasks: [task()] },
-        { type: 'attention/add', ids: ['a'] },
+        { type: 'attention/added', ids: ['a'] },
       ]);
       const next = run([frame(['a'])], busy);
       assert.equal(next.live, busy.live);
@@ -359,11 +346,11 @@ describe('store reducer', () => {
     /** @param {number} count */
     const loaded = (count) =>
       Array.from({ length: count }, (_unused, index) => [
-        /** @type {import('../../src/web/js/lib/store.js').Action} */ ({
+        /** @type {import('../../src/web/js/lib/state.js').Action} */ ({
           type: 'history/loading',
           sessionId: `h${index}`,
         }),
-        /** @type {import('../../src/web/js/lib/store.js').Action} */ ({
+        /** @type {import('../../src/web/js/lib/state.js').Action} */ ({
           type: 'history/loaded',
           sessionId: `h${index}`,
           value: { error: 'x' },
@@ -386,7 +373,7 @@ describe('store reducer', () => {
 
     it('never evicts the session on screen', () => {
       const next = run([
-        { type: 'route/changed', route: { view: 'session', id: 'h0' } },
+        { type: 'route/changed', value: { view: 'session', id: 'h0' } },
         ...loaded(12),
       ]);
       assert.equal(Object.keys(next.history).length, 8);
@@ -431,12 +418,12 @@ describe('store reducer', () => {
     it('forgets everything but the server name, the drafts, the theme, the folded projects and the sidebar width', () => {
       const before = run([
         { type: 'info/loaded', info, preferredMode: null },
-        { type: 'name/restored', name: 'devbox' },
+        { type: 'name/restored', value: 'devbox' },
         { type: 'stream/sessions', sessions: [summary()] },
         { type: 'draft/changed', key: 's1', text: 'hello' },
-        { type: 'theme/changed', theme: 'christmas' },
-        { type: 'folded/changed', folded: ['/w/a'] },
-        { type: 'sidebar/resized', width: 320 },
+        { type: 'theme/changed', value: 'christmas' },
+        { type: 'folded/changed', value: ['/w/a'] },
+        { type: 'sidebar/resized', value: 320 },
         { type: 'boot/ready' },
       ]);
       const next = run([{ type: 'app/reset', error: 'bye' }], before);
@@ -454,6 +441,76 @@ describe('store reducer', () => {
         ],
         ['login', 'bye', 'devbox', { s1: 'hello' }, [], null, 'christmas'],
       );
+    });
+
+    it('keeps exactly the listed fields and resets every other one', () => {
+      const marked = Object.fromEntries(
+        Object.keys(initialState).map((key) => [key, `marked ${key}`]),
+      );
+      const next = /** @type {Record<string, unknown>} */ (
+        run([{ type: 'app/reset', error: null }], /** @type {any} */ (marked))
+      );
+      const kept = Object.keys(next).filter((key) => next[key] === `marked ${key}`);
+      assert.deepEqual(kept.sort(), [...KEPT_ON_RESET].sort());
+    });
+  });
+
+  describe('local changes of session data', () => {
+    it('adopts a created session at the front without duplicating it', () => {
+      const first = summary({ id: 's1' });
+      const created = summary({ id: 's2' });
+      const before = run([{ type: 'stream/sessions', sessions: [first, created] }]);
+      const next = run([{ type: 'session/adopted', session: created }], before);
+      assert.deepEqual(next.sessions, [created, first]);
+      assert.equal(next.snapshot, 'seen');
+    });
+
+    it('stores the servers of an MCP call like those of a frame', () => {
+      const servers = [{ name: 'files', status: 'connected', tools: [] }];
+      const next = run([
+        {
+          type: 'mcp/loaded',
+          sessionId: 's1',
+          servers: /** @type {any} */ (servers),
+        },
+      ]);
+      assert.deepEqual(next.mcp, { s1: servers });
+    });
+
+    it('drops the stream data and the cached history of a session, and no other', () => {
+      const before = run([
+        { type: 'stream/sessions', sessions: [summary({ id: 's1' }), summary({ id: 's2' })] },
+        { type: 'stream/replayed', sessionId: 's1' },
+        { type: 'history/loading', sessionId: 's1' },
+        { type: 'history/loading', sessionId: 's2' },
+        {
+          type: 'stream/models',
+          sessionId: 's1',
+          models: [{ value: 'm', resolved: null, name: 'M', description: '', efforts: [] }],
+        },
+        {
+          type: 'stream/models',
+          sessionId: 's2',
+          models: [{ value: 'm', resolved: null, name: 'M', description: '', efforts: [] }],
+        },
+      ]);
+      const next = run([{ type: 'session/dropped', sessionId: 's1' }], before);
+      assert.deepEqual(Object.keys(next.models), ['s2']);
+      assert.deepEqual(Object.keys(next.history), ['s2']);
+    });
+
+    it('keeps the cached history when the server boots again', () => {
+      const before = run([
+        { type: 'stream/hello', bootId: 'a', protocol: 1, version: '1' },
+        { type: 'history/loading', sessionId: 'h' },
+        {
+          type: 'stream/models',
+          sessionId: 's1',
+          models: [{ value: 'm', resolved: null, name: 'M', description: '', efforts: [] }],
+        },
+        { type: 'stream/hello', bootId: 'b', protocol: 1, version: '1' },
+      ]);
+      assert.deepEqual([before.models, Object.keys(before.history)], [{}, ['h']]);
     });
   });
 
@@ -491,7 +548,7 @@ describe('store reducer', () => {
   describe('archived toggle', () => {
     /** @param {boolean} archived */
     const loaded = (archived) =>
-      /** @type {import('../../src/web/js/lib/store.js').Action} */ ({
+      /** @type {import('../../src/web/js/lib/state.js').Action} */ ({
         type: 'past/loaded',
         cwd: null,
         archived,
@@ -503,13 +560,13 @@ describe('store reducer', () => {
 
     it('empties the past list when the toggle changes', () => {
       const before = run([loaded(false)]);
-      const next = run([{ type: 'archived/changed', show: true }], before);
+      const next = run([{ type: 'archived/changed', value: true }], before);
       assert.equal(next.showArchived, true);
       assert.deepEqual(next.past, { items: [], hasMore: false, nextOffset: 0, loading: false });
     });
 
     it('drops a page that was requested under the other setting', () => {
-      const shown = run([{ type: 'archived/changed', show: true }]);
+      const shown = run([{ type: 'archived/changed', value: true }]);
       assert.equal(run([loaded(false)], shown), shown);
       assert.equal(run([loaded(true)], shown).past.nextOffset, 7);
       assert.equal(run([loaded(false)]).past.nextOffset, 7);
@@ -520,12 +577,12 @@ describe('store reducer', () => {
     const dialog = { kind: /** @type {const} */ ('cleanup'), cwd: '/work/a' };
 
     it('opens and closes the dialog', () => {
-      const open = run([{ type: 'ui/dialog', dialog }]);
+      const open = run([{ type: 'ui/dialog', value: dialog }]);
       assert.deepEqual(open.ui.dialog, dialog);
-      assert.equal(run([{ type: 'ui/dialog', dialog: null }], open).ui.dialog, null);
+      assert.equal(run([{ type: 'ui/dialog', value: null }], open).ui.dialog, null);
     });
 
-    /** @type {Record<string, [import('../../src/web/js/lib/store.js').Action[], string|null, string|null]>} */
+    /** @type {Record<string, [import('../../src/web/js/lib/state.js').Action[], string|null, string|null]>} */
     const cases = {
       'a plain toast has no undo': [[{ type: 'ui/toast', message: 'hi' }], 'hi', null],
       'an undo toast remembers the session': [
@@ -584,7 +641,7 @@ describe('store reducer', () => {
     it('keeps the chosen mode when the info is refreshed', () => {
       const chosen = run([
         { type: 'info/loaded', info, preferredMode: null },
-        { type: 'draftMode/changed', mode: 'default' },
+        { type: 'mode/changed', value: 'default' },
         { type: 'info/refreshed', info: { ...info, projects: ['/work/new'] } },
       ]);
       assert.deepEqual([chosen.draftMode, chosen.info?.projects], ['default', ['/work/new']]);
@@ -594,14 +651,14 @@ describe('store reducer', () => {
   describe('directories', () => {
     it('remembers the last used directory', () => {
       const next = run([
-        { type: 'lastCwd/changed', cwd: '/work/b' },
-        { type: 'ui/picker', open: true },
+        { type: 'cwd/changed', value: '/work/b' },
+        { type: 'ui/open', name: 'picker', open: true },
       ]);
       assert.deepEqual([next.lastCwd, next.ui.pickerOpen], ['/work/b', true]);
     });
 
     it('restores the server name for the login screen', () => {
-      assert.equal(run([{ type: 'name/restored', name: 'devbox' }]).lastName, 'devbox');
+      assert.equal(run([{ type: 'name/restored', value: 'devbox' }]).lastName, 'devbox');
     });
   });
 
@@ -610,7 +667,7 @@ describe('store reducer', () => {
     const second = task({ taskId: 't2', kind: 'subagent', description: 'review' });
     /** @param {import('../../src/protocol.js').BackgroundTask[]} tasks */
     const snapshot = (tasks) =>
-      /** @type {import('../../src/web/js/lib/store.js').Action} */ ({
+      /** @type {import('../../src/web/js/lib/state.js').Action} */ ({
         type: 'stream/tasks',
         sessionId: 's1',
         tasks,
@@ -678,14 +735,14 @@ describe('store reducer', () => {
     });
 
     it('closes the popover when the tasks end or the route changes', () => {
-      const open = run([snapshot([first]), { type: 'ui/popover', popover: 'tasks' }]);
+      const open = run([snapshot([first]), { type: 'ui/popover', value: 'tasks' }]);
       assert.equal(open.ui.popover, 'tasks');
       assert.equal(run([snapshot([first, second])], open).ui.popover, 'tasks');
       assert.equal(run([snapshot([])], open).ui.popover, null);
-      const other = run([snapshot([first]), { type: 'ui/popover', popover: 'mcp' }]);
+      const other = run([snapshot([first]), { type: 'ui/popover', value: 'mcp' }]);
       assert.equal(run([snapshot([])], other).ui.popover, 'mcp');
       assert.equal(
-        run([{ type: 'route/changed', route: { view: 'home' } }], open).ui.popover,
+        run([{ type: 'route/changed', value: { view: 'home' } }], open).ui.popover,
         null,
       );
     });
@@ -701,7 +758,7 @@ describe('store reducer', () => {
     const server = (name, status, extra = {}) => ({ name, status, toolCount: 1, ...extra });
     /** @param {import('../../src/protocol.js').McpServerView[]} servers */
     const frame = (servers) =>
-      /** @type {import('../../src/web/js/lib/store.js').Action} */ ({
+      /** @type {import('../../src/web/js/lib/state.js').Action} */ ({
         type: 'stream/mcp',
         sessionId: 's1',
         servers,
@@ -743,17 +800,17 @@ describe('store reducer', () => {
 
     it('closes the panel when the route changes', () => {
       const next = run([
-        { type: 'ui/popover', popover: 'mcp' },
-        { type: 'route/changed', route: { view: 'home' } },
+        { type: 'ui/popover', value: 'mcp' },
+        { type: 'route/changed', value: { view: 'home' } },
       ]);
       assert.equal(next.ui.popover, null);
     });
 
     it('opens and closes the terminal popover, and closes it when the route changes', () => {
-      const opened = run([{ type: 'ui/popover', popover: 'terminal' }]);
+      const opened = run([{ type: 'ui/popover', value: 'terminal' }]);
       assert.equal(opened.ui.popover, 'terminal');
-      assert.equal(run([{ type: 'ui/popover', popover: null }], opened).ui.popover, null);
-      const moved = run([{ type: 'route/changed', route: { view: 'home' } }], opened);
+      assert.equal(run([{ type: 'ui/popover', value: null }], opened).ui.popover, null);
+      const moved = run([{ type: 'route/changed', value: { view: 'home' } }], opened);
       assert.equal(moved.ui.popover, null);
     });
 
@@ -765,23 +822,23 @@ describe('store reducer', () => {
         'the home view': { route: { view: 'home' }, renameId: null },
       };
       for (const [name, { route, renameId }] of Object.entries(cases)) {
-        const moved = run([{ type: 'route/changed', route: /** @type {any} */ (route) }], asked);
+        const moved = run([{ type: 'route/changed', value: /** @type {any} */ (route) }], asked);
         assert.equal(moved.ui.renameId, renameId, name);
       }
       assert.equal(run([{ type: 'ui/rename', sessionId: null }], asked).ui.renameId, null);
     });
 
     it('opens the compact popover and closes it when the route changes', () => {
-      const opened = run([{ type: 'ui/popover', popover: 'compact' }]);
+      const opened = run([{ type: 'ui/popover', value: 'compact' }]);
       assert.equal(opened.ui.popover, 'compact');
-      const moved = run([{ type: 'route/changed', route: { view: 'home' } }], opened);
+      const moved = run([{ type: 'route/changed', value: { view: 'home' } }], opened);
       assert.equal(moved.ui.popover, null);
     });
 
     it('opening a popover closes the one that was open', () => {
       const next = run([
-        { type: 'ui/popover', popover: 'terminal' },
-        { type: 'ui/popover', popover: 'compact' },
+        { type: 'ui/popover', value: 'terminal' },
+        { type: 'ui/popover', value: 'compact' },
       ]);
       assert.equal(next.ui.popover, 'compact');
     });
@@ -816,7 +873,7 @@ describe('store reducer', () => {
     ];
     /** @param {import('../../src/protocol.js').ModelOption[]} list */
     const frame = (list) =>
-      /** @type {import('../../src/web/js/lib/store.js').Action} */ ({
+      /** @type {import('../../src/web/js/lib/state.js').Action} */ ({
         type: 'stream/models',
         sessionId: 's1',
         models: list,
@@ -853,7 +910,7 @@ describe('store reducer', () => {
     /**
      * @param {string} sessionId
      * @param {number[]} seqs
-     * @returns {import('../../src/web/js/lib/store.js').Action}
+     * @returns {import('../../src/web/js/lib/state.js').Action}
      */
     const traced = (sessionId, seqs) => ({
       type: 'stream/trace',
@@ -861,7 +918,7 @@ describe('store reducer', () => {
       entries: seqs.map(entry),
     });
 
-    /** @type {import('../../src/web/js/lib/store.js').Action} */
+    /** @type {import('../../src/web/js/lib/state.js').Action} */
     const loaded = { type: 'info/loaded', info, preferredMode: null };
 
     it('appends entries of the followed session', () => {
@@ -917,25 +974,25 @@ describe('store reducer', () => {
     });
 
     it('opens and closes the panel', () => {
-      assert.equal(run([{ type: 'ui/activity', open: true }]).ui.activityOpen, true);
+      assert.equal(run([{ type: 'ui/open', name: 'activity', open: true }]).ui.activityOpen, true);
     });
   });
 
   it('keeps drafts per key and restores without clobbering newer text', () => {
     const typed = run([{ type: 'draft/changed', key: 'new', text: 'typed' }]);
-    const restored = run([{ type: 'draft/restore', drafts: { new: 'old', s1: 'saved' } }], typed);
+    const restored = run([{ type: 'draft/restored', drafts: { new: 'old', s1: 'saved' } }], typed);
     assert.deepEqual(restored.drafts, { new: 'typed', s1: 'saved' });
   });
 
   it('collects attention ids without duplicates and clears them', () => {
     const added = run([
-      { type: 'attention/add', ids: ['a', 'b'] },
-      { type: 'attention/add', ids: ['b', 'c'] },
+      { type: 'attention/added', ids: ['a', 'b'] },
+      { type: 'attention/added', ids: ['b', 'c'] },
     ]);
     assert.deepEqual(added.attention, ['a', 'b', 'c']);
-    const cleared = run([{ type: 'attention/clear', sessionId: 'b' }], added);
+    const cleared = run([{ type: 'attention/cleared', sessionId: 'b' }], added);
     assert.deepEqual(cleared.attention, ['a', 'c']);
-    assert.equal(run([{ type: 'attention/clear', sessionId: 'zzz' }], cleared), cleared);
+    assert.equal(run([{ type: 'attention/cleared', sessionId: 'zzz' }], cleared), cleared);
   });
 
   it('stores history results while loading, errors included', () => {
@@ -954,7 +1011,7 @@ describe('store reducer', () => {
   it('ignores a history result that arrives after invalidation', () => {
     const next = run([
       { type: 'history/loading', sessionId: 'h' },
-      { type: 'history/invalidate', sessionId: 'h' },
+      { type: 'history/invalidated', sessionId: 'h' },
       { type: 'history/loaded', sessionId: 'h', value: { error: 'late' } },
     ]);
     assert.equal(next.history.h, undefined);
@@ -985,9 +1042,12 @@ describe('store reducer', () => {
   });
 
   it('opens and closes the switcher', () => {
-    const open = run([{ type: 'ui/switcher', open: true }]);
+    const open = run([{ type: 'ui/open', name: 'switcher', open: true }]);
     assert.equal(open.ui.switcherOpen, true);
-    assert.equal(run([{ type: 'ui/switcher', open: false }], open).ui.switcherOpen, false);
+    assert.equal(
+      run([{ type: 'ui/open', name: 'switcher', open: false }], open).ui.switcherOpen,
+      false,
+    );
   });
 
   it('counts the wake calls so a call in a row is a new one, and clears them', () => {
@@ -1000,11 +1060,11 @@ describe('store reducer', () => {
 
   it('handles ui and notify actions', () => {
     const next = run([
-      { type: 'ui/help', open: true },
+      { type: 'ui/open', name: 'help', open: true },
       { type: 'ui/toast', message: 'hi' },
       { type: 'notify/changed', value: 'on' },
-      { type: 'draftMode/changed', mode: 'plan' },
-      { type: 'theme/changed', theme: 'jarvis' },
+      { type: 'mode/changed', value: 'plan' },
+      { type: 'theme/changed', value: 'jarvis' },
     ]);
     assert.deepEqual(
       [next.ui.helpOpen, next.ui.toast, next.notify, next.draftMode, next.theme],
@@ -1014,18 +1074,18 @@ describe('store reducer', () => {
 
   it('keeps the sidebar width within its limits', () => {
     assert.equal(initialState.sidebarWidth, 272);
-    assert.equal(run([{ type: 'sidebar/resized', width: 320 }]).sidebarWidth, 320);
-    assert.equal(run([{ type: 'sidebar/resized', width: 900 }]).sidebarWidth, 480);
+    assert.equal(run([{ type: 'sidebar/resized', value: 320 }]).sidebarWidth, 320);
+    assert.equal(run([{ type: 'sidebar/resized', value: 900 }]).sidebarWidth, 480);
   });
 
   it('keeps the same state when the width asked for does not change it', () => {
-    const before = run([{ type: 'sidebar/resized', width: 480 }]);
-    assert.equal(run([{ type: 'sidebar/resized', width: 900 }], before), before);
+    const before = run([{ type: 'sidebar/resized', value: 480 }]);
+    assert.equal(run([{ type: 'sidebar/resized', value: 900 }], before), before);
   });
 
   it('unfolds a project when one of its sessions starts waiting for a decision', () => {
     const next = run([
-      { type: 'folded/changed', folded: ['/w/a', '/w/b'] },
+      { type: 'folded/changed', value: ['/w/a', '/w/b'] },
       { type: 'stream/sessions', sessions: [summary({ id: 's1', cwd: '/w/a' })] },
       {
         type: 'stream/sessions',
