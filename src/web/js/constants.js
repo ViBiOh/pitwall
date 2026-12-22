@@ -25,7 +25,7 @@ export const DIFF_MAX_RENDERED_ROWS = 1500;
 export const MAX_HEADING_LEVEL = 6;
 export const MARKDOWN_MAX_DEPTH = 24;
 export const MARKDOWN_MAX_LABEL = 500;
-// Emphasis and code spans longer than this stay literal delimiters: finding the closer of a huge span is the quadratic part of inline parsing
+// Emphasis and code spans of a reply longer than this stay literal delimiters: finding the closer of a huge span is the quadratic part of inline parsing. Text shown as written only looks for code spans, a linear scan, so it has no such limit
 export const MARKDOWN_MAX_SPAN = 4000;
 // A wider table renders as a paragraph: short rows are padded to the header width, so a few KB of input could otherwise build millions of cells
 export const MARKDOWN_MAX_COLUMNS = 64;
