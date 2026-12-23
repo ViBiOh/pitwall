@@ -1,10 +1,11 @@
 <p align="center"><img src="docs/assets/hero.svg" alt="pitwall: two agent cars race past the pit wall while the crew calls the strategy" width="100%"></p>
 
-**The server is the track, your agents are the drivers, you call the box.** A web UI for Claude Code on remote hosts.
+**The server is the track, your agents are the drivers, you call the box.** A web UI for Claude Code and pi on remote hosts.
 
 pitwall runs on a remote host (a dev box, a VM, a server) next to your code, and you use it from your laptop's browser through an SSH tunnel. Sessions run on the host with its files, tools, MCP servers and credentials, keep going when you close the tab, and can be resumed later. It is built on the Claude Agent SDK.
 
 - Several sessions at once, across the projects under one root, with resume, archive and cleanup of past sessions.
+- Sessions on Claude Code, or on [pi](https://github.com/earendil-works/pi) when it is installed on the host.
 - Approvals in the page: allow once, deny with feedback, or allow for the session. Questions and plans have their own cards.
 - MCP servers, skills and custom commands, background tasks, images and text files in messages, code coloured by language.
 - Installable as an app: a window and dock icon of its own per server, with app shortcuts for new, close and delete session.
