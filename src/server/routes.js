@@ -36,13 +36,9 @@ import { createServerInfo } from './server-info.js';
 /** @typedef {{status: number, body?: unknown} | undefined} Result */
 /** @typedef {(ctx: RequestContext) => Promise<Result> | Result} Handler */
 /**
- * @typedef {object} RouteSpec
- * @property {string} method
- * @property {string} path
- * @property {(ctx: Context) => Promise<Result> | Result} handler
- * @property {number} [bodyLimit]
- * @property {'live' | 'running'} [session] looked up before the body is validated; `running` also needs Claude Code to be up
- * @property {boolean} [empty] the body must be absent or `{}`
+ * A route of the router, with `session` for a session looked up before the body is validated
+ * (`running` also needs the agent to be up) and `empty` for a body that must be absent or `{}`.
+ * @typedef {import('./router.js').Route<(ctx: Context) => Promise<Result> | Result> & {session?: 'live' | 'running', empty?: boolean}} RouteSpec
  */
 
 /** @param {unknown} [body] */

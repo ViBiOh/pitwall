@@ -6,6 +6,7 @@ import {
   TRUNCATION_RESERVE,
 } from './constants.js';
 import { createListeners } from './listeners.js';
+import { isRecord } from './record.js';
 
 /** @typedef {import('../protocol.js').SessionEvent} SessionEvent */
 /** @typedef {{type: string, ts?: number, [key: string]: unknown}} EventInput */
@@ -34,7 +35,7 @@ export function clampStrings(value, limit = MAX_STRING) {
     if (Array.isArray(node)) {
       return node.map(walk);
     }
-    if (node !== null && typeof node === 'object') {
+    if (isRecord(node)) {
       return Object.fromEntries(Object.entries(node).map(([key, child]) => [key, walk(child)]));
     }
     return node;

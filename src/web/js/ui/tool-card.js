@@ -2,6 +2,7 @@ import { diffLines, diffStats, fromStructuredPatch, toHunks } from '../lib/diff.
 import { revealInvisible } from '../lib/format.js';
 import { languageOfPath } from '../lib/highlight.js';
 import { describeTool } from '../lib/tool-summary.js';
+import { TOOL_STATUS_TONES, withTone } from '../lib/tones.js';
 import { COLLAPSED_RESULT_LINES, ICON_SMALL } from '../constants.js';
 import { highlighted } from './code.js';
 import { isRowCapped, renderDiff } from './diff-view.js';
@@ -58,6 +59,14 @@ function toolStatus(item, liveTasks) {
     return inBackground(item, liveTasks) ? 'background' : 'done';
   }
   return item.requestId !== null && item.decision === null ? 'awaiting' : 'running';
+}
+
+/**
+ * @param {keyof typeof TOOL_STATUS_TONES} status
+ * @returns {string}
+ */
+export function statusClass(status) {
+  return withTone(`tool-status status-${status}`, TOOL_STATUS_TONES[status]);
 }
 
 const STATUS_ICONS = {
@@ -286,7 +295,7 @@ function refreshLive(node, item, status) {
   node.className = `tool-card tool-${status}`;
   const summary = /** @type {HTMLElement} */ (node.firstChild);
   const badge = /** @type {HTMLElement} */ (summary.firstChild);
-  const className = `tool-status status-${status}`;
+  const className = statusClass(status);
   if (badge.className !== className) {
     badge.className = className;
     badge.replaceChildren(icon(STATUS_ICONS[status]));
@@ -337,7 +346,7 @@ export function renderToolCard(item, ctx, previous) {
   const summary = make(
     'summary',
     null,
-    make('span', { class: `tool-status status-${status}` }, icon(STATUS_ICONS[status])),
+    make('span', { class: statusClass(status) }, icon(STATUS_ICONS[status])),
     make('span', { class: 'tool-label' }, description.label),
     make('span', { class: 'tool-summary' }, revealInvisible(description.summary)),
     flagViews(description.flags),
@@ -419,11 +428,7 @@ function childLine(child, ctx) {
     return make(
       'li',
       null,
-      make(
-        'span',
-        { class: `tool-status status-${status}` },
-        icon(STATUS_ICONS[status], ICON_SMALL),
-      ),
+      make('span', { class: statusClass(status) }, icon(STATUS_ICONS[status], ICON_SMALL)),
       make('span', { class: 'tool-label' }, description.label),
       make('span', { class: 'tool-summary' }, revealInvisible(description.summary)),
     );

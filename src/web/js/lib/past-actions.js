@@ -1,8 +1,7 @@
 import { CODE_RECENTLY_ACTIVE, HTTP_NOT_FOUND } from '../constants.js';
 import { explain, isApiError } from '../net/api.js';
-import { attempt } from './attempt.js';
 import { resultText } from './cleanup.js';
-import { cleanupCap } from './selectors.js';
+import { cleanupCap, isLiveId } from './selectors.js';
 
 /** @typedef {import('./state.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').PastSession} PastSession */
@@ -36,16 +35,16 @@ export function createPastActions({
   endRename,
 }) {
   /**
-   * @param {PastSession} item
+   * @param {string} sessionId
    * @param {boolean} archived false restores it
    * @param {boolean} [force] archives a session that was active a moment ago
    */
-  async function archiveSession(item, archived, force = false) {
+  async function setArchived(sessionId, archived, force = false) {
     try {
-      await api.archiveSession(item.id, archived, force);
+      await api.archiveSession(sessionId, archived, force);
     } catch (err) {
       if (isApiError(err, { code: CODE_RECENTLY_ACTIVE })) {
-        toast(recentlyActiveText(), { forceId: item.id });
+        toast(recentlyActiveText(), { forceId: sessionId });
       } else {
         fail(err);
       }
@@ -54,40 +53,33 @@ export function createPastActions({
     }
     reloadPast();
     if (archived) {
-      toast('Session archived', { undoId: item.id });
+      toast('Session archived', { undoId: sessionId });
     } else {
       toast('Session restored');
     }
   }
 
   return {
-    archiveSession,
+    /**
+     * @param {PastSession} item
+     * @param {boolean} archived false restores it
+     */
+    archiveSession: (item, archived) => setArchived(item.id, archived),
     /** @param {string} sessionId */
     async forceArchive(sessionId) {
-      const item = getState().past.items.find((candidate) => candidate.id === sessionId);
-      if (item !== undefined) {
-        await archiveSession(item, true, true);
+      if (getState().past.items.some((candidate) => candidate.id === sessionId)) {
+        await setArchived(sessionId, true, true);
       }
     },
     /** @param {string} sessionId */
-    async undoArchive(sessionId) {
-      const restored = await attempt(
-        () => api.archiveSession(sessionId, false).then(() => true),
-        fail,
-        false,
-      );
-      if (restored) {
-        toast('Session restored');
-      }
-      reloadPast();
-    },
+    undoArchive: (sessionId) => setArchived(sessionId, false),
     /**
      * @param {string} sessionId
      * @param {boolean} force deletes a session that was active a moment ago
      * @returns {Promise<{recent: boolean, message: string}|null>} what the dialog shows, null once deleted
      */
     async deleteSession(sessionId, force) {
-      const live = getState().sessions.some((session) => session.id === sessionId);
+      const live = isLiveId(getState(), sessionId);
       if (live) {
         try {
           await api.close(sessionId);
@@ -157,7 +149,7 @@ export function createPastActions({
         return explain(err);
       }
       endRename();
-      if (!getState().sessions.some((session) => session.id === sessionId)) {
+      if (!isLiveId(getState(), sessionId)) {
         reloadPast();
       }
       return null;

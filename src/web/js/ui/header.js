@@ -18,19 +18,24 @@ import { effortChoices, modelChoices } from '../lib/models.js';
 import { projectLabels, projectName } from '../lib/projects.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
 import { currentTheme, productName } from '../lib/theme.js';
+import { STATUS_TONES, withTone } from '../lib/tones.js';
 import {
+  agentCommand,
   agentLabel,
   contextUsage,
-  harnessOf,
   isBusy,
   isLive,
   knownDirectories,
   mcpServers,
   offersCompact,
-  offersHarnesses,
+  offersMcpToggle,
+  offersModes,
   openCwd,
+  openPast,
+  openSessionId,
   openSummary,
   popoverShown,
+  shownHarness,
   terminalCommand,
 } from '../lib/selectors.js';
 import { iconButton } from './buttons.js';
@@ -86,6 +91,7 @@ function picksOf(state, live) {
  * @param {(id: string) => void} deps.onCompact sends the compaction request to the session
  * @param {(id: string, taskId: string) => Promise<boolean>} deps.onStopTask false when it failed
  * @param {Pick<import('./app.js').Actions, 'reconnectMcp'|'setMcpEnabled'|'startMcpAuth'|'finishMcpAuth'|'signOutMcp'>} deps.mcp
+ * @param {() => number} deps.now
  */
 export function createHeader({
   onMenu,
@@ -102,6 +108,7 @@ export function createHeader({
   onRenameEnd,
   onActivity,
   onCompact,
+  now,
   onStopTask,
   mcp,
 }) {
@@ -120,12 +127,12 @@ export function createHeader({
   const branch = make('span', { class: 'topbar-project topbar-branch', hidden: true });
   const pill = make('span', { class: 'pill', hidden: true });
   const queuedPill = make('span', { class: 'pill pill-queued', hidden: true });
-  const backgroundLabelNode = make('span', { class: 'pill-label' });
+  const backgroundLabelNode = make('span');
   const backgroundPill = make(
     'button',
     {
       type: 'button',
-      class: 'pill pill-background',
+      class: 'pill pill-button pill-background',
       'aria-haspopup': 'dialog',
       'aria-expanded': 'false',
       hidden: true,
@@ -140,7 +147,7 @@ export function createHeader({
     'button',
     {
       type: 'button',
-      class: 'pill pill-mcp',
+      class: 'pill pill-button pill-mcp',
       'aria-haspopup': 'dialog',
       'aria-expanded': 'false',
       hidden: true,
@@ -150,6 +157,7 @@ export function createHeader({
     mcpLabel,
   );
   const mcpPanel = createMcpPanel({
+    now,
     onReconnect: (name) => mcp.reconnectMcp(sessionId, name),
     onEnable: (name, enabled) => mcp.setMcpEnabled(sessionId, name, enabled),
     onSignIn: (name) => mcp.startMcpAuth(sessionId, name),
@@ -310,7 +318,7 @@ export function createHeader({
   function syncElapsedTimer(open) {
     if (open && elapsedTimer === null) {
       elapsedTimer = setInterval(
-        () => taskPopover.update({ open: true, tasks: shownTasks, now: Date.now() }),
+        () => taskPopover.update({ open: true, tasks: shownTasks, now: now() }),
         TASK_TICK_MS,
       );
     } else if (!open && elapsedTimer !== null) {
@@ -340,7 +348,7 @@ export function createHeader({
     update(state) {
       const { route } = state;
       const summary = openSummary(state);
-      sessionId = route.view === 'session' ? route.id : '';
+      sessionId = openSessionId(state) ?? '';
       live = isLive(state);
 
       let heading = productName(currentTheme(state));
@@ -348,7 +356,7 @@ export function createHeader({
       let cwd = null;
       let named = false;
       if (route.view === 'session') {
-        const past = state.past.items.find((item) => item.id === route.id);
+        const past = openPast(state);
         const known = summary?.title ?? past?.title;
         named = known !== undefined;
         heading = known ?? 'Session';
@@ -366,7 +374,8 @@ export function createHeader({
       const busyElsewhere = summary?.status === 'background';
       pill.hidden = pillText === '' || busyElsewhere;
       pill.textContent = pillText;
-      pill.className = `pill pill-${summary?.status ?? 'readonly'}`;
+      const pillStatus = summary?.status ?? 'readonly';
+      pill.className = withTone(`pill pill-${pillStatus}`, STATUS_TONES[pillStatus]);
       const queued = summary?.queued ?? 0;
       queuedPill.hidden = queued === 0;
       queuedPill.textContent = queuedLabel(queued);
@@ -377,7 +386,7 @@ export function createHeader({
       shownTasks = route.view === 'session' ? (state.tasks[route.id] ?? []) : [];
       const open = popoverShown(state, 'tasks');
       setShown('tasks', open);
-      taskPopover.update({ open, tasks: shownTasks, now: Date.now() });
+      taskPopover.update({ open, tasks: shownTasks, now: now() });
       syncElapsedTimer(open);
 
       const servers = mcpServers(state);
@@ -406,6 +415,7 @@ export function createHeader({
       compactPopover.update({
         open: compactShown,
         label: usage === null ? '' : contextLabel(usage),
+        agent: agentLabel(state, summary),
       });
       syncOutsideListener();
       mcpButton.hidden = !showMcp;
@@ -416,7 +426,9 @@ export function createHeader({
         sessionId,
         servers,
         label: mcpState.label,
-        toggle: harnessOf(state, summary)?.mcpToggle !== false,
+        toggle: offersMcpToggle(state, summary),
+        agent: agentLabel(state, summary),
+        command: agentCommand(state, summary),
       });
 
       project.hidden = cwd === null;
@@ -443,15 +455,13 @@ export function createHeader({
 
       const failed = summary?.status === 'failed';
       const liveMode = summary && live ? summary.permissionMode : undefined;
-      const harness = live ? harnessOf(state, summary) : null;
-      modeSelect.el.hidden = route.view === 'home' || failed || harness?.modes === false;
+      modeSelect.el.hidden = route.view === 'home' || failed || !offersModes(state, summary);
       modeSelect.update(state.info?.permissionModes ?? [], liveMode ?? state.draftMode);
-      const shownHarness =
-        route.view === 'session' && offersHarnesses(state) ? harnessOf(state, summary) : null;
-      harnessChip.hidden = shownHarness === null;
-      if (shownHarness !== null) {
-        harnessLabel.textContent = shownHarness.label;
-        harnessChip.title = `Runs on ${shownHarness.label}`;
+      const harnessName = route.view === 'session' ? shownHarness(state, summary) : null;
+      harnessChip.hidden = harnessName === null;
+      if (harnessName !== null) {
+        harnessLabel.textContent = harnessName;
+        harnessChip.title = `Runs on ${harnessName}`;
       }
       const { models, model, effort } = picksOf(state, live);
       modelSelect.el.hidden = models.length === 0 || model === null;

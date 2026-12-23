@@ -12,7 +12,7 @@ let submitted;
 let login;
 
 const input = () => one(login.el, 'input');
-const error = () => one(login.el, '.login-error');
+const error = () => one(login.el, '.error-text');
 
 beforeEach(() => {
   installDom();

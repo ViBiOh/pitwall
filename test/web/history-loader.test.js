@@ -65,6 +65,60 @@ describe('createHistoryLoader', () => {
     });
   });
 
+  describe('a retry while the first load is still on its way', () => {
+    /** @param {string} cwd */
+    const answer = (cwd) => ({ session: { cwd, harness: 'pi' }, events: [], trimmed: false });
+
+    /**
+     * @returns {{loader: ReturnType<typeof createHistoryLoader>, dispatched: {type: string, [key: string]: unknown}[], settle: ((call: number, value: unknown, succeeds?: boolean) => void)}}
+     */
+    function twoLoads() {
+      /** @type {{resolve: (value: unknown) => void, reject: (err: unknown) => void}[]} */
+      const calls = [];
+      const { loader, dispatched } = setup(
+        {},
+        () => new Promise((resolve, reject) => calls.push({ resolve, reject })),
+      );
+      return {
+        loader,
+        dispatched,
+        settle: (call, value, succeeds = true) =>
+          succeeds ? calls[call].resolve(value) : calls[call].reject(value),
+      };
+    }
+
+    /** @type {Record<string, [number, boolean][]>} */
+    const orders = {
+      'the older one answers last': [
+        [1, true],
+        [0, true],
+      ],
+      'the older one fails last': [
+        [1, true],
+        [0, false],
+      ],
+      'the older one answers first': [
+        [0, true],
+        [1, true],
+      ],
+    };
+    for (const [name, steps] of Object.entries(orders)) {
+      it(`keeps the answer of the newest load when ${name}`, async () => {
+        const { loader, dispatched, settle } = twoLoads();
+        const first = loader.load('past');
+        const second = loader.load('past');
+        for (const [call, succeeds] of steps) {
+          settle(call, succeeds ? answer(`/call${call}`) : new Error('late'), succeeds);
+          await Promise.resolve();
+        }
+        await Promise.all([first, second]);
+        const loaded = dispatched.filter((action) => action.type === 'history/loaded');
+        assert.equal(loaded.length, 1);
+        assert.equal(/** @type {any} */ (loaded[0].value).cwd, '/call1');
+      });
+    }
+  });
+
   describe('ensureRouteData', () => {
     const seen = { snapshot: /** @type {const} */ ('seen') };
     /** @type {Record<string, [Partial<AppState>, string[]]>} */

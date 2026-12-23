@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { CLAUDE_HARNESS, PI_HARNESS } from '../helpers/server-info.js';
+import { DOT_TONES } from '../../../src/web/js/lib/tones.js';
+import { twoHarnesses } from '../helpers/server-info.js';
 import { pastSession, summary } from '../helpers/wire-events.js';
-import { all, fakeEvent, focused, one } from './dom.js';
-import { INFO, listState, run } from './state.js';
+import { all, fakeEvent, focused, one, toneOf } from './dom.js';
+import { INFO, listState, run, withPi } from './state.js';
 import { PAST, calls, setupSidebar, show, sidebar, trigger } from './sidebar-harness.js';
 
 /** @typedef {import('../../../src/protocol.js').PastSession} PastSession */
@@ -24,7 +25,7 @@ const headings = () => all(sidebar.el, '.project-heading').map((node) => node.te
 
 describe('live session rows', () => {
   it('shows at most one dot, for the state that matters most, and unread cards in bold, named in text', () => {
-    /** @type {Record<string, {status: import('../../../src/protocol.js').SessionStatus, unread: boolean, kind: string|null, label: string|null}>} */
+    /** @type {Record<string, {status: import('../../../src/protocol.js').SessionStatus, unread: boolean, kind: import('../../../src/web/js/lib/projects.js').DotKind|null, label: string|null}>} */
     const cases = {
       'a failure, even unread': { status: 'failed', unread: true, kind: 'failed', label: 'Failed' },
       'an approval, even unread': {
@@ -66,7 +67,7 @@ describe('live session rows', () => {
       );
       assert.deepEqual(
         dots.map((dot) => [dot.className, one(dot, '.sr-only').textContent]),
-        kind === null ? [] : [[`status-dot dot-${kind}`, label]],
+        kind === null ? [] : [[`status-dot dot-${kind} tone-${DOT_TONES[kind]}`, label]],
         name,
       );
       assert.equal(rowOf('s1').classList.contains('is-unread'), unread, name);
@@ -143,12 +144,22 @@ describe('session cards', () => {
     const past = [pastSession({ id: 'p1', harness: 'pi' }), pastSession({ id: 'p3' })];
     sidebar.update(stateWithSessions([], past), 0);
     assert.deepEqual([details('p1'), details('p3')], [[], []]);
-    const info = { ...INFO, harnesses: [CLAUDE_HARNESS, PI_HARNESS] };
+    const info = twoHarnesses(INFO);
     sidebar.update(
       run([{ type: 'info/loaded', info, preferredMode: null }], stateWithSessions([], past)),
       0,
     );
     assert.deepEqual([details('p1'), details('p3')], [['pi'], ['Claude Code']]);
+  });
+
+  it('names the agent of a live card like a past one, only when the server offers several', () => {
+    const live = [summary({ id: 's1', harness: 'pi' }), summary({ id: 's2', harness: 'claude' })];
+    sidebar.update(stateWithSessions(live), 0);
+    const chip = (/** @type {string} */ sessionId) =>
+      all(rowOf(sessionId), '.chip').map((node) => node.textContent);
+    assert.deepEqual([chip('s1'), chip('s2')], [[], []]);
+    sidebar.update(withPi(stateWithSessions(live)), 0);
+    assert.deepEqual([chip('s1'), chip('s2')], [['pi'], ['Claude Code']]);
   });
 
   it('gives the full title of each card as a tooltip, invisible characters revealed', () => {
@@ -173,7 +184,7 @@ describe('session cards', () => {
   it('labels the context meter of a live card', () => {
     showCards();
     const meter = one(rowOf('s1'), '.context-meter');
-    assert.equal(meter.getAttribute('data-level'), 'ok');
+    assert.equal(toneOf(meter), 'ok');
     assert.equal(meter.getAttribute('aria-label'), '42% of the context used (84K of 200K tokens)');
   });
 
@@ -354,7 +365,11 @@ describe('folding', () => {
     assert.equal(listOf('other').hidden, false);
     assert.deepEqual(
       all(toggleOf('app'), '.status-dot').map((dot) => dot.className),
-      ['status-dot dot-awaiting', 'status-dot dot-running', 'status-dot dot-unread'],
+      [
+        'status-dot dot-awaiting tone-warn',
+        'status-dot dot-running tone-running',
+        'status-dot dot-unread tone-ok',
+      ],
     );
     assert.deepEqual(
       all(toggleOf('app'), '.sr-only').map((node) => node.textContent),

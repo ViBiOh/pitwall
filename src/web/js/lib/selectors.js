@@ -42,11 +42,20 @@ export function isLive(state) {
 
 /**
  * @param {AppState} state
+ * @param {string} sessionId
+ * @returns {boolean} the server runs the session
+ */
+export function isLiveId(state, sessionId) {
+  return state.sessions.some((session) => session.id === sessionId);
+}
+
+/**
+ * @param {AppState} state
  * @returns {McpServerView[]} the servers of the live session on screen
  */
 export function mcpServers(state) {
-  const { route } = state;
-  return route.view === 'session' && isLive(state) ? (state.mcp[route.id] ?? []) : [];
+  const openId = openSessionId(state);
+  return openId !== null && isLive(state) ? (state.mcp[openId] ?? []) : [];
 }
 
 /**
@@ -77,15 +86,12 @@ export function offersCompact(state) {
  * @returns {string|null} the harness id of the past session on screen, when the client knows it
  */
 function pastHarness(state) {
-  const { route } = state;
-  if (route.view !== 'session') {
+  const openId = openSessionId(state);
+  if (openId === null) {
     return null;
   }
-  const entry = state.history[route.id];
-  return (
-    state.past.items.find((item) => item.id === route.id)?.harness ??
-    (entry && 'order' in entry ? entry.harness : null)
-  );
+  const entry = state.history[openId];
+  return openPast(state)?.harness ?? (isTranscript(entry) ? entry.harness : null);
 }
 
 /**
@@ -98,13 +104,56 @@ export function offersHarnesses(state) {
 
 /**
  * @param {AppState} state
- * @param {SessionSummary|undefined} summary undefined for the past session on screen
- * @returns {HarnessInfo|null} null before the server info arrives, or while the harness of a past
- * session is unknown
+ * @param {{harness: string}|undefined} summary undefined for the past session on screen
+ * @returns {HarnessInfo|null} null before the server info arrives, while the harness of a past
+ * session is unknown, or for a harness the server does not list
  */
 export function harnessOf(state, summary) {
   const harnessId = summary === undefined ? pastHarness(state) : summary.harness;
   return state.info?.harnesses.find((harness) => harness.id === harnessId) ?? null;
+}
+
+/**
+ * A harness the client cannot look up offers every capability, as the capabilities only ever turn
+ * something off.
+ * @param {AppState} state
+ * @param {SessionSummary|undefined} summary undefined for the past session on screen
+ * @returns {boolean} the session takes permission modes
+ */
+export function offersModes(state, summary) {
+  return harnessOf(state, summary)?.modes !== false;
+}
+
+/**
+ * @param {AppState} state
+ * @param {SessionSummary|undefined} summary undefined for the past session on screen
+ * @returns {boolean} the MCP servers of the session can be switched on and off
+ */
+export function offersMcpToggle(state, summary) {
+  return harnessOf(state, summary)?.mcpToggle !== false;
+}
+
+/**
+ * @param {AppState} state
+ * @param {{harness: string}|undefined} summary a live or past session, undefined for the past session on screen
+ * @returns {string|null} the harness label to show on it, null when the server offers one harness
+ * or the harness of the session is unknown; a harness the server does not list shows its id
+ */
+export function shownHarness(state, summary) {
+  const harnessId = summary === undefined ? pastHarness(state) : summary.harness;
+  if (!offersHarnesses(state) || harnessId === null) {
+    return null;
+  }
+  return harnessOf(state, summary)?.label ?? harnessId;
+}
+
+/**
+ * @param {AppState} state
+ * @param {SessionSummary|undefined} summary
+ * @returns {string|null} the program that starts the agent in a terminal, null when unknown
+ */
+export function agentCommand(state, summary) {
+  return harnessOf(state, summary)?.resumeCommand.split(' ')[0] ?? null;
 }
 
 /**
@@ -130,8 +179,8 @@ export function canFork(state, summary) {
  * @returns {string} the command that resumes the session on screen in a terminal, empty when none
  */
 export function terminalCommand(state) {
-  const { route } = state;
-  if (route.view !== 'session') {
+  const openId = openSessionId(state);
+  if (openId === null) {
     return '';
   }
   const cwd = openCwd(state);
@@ -140,7 +189,7 @@ export function terminalCommand(state) {
   if (cwd === null || summary?.started === false || harness === null) {
     return '';
   }
-  return resumeCommand(cwd, summary?.sdkSessionId ?? route.id, harness.resumeCommand) ?? '';
+  return resumeCommand(cwd, summary?.sdkSessionId ?? openId, harness.resumeCommand) ?? '';
 }
 
 /**
@@ -157,7 +206,7 @@ export function popoverShown(state, name) {
  * @param {import('./state.js').Popover} name
  * @returns {boolean} the header has a panel to show for it
  */
-export function popoverAvailable(state, name) {
+function popoverAvailable(state, name) {
   switch (name) {
     case 'tasks':
       return (openSummary(state)?.backgroundTasks ?? 0) > 0;
@@ -183,10 +232,8 @@ export function hasModal(overlays) {
  * @returns {import('../../../protocol.js').SessionSummary|undefined} the live session on screen
  */
 export function openSummary(state) {
-  const { route } = state;
-  return route.view === 'session'
-    ? state.sessions.find((session) => session.id === route.id)
-    : undefined;
+  const openId = openSessionId(state);
+  return openId === null ? undefined : state.sessions.find((session) => session.id === openId);
 }
 
 /**
@@ -198,10 +245,25 @@ export function openSubject(state) {
   if (live !== undefined) {
     return { id: live.id, title: live.title, cwd: live.cwd, live: true };
   }
-  const { route } = state;
-  const past =
-    route.view === 'session' ? state.past.items.find((item) => item.id === route.id) : undefined;
+  const past = openPast(state);
   return past === undefined ? null : { id: past.id, title: past.title, cwd: past.cwd, live: false };
+}
+
+/**
+ * @param {AppState} state
+ * @returns {import('../../../protocol.js').PastSession|undefined} the listed past session on screen
+ */
+export function openPast(state) {
+  const openId = openSessionId(state);
+  return openId === null ? undefined : state.past.items.find((item) => item.id === openId);
+}
+
+/**
+ * @param {import('./state.js').HistoryEntry|undefined} entry
+ * @returns {entry is import('./transcript.js').Transcript} the history entry holds a loaded transcript
+ */
+export function isTranscript(entry) {
+  return entry !== undefined && 'order' in entry;
 }
 
 /**
@@ -221,9 +283,9 @@ export function isBusy(summary) {
 export function shownTranscript(state, sessionId) {
   const live = state.live[sessionId];
   const past = state.history[sessionId];
-  const hasPast = past !== undefined && 'order' in past;
+  const hasPast = isTranscript(past);
   // A session that ended keeps its live transcript only until the history load replaces it.
-  if (live && (state.sessions.some((session) => session.id === sessionId) || !hasPast)) {
+  if (live && (isLiveId(state, sessionId) || !hasPast)) {
     return { source: 'live', transcript: live };
   }
   if (hasPast) {
@@ -245,15 +307,13 @@ export function cleanupCap(state) {
  * @returns {string|null} working directory of the session on screen, when it is known
  */
 export function openCwd(state) {
-  const { route } = state;
-  if (route.view !== 'session') {
+  const openId = openSessionId(state);
+  if (openId === null) {
     return null;
   }
-  const entry = state.history[route.id];
+  const entry = state.history[openId];
   return (
-    openSummary(state)?.cwd ??
-    state.past.items.find((item) => item.id === route.id)?.cwd ??
-    (entry && 'order' in entry ? entry.cwd : null)
+    openSummary(state)?.cwd ?? openPast(state)?.cwd ?? (isTranscript(entry) ? entry.cwd : null)
   );
 }
 
@@ -295,13 +355,15 @@ export function sidebarOrder(state) {
  * @returns {string[]} directories the server knows of, favorites first, sessions or not
  */
 export function serverProjects(state) {
-  const { info } = state;
-  return [
-    ...new Set([
-      ...(info?.favorites ?? []).map((favorite) => favorite.path),
-      ...(info?.projects ?? []),
-    ]),
-  ];
+  return [...new Set([...favoritePaths(state), ...(state.info?.projects ?? [])])];
+}
+
+/**
+ * @param {AppState} state
+ * @returns {string[]}
+ */
+function favoritePaths(state) {
+  return (state.info?.favorites ?? []).map((favorite) => favorite.path);
 }
 
 /**
@@ -315,13 +377,7 @@ export function knownDirectories(state) {
     past: state.past.items,
     known: info?.projects ?? [],
   });
-  return [
-    ...new Set([
-      ...(info?.favorites ?? []).map((favorite) => favorite.path),
-      ...(info ? [info.defaultCwd] : []),
-      ...projects,
-    ]),
-  ];
+  return [...new Set([...favoritePaths(state), ...(info ? [info.defaultCwd] : []), ...projects])];
 }
 
 /**
@@ -352,5 +408,6 @@ export function modelName(state, session) {
  * @returns {string|null} the session on screen
  */
 export function openSessionId(state) {
-  return state.route.view === 'session' ? state.route.id : null;
+  const { route } = state;
+  return route.view === 'session' ? route.id : null;
 }

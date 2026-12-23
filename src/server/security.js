@@ -1,4 +1,4 @@
-import { MAX_PORT, PORT_RE } from './constants.js';
+import { isPortText } from './constants.js';
 
 export const SECURITY_HEADERS = Object.freeze({
   'Content-Security-Policy':
@@ -21,9 +21,7 @@ export function isAllowedHost(host) {
     return false;
   }
   const port = match[1];
-  return (
-    port === undefined || (PORT_RE.test(port) && Number(port) >= 1 && Number(port) <= MAX_PORT)
-  );
+  return port === undefined || isPortText(port);
 }
 
 /**

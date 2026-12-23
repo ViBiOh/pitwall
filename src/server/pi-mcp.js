@@ -1,7 +1,7 @@
 import { DomainError } from './errors.js';
-import { isRecord } from './record.js';
+import { isRecord, recordsOf, textOf } from './record.js';
 
-/** @typedef {Record<string, unknown>} PiRecord */
+/** @typedef {import('./pi-rpc.js').PiRecord} PiRecord */
 /** @typedef {import('./mcp.js').McpServerStatus} McpServerStatus */
 /** @typedef {(record: PiRecord) => boolean} Watch claims a record pi sends while its command runs */
 /**
@@ -34,9 +34,6 @@ function statusOf(state) {
   }
   return state === 'failed' || state === 'disabled' ? state : 'pending';
 }
-
-/** @param {unknown} value */
-const textOf = (value) => (typeof value === 'string' ? value : '');
 
 /**
  * The servers in the text pi's `/mcp` shows outside its terminal UI: one line per server, its
@@ -81,9 +78,10 @@ function addressable(name) {
  * request for the address the browser ended on) before it reaches the transcript.
  * @param {object} deps
  * @param {(command: PiRecord) => Promise<unknown>} deps.request
+ * @param {(message: string) => Promise<void>} deps.runCommand
  * @param {(record: PiRecord) => void} deps.send
  */
-export function createPiMcp({ request, send }) {
+export function createPiMcp({ request, runCommand, send }) {
   /** @type {Set<Watch>} oldest first, so a sign in keeps what is meant for it */
   const watchers = new Set();
   /** @type {Map<string, Login>} */
@@ -94,10 +92,9 @@ export function createPiMcp({ request, send }) {
   // pi without its built in MCP would send `/mcp` to the model as a prompt
   async function native() {
     const data = await request({ type: 'get_commands' });
-    const commands = isRecord(data) && Array.isArray(data.commands) ? data.commands : [];
+    const commands = isRecord(data) ? recordsOf(data.commands) : [];
     return commands.some(
       (command) =>
-        isRecord(command) &&
         command.name === 'mcp' &&
         isRecord(command.sourceInfo) &&
         command.sourceInfo.source === 'builtin',
@@ -112,10 +109,7 @@ export function createPiMcp({ request, send }) {
   async function run(command, watch) {
     watchers.add(watch);
     try {
-      const data = await request({ type: 'prompt', message: command });
-      if (!isRecord(data) || data.disposition !== 'handled') {
-        throw new Error(`pi did not run ${command}`);
-      }
+      await runCommand(command);
     } finally {
       watchers.delete(watch);
     }
@@ -170,8 +164,8 @@ export function createPiMcp({ request, send }) {
     const asked = new Promise((resolve) => {
       markAsked = () => resolve(undefined);
     });
-    /** @type {Watch} */
     // A cancelled sign in runs in pi until it notices, next to the one that replaced it
+    /** @type {Watch} */
     const watch = (record) => {
       const message = textOf(record.message);
       if (login.cancelled) {
@@ -202,14 +196,11 @@ export function createPiMcp({ request, send }) {
       }
       return false;
     };
-    login.done = run(`/mcp login ${name}`, watch).then(
-      () => {
+    login.done = run(`/mcp login ${name}`, watch)
+      .catch(() => {})
+      .finally(() => {
         login.finished = true;
-      },
-      () => {
-        login.finished = true;
-      },
-    );
+      });
     logins.set(name, login);
     await Promise.race([asked, login.done]);
     return login;
@@ -217,10 +208,14 @@ export function createPiMcp({ request, send }) {
 
   return {
     /**
-     * Offers pi's extension request to the commands running; true when one claimed it.
+     * Offers a record to the commands running; true when one claimed it, which only an extension
+     * request can be.
      * @param {PiRecord} record
      */
     claim(record) {
+      if (record.type !== 'extension_ui_request') {
+        return false;
+      }
       for (const watch of watchers) {
         if (watch(record)) {
           return true;

@@ -55,6 +55,18 @@ export function explain(err) {
 }
 
 /**
+ * @param {any} payload the body of an error answer, `{error: {code, message}}` when the server sent it
+ * @returns {{code: string|null, message: string|null}}
+ */
+export function errorDetail(payload) {
+  const detail = payload?.error;
+  return {
+    code: typeof detail?.code === 'string' ? detail.code : null,
+    message: typeof detail?.message === 'string' ? detail.message : null,
+  };
+}
+
+/**
  * @param {unknown} err
  * @param {{status?: number, code?: string}} match each field given must equal the error's
  * @returns {boolean}
@@ -182,13 +194,11 @@ export function createApi({
       onUnauthorized();
     }
     if (!response.ok) {
-      const detail = payload?.error;
+      const { code, message } = errorDetail(payload);
       throw new ApiError(
         response.status,
-        typeof detail?.code === 'string' ? detail.code : CODE_HTTP_ERROR,
-        typeof detail?.message === 'string'
-          ? detail.message
-          : `Request failed (${response.status})`,
+        code ?? CODE_HTTP_ERROR,
+        message ?? `Request failed (${response.status})`,
       );
     }
     if (payload === undefined) {
@@ -327,7 +337,7 @@ export function createApi({
      */
     historyOf: (sessionId) => request('GET', past(sessionId)),
     /**
-     * Works for a live session too: the image is read from the transcript Claude Code keeps.
+     * Works for a live session too: the image is read from the transcript the agent keeps.
      * @param {string} sessionId
      * @param {string} uuid of the user message
      * @param {number} index position among the images of that message

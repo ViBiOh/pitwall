@@ -81,7 +81,7 @@ then the defaults. Variables of your shell are never read:
   SESSION   run another server: own tmux server, socket, token and log
             (1 to 32 letters, digits, dashes or underscores, not "default"; default: pitwall)
   ARGS      any other pitwall flags, for example --url-port 33045
-  ENV_DENY  variables Claude Code never gets, separated by commas, for example AWS_SECRET_ACCESS_KEY
+  ENV_DENY  variables no agent gets, separated by commas, for example AWS_SECRET_ACCESS_KEY
 
 settings that .env does not take:
   NODE      node 26 or newer (default: node)
@@ -1239,7 +1239,8 @@ doctor_server_config() {
 }
 
 # pi is optional: without it every session runs on Claude Code, which is no failure. The server
-# takes --pi-path from ARGS, else the first pi on its PATH, which is this one.
+# takes --pi-path from ARGS, else the first pi on its PATH, which is this one. Unlike a sign in
+# helper, which doctor never runs, pi is run once with --version, a call that only prints.
 doctor_pi() {
   local path version
   path="$(args_value --pi-path)"
@@ -1448,11 +1449,6 @@ args_value() {
   done
 }
 
-# Prints the port ARGS gives with --port, or nothing.
-args_port() {
-  args_value --port
-}
-
 # Prints the words of ARGS without the flags given as arguments, written --flag=value or
 # --flag value.
 args_without_flags() {
@@ -1488,7 +1484,7 @@ is_port() {
 # --port cannot be combined with --socket, so local drops every flag that says where to listen.
 ask_place() {
   local current place=remote kept
-  current="$(args_port)"
+  current="$(args_value --port)"
   if [[ -n "$current" ]]; then
     place=local
   fi

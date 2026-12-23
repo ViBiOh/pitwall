@@ -41,6 +41,8 @@ const HTTP_LAYER_STATUS = new Map(
   ]),
 );
 
+const STATUS = new Map([...DOMAIN_STATUS, ...HTTP_LAYER_STATUS]);
+
 /** @typedef {typeof DOMAIN_STATUS extends Map<infer Code, number> ? Code : never} DomainErrorCode */
 /** @typedef {typeof HTTP_LAYER_STATUS extends Map<infer Code, number> ? Code : never} HttpLayerCode */
 
@@ -54,10 +56,6 @@ export class DomainError extends Error {
     super(message);
     this.code = code;
     this.retryAfterSeconds = retryAfterSeconds;
-  }
-
-  get status() {
-    return DOMAIN_STATUS.get(this.code) ?? HTTP_STATUS.INTERNAL;
   }
 }
 
@@ -75,11 +73,7 @@ export class HttpError extends Error {
   }
 
   get status() {
-    return (
-      /** @type {Map<string, number>} */ (DOMAIN_STATUS).get(this.code) ??
-      /** @type {Map<string, number>} */ (HTTP_LAYER_STATUS).get(this.code) ??
-      HTTP_STATUS.INTERNAL
-    );
+    return STATUS.get(this.code) ?? HTTP_STATUS.INTERNAL;
   }
 }
 
@@ -96,6 +90,23 @@ export const forbiddenHost = () => new HttpError('forbidden_host', 'Host not all
 
 export const unauthorized = () =>
   new HttpError('unauthorized', 'Missing or invalid token', { 'WWW-Authenticate': 'Bearer' });
+
+export const invalidCode = () =>
+  new HttpError(
+    'invalid_code',
+    'This login link was already used or has expired; run `make url` for a new one',
+  );
+
+export const bypassDisabled = () =>
+  new HttpError(
+    'bypass_disabled',
+    'bypassPermissions requires starting the server with --allow-bypass',
+  );
+
+export const unsupportedMediaType = () =>
+  new HttpError('unsupported_media_type', 'Content-Type must be application/json');
+
+export const invalidJson = () => new HttpError('invalid_json', 'Request body is not valid JSON');
 
 export const notFound = () => new HttpError('not_found', 'Not found');
 
@@ -127,4 +138,12 @@ export function errorMessage(err) {
  */
 export function isErrno(err, code) {
   return err instanceof Error && /** @type {NodeJS.ErrnoException} */ (err).code === code;
+}
+
+/**
+ * @param {unknown} err
+ * @returns {boolean} whether the file or directory does not exist
+ */
+export function isMissing(err) {
+  return isErrno(err, 'ENOENT');
 }

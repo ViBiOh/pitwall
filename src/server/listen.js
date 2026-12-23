@@ -10,7 +10,7 @@ import {
   SUN_PATH_BYTES_DARWIN,
   SUN_PATH_BYTES_OTHER,
 } from './constants.js';
-import { isErrno } from './errors.js';
+import { isErrno, isMissing } from './errors.js';
 
 /** @param {string} platform */
 const socketPathLimit = (platform) =>
@@ -55,7 +55,7 @@ async function clearStaleSocket(path) {
   try {
     stats = await lstat(path);
   } catch (err) {
-    if (isErrno(err, 'ENOENT')) {
+    if (isMissing(err)) {
       return;
     }
     throw err;

@@ -14,6 +14,8 @@ import {
   INSTANCE_NAME_RE,
   INSTANCES_DIR_NAME,
   LOGIN_LINK_MARKER,
+  SUN_PATH_BYTES_DARWIN,
+  SUN_PATH_BYTES_OTHER,
 } from '../../src/server/constants.js';
 import { STRIPPED_ENV } from '../../src/server/env.js';
 import { SOCKET_FILE_NAME } from '../../src/server/state-paths.js';
@@ -1917,6 +1919,19 @@ test('the script keeps its constants in step with the server', { skip }, async (
   assert.equal(text.includes(`local path="$1/${SOCKET_FILE_NAME}"`), true, 'the socket file name');
   const packageJson = JSON.parse(await readFile(join(REPO, 'package.json'), 'utf8'));
   assert.equal(`>=${constant('MIN_NODE_MAJOR')}`, packageJson.engines.node);
+  const bin = await readFile(join(REPO, 'bin', 'pitwall.js'), 'utf8');
+  assert.equal(/^const MIN_NODE_MAJOR = (\d+);$/m.exec(bin)?.[1], constant('MIN_NODE_MAJOR'));
+  // The limits leave room for the terminating NUL of sockaddr_un
+  assert.equal(
+    new RegExp(`^\\s+echo ${SUN_PATH_BYTES_DARWIN - 1}$`, 'm').test(text),
+    true,
+    'the macOS socket path limit',
+  );
+  assert.equal(
+    new RegExp(`^\\s+echo ${SUN_PATH_BYTES_OTHER - 1}$`, 'm').test(text),
+    true,
+    'the other socket path limit',
+  );
   assert.notEqual(
     constant('LOCAL_PORT'),
     String(DEFAULT_URL_PORT),

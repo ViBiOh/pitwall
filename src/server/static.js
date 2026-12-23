@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { extname, join, resolve, sep } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
+import { isInside } from './paths.js';
 
 export const CSS_CONTENT_TYPE = 'text/css; charset=utf-8';
 export const SVG_CONTENT_TYPE = 'image/svg+xml';
@@ -98,7 +99,7 @@ export async function loadStatic(webRoot) {
       throw new Error(`Unsupported static file type: ${relative}`);
     }
     const absolute = resolve(root, relative);
-    if (!absolute.startsWith(root + sep)) {
+    if (!isInside(root, absolute)) {
       throw new Error(`Static file escapes the web root: ${relative}`);
     }
     const entry = toStaticFile(await readFile(absolute), type);

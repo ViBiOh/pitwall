@@ -1,14 +1,5 @@
 import { realpath, stat } from 'node:fs/promises';
-import { isAbsolute, relative, sep } from 'node:path';
-
-/**
- * @param {string} dir
- * @param {string} path
- */
-export function isInside(dir, path) {
-  const rel = relative(dir, path);
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-}
+import { isInside } from './paths.js';
 
 /** @param {string} root real path of an existing directory */
 export function createProjectRoot(root) {

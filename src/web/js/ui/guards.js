@@ -1,29 +1,4 @@
 /**
- * Tells a late answer from the one a dialog still waits for: every `begin` makes the earlier
- * ones stale, as does `cancel`.
- */
-export function createTicket() {
-  let current = 0;
-  return {
-    /** @returns {number} */
-    begin() {
-      current += 1;
-      return current;
-    },
-    cancel() {
-      current += 1;
-    },
-    /**
-     * @param {number} ticket
-     * @returns {boolean}
-     */
-    isStale(ticket) {
-      return ticket !== current;
-    },
-  };
-}
-
-/**
  * The busy state of a form while its request is in flight: a flag against a second submit, the
  * `aria-busy` of the form and the disabled submit button.
  * @param {object} deps

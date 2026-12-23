@@ -253,6 +253,7 @@ describe('transcript view items', () => {
             [event('shell', { uuid: 'c1', command: 'ls' })],
             false,
             '/work',
+            null,
           ),
         },
       ],

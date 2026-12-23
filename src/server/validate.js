@@ -30,7 +30,7 @@ import {
   asEffort,
   asPermissionMode,
 } from './constants.js';
-import { badRequest, HttpError, payloadTooLarge } from './errors.js';
+import { badRequest, bypassDisabled, payloadTooLarge } from './errors.js';
 import {
   decodeCanonicalBase64,
   IMAGE_MEDIA_TYPES,
@@ -134,10 +134,7 @@ function readMode(value, modes) {
     throw badRequest('"permissionMode" is not a known mode');
   }
   if (!modes.includes(mode)) {
-    throw new HttpError(
-      'bypass_disabled',
-      'bypassPermissions requires starting the server with --allow-bypass',
-    );
+    throw bypassDisabled();
   }
   return mode;
 }
@@ -202,7 +199,7 @@ function readImages(value) {
   return value.map((item, index) => readImage(item, index + 1));
 }
 
-// The name goes in a quoted attribute of the block that frames the file for Claude
+// The name goes in a quoted attribute of the block that frames the file for the agent
 const FILE_NAME_FORBIDDEN_RE = /["<>/\\]/;
 
 /**

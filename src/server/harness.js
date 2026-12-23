@@ -26,7 +26,7 @@
  * @property {(uuid: string, content: unknown) => void} deliver content is a list of Messages API content blocks
  * @property {() => Promise<string[]>} interrupt stops the running turn and drops what the agent queued; resolves to the uuids of the dropped messages
  * @property {(taskId: string) => Promise<void>} stopTask
- * @property {(mode: PermissionMode) => Promise<string | undefined>} setMode resolves to the mode the agent reports in effect, when it reports one
+ * @property {(mode: PermissionMode) => Promise<string | undefined>} [setMode] absent when the harness has no permission modes; resolves to the mode the agent reports in effect, when it reports one
  * @property {(model: string) => Promise<void>} setModel
  * @property {(effort: EffortLevel) => Promise<void>} setEffort
  * @property {() => Promise<ModelOption[]>} models
@@ -78,4 +78,12 @@
  * @property {boolean} opensUnwritten the agent opens a session by its id before writing a transcript for it, so a restored session it never answered starts again under that id
  */
 
-export {};
+/**
+ * `fork` is what the history source can do, so the flag cannot disagree with it.
+ * @param {Omit<import('../protocol.js').HarnessInfo, 'fork'>} info
+ * @param {HistorySource} history
+ * @returns {import('../protocol.js').HarnessInfo}
+ */
+export function describeHarness(info, history) {
+  return { ...info, fork: history.fork !== null };
+}

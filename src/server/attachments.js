@@ -38,6 +38,7 @@ export function attachmentMeta(attachments) {
 }
 
 /**
+ * An image counts by the length of its base64 text, which is what the queue keeps in memory.
  * @param {string} text
  * @param {Attachment[]} attachments
  * @returns {number}

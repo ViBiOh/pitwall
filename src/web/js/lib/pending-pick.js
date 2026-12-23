@@ -1,3 +1,5 @@
+import { createTicket } from './ticket.js';
+
 /**
  * The value a select shows between a pick and the server's report of it. Only the latest pick
  * settles, so replies that arrive out of order cannot overwrite a newer pick.
@@ -6,7 +8,7 @@ export function createPendingPick() {
   let confirmed = '';
   /** @type {string|null} */
   let picked = null;
-  let latest = 0;
+  const newest = createTicket();
 
   return {
     /**
@@ -15,8 +17,7 @@ export function createPendingPick() {
      */
     begin(choice) {
       picked = choice;
-      latest += 1;
-      return latest;
+      return newest.begin();
     },
     /**
      * @param {number} ticket
@@ -24,7 +25,7 @@ export function createPendingPick() {
      * @returns {string|null} the value to put back on screen, null to leave the select as it is
      */
     settle(ticket, outcome) {
-      if (ticket !== latest) {
+      if (newest.isStale(ticket)) {
         return null;
       }
       if (outcome === null) {

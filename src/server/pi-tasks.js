@@ -1,9 +1,9 @@
 import { MAX_TASKS, TASK_TEXT_MAX_CHARS } from './constants.js';
-import { isRecord } from './record.js';
+import { isRecord, recordsOf } from './record.js';
 import { cleanText } from './text.js';
 
 /** @typedef {import('../protocol.js').BackgroundTask} BackgroundTask */
-/** @typedef {Record<string, unknown>} PiRecord */
+/** @typedef {import('./pi-rpc.js').PiRecord} PiRecord */
 
 // pi-subagents publishes its background runs to an RPC host as this one widget line
 export const SUBAGENTS_WIDGET = 'subagent-async';
@@ -48,7 +48,7 @@ function describeActivity(activity) {
  * @returns {string | null}
  */
 function progressOf(run) {
-  const steps = Array.isArray(run.children) ? run.children.filter(isRecord) : [];
+  const steps = recordsOf(run.children);
   const step = steps.find((child) => child.state === 'running');
   const text =
     (typeof step?.progressText === 'string' ? step.progressText : '') ||
@@ -78,7 +78,7 @@ function runsOf(request) {
   if (!isRecord(snapshot) || snapshot.kind !== SNAPSHOT_KIND || snapshot.version !== 1) {
     return [];
   }
-  return Array.isArray(snapshot.runs) ? snapshot.runs.filter(isRecord) : [];
+  return recordsOf(snapshot.runs);
 }
 
 /**

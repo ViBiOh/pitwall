@@ -1,5 +1,5 @@
 import { isAbsolute, relative } from 'node:path';
-import { isInside } from './project-root.js';
+import { isInside } from './paths.js';
 
 const FILE_TOOLS = ['Read', 'Edit', 'Write', 'NotebookEdit'];
 const WRITE_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
@@ -37,8 +37,8 @@ const bashRules = (path, home) =>
 
 /**
  * Deny rules that keep the agent away from the token and the socket, from the commands that mint
- * a login link, and from rewriting the favorites file that the next start trusts. This is defense in depth (a shell can still build a
- * path some other way), not a sandbox.
+ * a login link, and from rewriting the favorites file that the next start trusts. This is defense
+ * in depth (a shell can still build a path some other way), not a sandbox.
  * @param {{stateRoot: string, configDir: string, socketPath: string | null, home: string}} paths
  * @returns {string[]}
  */

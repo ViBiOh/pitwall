@@ -41,10 +41,21 @@ const ANSWERED = { ok: true, result: { servers: [] } };
 
 /**
  * @param {McpServerView[]} servers
- * @param {{open?: boolean, session?: string, toggle?: boolean}} [options]
+ * @param {{open?: boolean, session?: string, toggle?: boolean, agent?: string, command?: string|null}} [options]
  */
-const show = (servers, { open = true, session = 's1', toggle = true } = {}) =>
-  panel.update({ open, sessionId: session, servers, label: 'summary line', toggle });
+const show = (
+  servers,
+  { open = true, session = 's1', toggle = true, agent = 'Claude Code', command = 'claude' } = {},
+) =>
+  panel.update({
+    open,
+    sessionId: session,
+    servers,
+    label: 'summary line',
+    toggle,
+    agent,
+    command,
+  });
 /** @param {string} name */
 const row = (name) => one(panel.el, `[data-server="${name}"]`);
 /**
@@ -75,6 +86,7 @@ beforeEach(() => {
   holdReconnect = null;
   holdSignOut = null;
   panel = createMcpPanel({
+    now: () => Date.now(),
     onReconnect: async (name) => {
       calls.push(`reconnect ${name}`);
       if (holdReconnect !== null) {
@@ -113,6 +125,20 @@ afterEach(() => {
   mock.timers.reset();
 });
 
+describe('terminal sign in steps', () => {
+  /** @type {Record<string, [string, string|null, string]>} */
+  const cases = {
+    'a program to run': ['pi', 'pi', 'Run pi in a terminal on the host.'],
+    'an unknown program': ['pi', null, 'Open pi in a terminal on the host.'],
+  };
+  for (const [name, [agent, command, first]] of Object.entries(cases)) {
+    it(`names the agent when there is ${name}`, () => {
+      show([server('docs', 'needs-auth')], { agent, command });
+      assert.ok(one(panel.el, '.mcp-steps').textContent.includes(first));
+    });
+  }
+});
+
 describe('mcp panel rendering', () => {
   it('stays hidden and draws nothing while closed', () => {
     show([server('db', 'connected')], { open: false });
@@ -142,7 +168,7 @@ describe('mcp panel rendering', () => {
     assert.match(row('db').textContent, /project · 1 tool(?!s)/);
     assert.match(row('web').textContent, /Failed/);
     assert.match(row('web').textContent, /2 tools/);
-    assert.match(one(row('web'), '.mcp-error').textContent, /connection refused/);
+    assert.match(one(row('web'), '.error-text').textContent, /connection refused/);
   });
 
   it('hides the status dot from assistive technology and names the status in text', () => {

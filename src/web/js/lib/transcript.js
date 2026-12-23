@@ -69,10 +69,10 @@ export function applyReset(transcript, data) {
  * @param {SessionEvent[]} events
  * @param {boolean} trimmed
  * @param {string|null} cwd
- * @param {string|null} [harness]
+ * @param {string|null} harness
  * @returns {Transcript}
  */
-export function transcriptFromEvents(sessionId, events, trimmed, cwd, harness = null) {
+export function transcriptFromEvents(sessionId, events, trimmed, cwd, harness) {
   return applyEvents({ ...emptyTranscript(sessionId), trimmed, cwd, harness }, events);
 }
 

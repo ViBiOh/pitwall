@@ -40,7 +40,7 @@ export function buildChildEnv(env, version, deny = []) {
 /**
  * A `!` command runs like one typed in a terminal, so it does not get what only tells Claude Code
  * that pitwall drives it.
- * @param {Record<string, string | undefined>} env the environment of the session's Claude Code
+ * @param {Record<string, string | undefined>} env the environment of the session's agent
  * @returns {Record<string, string | undefined>}
  */
 export function buildShellEnv(env) {

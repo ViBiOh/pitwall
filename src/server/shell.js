@@ -30,13 +30,13 @@ export function pickShell(env) {
 }
 
 /**
- * Runs `!` commands for one session: as the user, in the session directory, outside Claude Code.
+ * Runs `!` commands for one session: as the user, in the session directory, outside the agent.
  * The shell gets a process group of its own and no terminal, so a password prompt fails instead
  * of reading from the terminal of the server, and a timeout or a cancel reaches every process it
  * started. A job a command left running in the background outlives the command but not the
  * session: close stops every group still alive.
  * @param {object} deps
- * @param {Record<string, string | undefined>} deps.env the environment of the session's Claude Code
+ * @param {Record<string, string | undefined>} deps.env the environment of the session's agent
  * @param {string} deps.cwd
  * @param {(text: string) => string} [deps.scrub]
  * @param {number} [deps.timeoutMs]

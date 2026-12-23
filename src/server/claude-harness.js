@@ -1,4 +1,5 @@
 import { CLAUDE_HARNESS, SETTING_SOURCES, asClaudeEffort } from './constants.js';
+import { describeHarness } from './harness.js';
 import { createInputQueue } from './input-queue.js';
 import { createMcpPanel } from './mcp.js';
 import { toContextUsage, toModelOptions } from './models.js';
@@ -22,16 +23,19 @@ import { shortId } from './text.js';
  * @returns {Harness}
  */
 export function createClaudeHarness({ agent, config, env, secrets, now, openUrl = null, history }) {
-  return {
-    info: {
+  const info = describeHarness(
+    {
       id: CLAUDE_HARNESS,
       label: 'Claude Code',
       modes: true,
-      fork: true,
       compact: true,
       mcpToggle: true,
       resumeCommand: 'claude --resume',
     },
+    history,
+  );
+  return {
+    info,
 
     history,
     opensUnwritten: false,
@@ -60,7 +64,14 @@ export function createClaudeHarness({ agent, config, env, secrets, now, openUrl 
           },
         }),
       });
-      const mcp = createMcpPanel({ query, secrets, now, openUrl });
+      const mcp = createMcpPanel({
+        query,
+        secrets,
+        now,
+        openUrl,
+        label: info.label,
+        canToggle: info.mcpToggle,
+      });
 
       async function* messages() {
         for await (const message of query) {

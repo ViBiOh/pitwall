@@ -15,7 +15,7 @@ export function createPopover({ title, label = title, className, children, focus
   const root = make(
     'div',
     {
-      class: className === undefined ? 'popover' : `popover ${className}`,
+      class: className === undefined ? 'popover surface' : `popover surface ${className}`,
       role: 'dialog',
       'aria-label': label,
       tabindex: -1,

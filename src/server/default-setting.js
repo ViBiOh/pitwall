@@ -14,7 +14,7 @@ import { errorMessage } from './errors.js';
  * @param {string} options.label what the value is, as in "default <label> <value>"
  * @param {string} options.unknownKind
  * @param {string} options.fallbackText how the fallback reads in the warning about unreadable settings
- * @param {{info: (message: string) => void, warn: (message: string) => void}} options.log
+ * @param {Pick<import('./log.js').Logger, 'info' | 'warn'>} options.log
  * @returns {Promise<Value>}
  */
 export async function resolveDefaultSetting({

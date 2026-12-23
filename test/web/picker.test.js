@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { CLAUDE_HARNESS, PI_HARNESS } from './helpers/server-info.js';
+
 import {
+  chosenOffersModes,
   filterChoices,
   indexOfTyped,
   isProjectSearch,
@@ -145,5 +148,19 @@ describe('filterChoices', () => {
   };
   for (const [name, [query, want]] of Object.entries(cases)) {
     it(name, () => assert.deepEqual(paths(filterChoices(listed, query)), want));
+  }
+});
+
+describe('chosenOffersModes', () => {
+  const offered = [CLAUDE_HARNESS, PI_HARNESS];
+  /** @type {Record<string, [string, boolean]>} */
+  const cases = {
+    'a harness with modes': ['claude', true],
+    'a harness without': ['pi', false],
+    'no harness chosen yet': ['', true],
+    'a harness the server does not list': ['other', true],
+  };
+  for (const [name, [chosen, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(chosenOffersModes(offered, chosen), want));
   }
 });

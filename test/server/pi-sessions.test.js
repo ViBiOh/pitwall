@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, symlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { PI_RENAME_TIMEOUT_MS, PI_SESSION_MAX_BYTES } from '../../src/server/constants.js';
 import { statePaths } from '../../src/server/state-paths.js';
 import { entryUuid } from '../../src/server/pi-normalize.js';
 import { createPiSessions } from '../../src/server/pi-sessions.js';
@@ -9,6 +10,7 @@ import { isDomainError } from '../helpers/errors.js';
 import { createFakePi, piSessionsDir, writePiSession } from '../helpers/fake-pi.js';
 import { createRecordingLogger } from '../helpers/log.js';
 import { makeTmpDir } from '../helpers/tmp.js';
+import { waitFor } from '../helpers/wait.js';
 
 const ID_A = 'a1000000-0000-4000-8000-000000000000';
 const ID_B = 'b2000000-0000-4000-8000-000000000000';
@@ -33,7 +35,6 @@ async function setup(t, env = {}) {
       stateDir,
       piPath: '/opt/pi/bin/pi',
       spawnPi: fakePi.spawnPi,
-      now: () => 0,
       log,
       sentAt: new Map(),
     });
@@ -338,4 +339,29 @@ test('a closed session is renamed by a pi started for that one command', async (
   assert.equal(fakePi.processes[1].child.stdin.writableEnded, true);
   await assert.rejects(sessions.rename(ID_B, 'x', project), isDomainError('not_found'));
   assert.equal(fakePi.processes.length, 2);
+});
+
+test('a rename that pi does not answer in time fails and stops that pi', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { home, project, fakePi, sessions } = await setup(t);
+  await writePiSession(piSessionsDir(home), { id: ID_A, cwd: project });
+  fakePi.answers.set_session_name = 'hold';
+  const renamed = sessions.rename(ID_A, 'New name', project);
+  const outcome = assert.rejects(renamed, { message: 'pi did not rename the session in time' });
+  await waitFor(() => fakePi.processes.length === 1, 'the renamer');
+  await fakePi.processes[0].nextCommand('set_session_name');
+  t.mock.timers.tick(PI_RENAME_TIMEOUT_MS);
+  await outcome;
+  assert.equal(fakePi.processes[0].child.stdin.writableEnded, true);
+});
+
+test('a session file over the size limit is left out, and pi sessions cannot be forked', async (t) => {
+  const { home, project, sessions } = await setup(t);
+  const path = await writePiSession(piSessionsDir(home), { id: ID_A, cwd: project });
+  assert.equal((await sessions.info(ID_A))?.sessionId, ID_A);
+  await truncate(path, PI_SESSION_MAX_BYTES + 1);
+  assert.equal(await sessions.info(ID_A), undefined);
+  assert.deepEqual(await sessions.list({ limit: 10 }), []);
+  await assert.rejects(sessions.read(ID_A, project), isDomainError('not_found'));
+  assert.equal(sessions.fork, null);
 });

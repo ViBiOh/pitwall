@@ -1,4 +1,5 @@
 import { make, setChildren } from './dom.js';
+import { errorLine } from './overlay.js';
 
 /**
  * @param {{onSubmit: (value: string) => void}} deps an empty value tries the token this browser already holds
@@ -15,11 +16,11 @@ export function createLogin({ onSubmit }) {
       spellcheck: false,
     })
   );
-  const error = make('p', { class: 'login-error', role: 'alert', hidden: true });
+  const error = errorLine();
   const hostLabel = make('p', { class: 'login-host', hidden: true });
   const form = make(
     'form',
-    { class: 'login-card' },
+    { class: 'login-card surface' },
     make('img', { class: 'login-mark', src: '/icon.svg', alt: '' }),
     make('h1', { class: 'wordmark' }, 'pitwall'),
     hostLabel,

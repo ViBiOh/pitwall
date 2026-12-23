@@ -32,7 +32,7 @@ export function createConnectionBanner({ onRetry, onReload }) {
   reload.addEventListener('click', () => onReload());
   const banner = make(
     'div',
-    { class: 'connection-banner', role: 'alert', hidden: true },
+    { class: 'connection-banner tone-warn', role: 'alert', hidden: true },
     message,
     retry,
     reload,

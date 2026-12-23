@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createLogger } from '../../src/server/log.js';
+import { createLogger, logFailure } from '../../src/server/log.js';
 
 const FIXED = Date.parse('2026-11-30T14:00:00.000Z');
 
@@ -116,4 +116,28 @@ test('every C1 control is escaped as a byte, below the first code point that nee
     const hex = (0x80 + index).toString(16);
     assert.equal(line.endsWith(` info a\\x${hex}b\n`), true, hex);
   }
+});
+
+test('logFailure scrubs the message as an error line and the stack as a debug line', () => {
+  /** @type {string[]} */
+  const lines = [];
+  const log = createLogger({
+    debug: true,
+    out: { write: (line) => lines.push(line) },
+    now: () => FIXED,
+  });
+  const scrub = (/** @type {string} */ text) => text.replaceAll('hunter2', '[redacted]');
+  const err = new Error('login with hunter2 failed');
+  logFailure(log, scrub, 'request failed', err);
+  logFailure(log, scrub, 'uncaught exception', 'plain text');
+  assert.equal(
+    lines[0],
+    '2026-11-30T14:00:00.000Z error request failed: login with [redacted] failed\n',
+  );
+  assert.match(lines[1], /^2026-11-30T14:00:00.000Z debug Error: login with \[redacted\] failed/);
+  assert.doesNotMatch(lines[1], /hunter2/);
+  assert.deepEqual(lines.slice(2), [
+    '2026-11-30T14:00:00.000Z error uncaught exception: plain text\n',
+    '2026-11-30T14:00:00.000Z debug \n',
+  ]);
 });

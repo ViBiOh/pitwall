@@ -298,7 +298,7 @@ describe('transcript reducer', () => {
       event('user', { uuid: 'u1', text: 'hi' }, 1),
       event('text', { blockId: 'b', parentToolUseId: null, uuid: 'a1', text: 'hello' }, 2),
     ];
-    const next = transcriptFromEvents('h1', events, true, '/work/app');
+    const next = transcriptFromEvents('h1', events, true, '/work/app', null);
     assert.equal(next.trimmed, true);
     assert.equal(next.cwd, '/work/app');
     assert.deepEqual(next.order, ['u:u1', 'b:b']);

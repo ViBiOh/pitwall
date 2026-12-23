@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { summary } from '../helpers/wire-events.js';
-import { fakeEvent, one } from './dom.js';
-import { INFO, TWO_HARNESSES, run, sessionState, unstartedState } from './state.js';
+import { pastSession, summary } from '../helpers/wire-events.js';
+import { fakeEvent, one, toneOf } from './dom.js';
+import { INFO, run, sessionState, unstartedState, withPi } from './state.js';
 import {
   calls,
   effortSelect,
@@ -157,8 +157,6 @@ describe('select icons', () => {
 });
 
 describe('harness chip', () => {
-  /** @param {import('../../../src/web/js/lib/state.js').Action[]} actions */
-  const withPi = (actions) => run([{ type: 'info/refreshed', info: TWO_HARNESSES }, ...actions]);
   const opened = (/** @type {string} */ sessionId) => ({
     type: /** @type {const} */ ('route/changed'),
     value: /** @type {const} */ ({ view: 'session', id: sessionId }),
@@ -172,13 +170,13 @@ describe('harness chip', () => {
   /** @type {Record<string, [import('../../../src/web/js/lib/state.js').AppState, string]>} */
   const shown = {
     'a started session': [
-      withPi([{ type: 'stream/sessions', sessions: [summary({ harness: 'pi' })] }, opened('s1')]),
+      run(
+        [{ type: 'stream/sessions', sessions: [summary({ harness: 'pi' })] }, opened('s1')],
+        withPi(),
+      ),
       'pi',
     ],
-    'a session nothing was sent to': [
-      run([{ type: 'info/refreshed', info: TWO_HARNESSES }], unstartedState()),
-      'Claude Code',
-    ],
+    'a session nothing was sent to': [withPi(unstartedState()), 'Claude Code'],
   };
   for (const [name, [given, label]] of Object.entries(shown)) {
     it(`names the harness of ${name}, which cannot change`, () => {
@@ -197,14 +195,54 @@ describe('harness chip', () => {
   };
   for (const [name, actions] of Object.entries(hidden)) {
     it(`is hidden on ${name}`, () => {
-      header.update(withPi(actions));
+      header.update(run(actions, withPi()));
       assert.equal(harnessChip().hidden, true);
     });
   }
 
+  it('hides the permission mode of a past session whose harness has none', () => {
+    const past = run(
+      [
+        {
+          type: 'past/loaded',
+          cwd: null,
+          archived: false,
+          items: [pastSession({ id: 's9', harness: 'pi' })],
+          hasMore: false,
+          nextOffset: 1,
+          append: false,
+        },
+        opened('s9'),
+      ],
+      withPi(),
+    );
+    header.update(past);
+    assert.equal(select().hidden, true);
+    header.update(
+      run(
+        [
+          {
+            type: 'past/loaded',
+            cwd: null,
+            archived: false,
+            items: [pastSession({ id: 's9', harness: 'claude' })],
+            hasMore: false,
+            nextOffset: 1,
+            append: false,
+          },
+        ],
+        past,
+      ),
+    );
+    assert.equal(select().hidden, false);
+  });
+
   it('hides the permission mode of a session whose harness has none', () => {
     header.update(
-      withPi([{ type: 'stream/sessions', sessions: [summary({ harness: 'pi' })] }, opened('s1')]),
+      run(
+        [{ type: 'stream/sessions', sessions: [summary({ harness: 'pi' })] }, opened('s1')],
+        withPi(),
+      ),
     );
     assert.equal(select().hidden, true);
   });
@@ -281,7 +319,7 @@ describe('context meter', () => {
       );
       const label = `${percentage}% of the context used (1K of 200K tokens)`;
       assert.deepEqual(
-        [meter().hidden, Number(meter().value), meter().dataset.level, meter().title],
+        [meter().hidden, Number(meter().value), toneOf(meter()), meter().title],
         [false, value, level, label],
       );
       assert.equal(meter().getAttribute('aria-label'), label);

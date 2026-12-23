@@ -1,9 +1,16 @@
 import { ICON_SMALL } from '../constants.js';
 import { CONNECTION_LABELS, revealInvisible } from '../lib/format.js';
 import { foldedStatus, projectName, projectOptions } from '../lib/projects.js';
-import { listedSessions, openCwd, serverProjects, sidebarGroups } from '../lib/selectors.js';
+import {
+  listedSessions,
+  openCwd,
+  openSessionId,
+  serverProjects,
+  sidebarGroups,
+} from '../lib/selectors.js';
 import { hostLocation, hostTitle } from '../lib/host.js';
 import { currentTheme, productName, themeChoices } from '../lib/theme.js';
+import { CONNECTION_TONES, DOT_TONES, withTone } from '../lib/tones.js';
 import { iconButton } from './buttons.js';
 import { make, reconcile, setChildren } from './dom.js';
 import { icon } from './icons.js';
@@ -53,7 +60,7 @@ export function createSidebar({
   onResize,
   onResizeEnd,
 }) {
-  const groups = make('div', { class: 'project-groups' });
+  const groups = make('div');
   const empty = make('p', { class: 'muted sidebar-empty' });
   const more = /** @type {HTMLButtonElement} */ (
     make('button', { type: 'button', class: 'link-button', hidden: true }, 'Load more')
@@ -248,7 +255,10 @@ export function createSidebar({
         make(
           'span',
           { class: 'fold-count', title: `${count} ${DOT_LABELS[kind]}` },
-          make('span', { class: `status-dot dot-${kind}`, 'aria-hidden': 'true' }),
+          make('span', {
+            class: withTone(`status-dot dot-${kind}`, DOT_TONES[kind]),
+            'aria-hidden': 'true',
+          }),
           count > 1 ? String(count) : null,
           make('span', { class: 'sr-only' }, `, ${count} ${DOT_LABELS[kind]}`),
         ),
@@ -325,7 +335,7 @@ export function createSidebar({
      * @param {number} now
      */
     update(state, now) {
-      const selected = state.route.view === 'session' ? state.route.id : null;
+      const selected = openSessionId(state);
       filterCwd = state.projectFilter;
       archivedToggle.checked = state.showArchived;
       resizer.update(state.sidebarWidth);
@@ -404,7 +414,7 @@ export function createSidebar({
         setChildren(hostIcon, icon(location === 'remote' ? 'server' : 'laptop', ICON_SMALL));
       }
       quota.update(state.quota, now);
-      dot.className = `conn-dot conn-${state.connection}`;
+      dot.className = withTone('conn-dot', CONNECTION_TONES[state.connection]);
       setChildren(
         /** @type {Element} */ (connection.lastChild),
         CONNECTION_LABELS[state.connection].short,

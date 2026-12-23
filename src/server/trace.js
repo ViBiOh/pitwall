@@ -1,6 +1,5 @@
 import { TRACE_MAX_ENTRIES, TRACE_TEXT_MAX_CHARS } from './constants.js';
 import { createListeners } from './listeners.js';
-import { createScrubber } from './scrub.js';
 import { clipText } from './text.js';
 
 /** @typedef {import('../protocol.js').TraceEntry} TraceEntry */
@@ -144,15 +143,13 @@ function describeMessage(message) {
   }
 }
 
-/** @param {{now: () => number, secrets: string[]}} options secrets and anything shaped like a credential are replaced in every entry */
-export function createTrace({ now, secrets }) {
+/** @param {{now: () => number, scrub: (text: string) => string}} options scrub replaces secrets and anything shaped like a credential in every entry */
+export function createTrace({ now, scrub }) {
   /** @type {TraceEntry[]} */
   const entries = [];
   /** @type {import('./listeners.js').Listeners<[TraceEntry]>} */
   const listeners = createListeners();
   let lastSeq = 0;
-
-  const scrub = createScrubber(secrets);
 
   return {
     /**

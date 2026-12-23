@@ -20,6 +20,7 @@ import {
 } from './errors.js';
 import { readJsonBody, sendEmpty, sendError, sendJson } from './http.js';
 import { createLogin } from './login.js';
+import { logFailure } from './log.js';
 import { createScrubber, secretValuesOf } from './scrub.js';
 import { SECURITY_HEADERS, isAllowedHost, isAllowedOrigin } from './security.js';
 import { createServices } from './services.js';
@@ -197,8 +198,7 @@ export function createApp({
         sendError(res, err);
         return;
       }
-      log.error(`request failed: ${scrub(errorMessage(err))}`);
-      log.debug(scrub(err instanceof Error ? (err.stack ?? '') : ''));
+      logFailure(log, scrub, 'request failed', err);
       sendError(res, internalError());
     }
   });

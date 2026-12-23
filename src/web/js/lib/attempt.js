@@ -15,3 +15,9 @@ export async function attempt(call, fail, fallback) {
     return fallback;
   }
 }
+
+/**
+ * What an action answers to a dialog that shows the failure itself.
+ * @template T
+ * @typedef {{ok: true, value: T}|{ok: false, message: string}} Answer
+ */

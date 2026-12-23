@@ -2,6 +2,7 @@ import { STATUS_LABELS, relativeTime, revealInvisible } from '../lib/format.js';
 import { keepActive } from '../lib/listbox.js';
 import { switcherEntries } from '../lib/switcher.js';
 import { make, setChildren } from './dom.js';
+import { isPlainKey } from './keyboard.js';
 import { arrowTarget, comboboxInput, markActive, optionRow, optionRows } from './listbox.js';
 import { createDialog } from './overlay.js';
 
@@ -122,11 +123,8 @@ export function createSwitcher({ onClose, onOpen }) {
       syncActive();
       return;
     }
-    if (event.isComposing) {
-      return;
-    }
     // The page would otherwise take Enter to send the message being written
-    if (event.key === 'Enter') {
+    if (isPlainKey(event, 'Enter')) {
       event.preventDefault();
       event.stopPropagation();
       const entry = shown[active];

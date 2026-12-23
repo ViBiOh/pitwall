@@ -1,4 +1,4 @@
-import { accessSync, constants, realpathSync, statSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -12,14 +12,15 @@ import {
   MAX_PORT,
   NAME_MAX_CHARS,
   PERMISSION_MODES,
-  PORT_RE,
+  isPortText,
   UNPRINTABLE_RE,
   asClaudeEffort,
   asPermissionMode,
 } from './constants.js';
+import { isExecutableFile } from './executable.js';
 import { appConfigDir, appStateDir, homeDir } from './home.js';
 import { SOCKET_FILE_NAME, statePaths } from './state-paths.js';
-import { isInside } from './project-root.js';
+import { isInside } from './paths.js';
 import { errorMessage } from './errors.js';
 
 export const USAGE = `Usage: pitwall [options]
@@ -38,7 +39,7 @@ export const USAGE = `Usage: pitwall [options]
   --allow-bypass           make bypassPermissions available
   --effort <level>         default for new sessions (default: effortLevel from the Claude Code settings, else medium)
   --rotate-token           generate a new access token
-  --env-deny <names>       comma separated variables that Claude Code never gets (repeatable)
+  --env-deny <names>       comma separated variables that no agent gets (repeatable)
   --no-host-browser        never open MCP sign in pages with the host's browser opener ($BROWSER, xdg-open, open)
   --location <where>       local or remote, the icon next to the server name and on the app (default: remote when started over SSH)
   --no-restore             start without resuming the sessions that were live when the server last stopped
@@ -126,11 +127,29 @@ function parsePort(raw, name) {
   if (raw === undefined) {
     return null;
   }
-  const port = Number(raw);
-  if (!PORT_RE.test(raw) || port < 1 || port > MAX_PORT) {
+  if (!isPortText(raw)) {
     throw new Error(`${name} must be an integer from 1 to ${MAX_PORT}`);
   }
-  return port;
+  return Number(raw);
+}
+
+/**
+ * @template Choice
+ * @param {string | undefined} raw
+ * @param {(value: unknown) => Choice | undefined} convert
+ * @param {string} flag
+ * @param {readonly string[]} allowed
+ * @returns {Choice | null}
+ */
+function parseChoice(raw, convert, flag, allowed) {
+  if (raw === undefined) {
+    return null;
+  }
+  const choice = convert(raw);
+  if (choice === undefined) {
+    throw new Error(`${flag} must be one of ${allowed.join(', ')}`);
+  }
+  return choice;
 }
 
 /** A configuration or machine problem: its message is printed without the usage text. */
@@ -142,37 +161,32 @@ class NoUsageError extends Error {}
  * @returns {string}
  */
 function realDirectory(dir, flag) {
-  let real;
   try {
-    real = realpathSync(dir);
+    const real = realpathSync(dir);
+    if (statSync(real).isDirectory()) {
+      return real;
+    }
   } catch {
-    throw new NoUsageError(`${flag} ${dir} is not a directory`);
+    // Reported below, also when the directory vanishes between the two calls
   }
-  if (!statSync(real).isDirectory()) {
-    throw new NoUsageError(`${flag} ${dir} is not a directory`);
-  }
-  return real;
+  throw new NoUsageError(`${flag} ${dir} is not a directory`);
 }
 
 /**
  * Checked at start, since the harness selector offers pi as soon as a path is given.
  * @param {string | undefined} path
+ * @param {string} flag
  * @returns {string | null}
  */
-function executableFile(path) {
+function executableFile(path, flag) {
   if (path === undefined) {
     return null;
   }
   const absolute = resolve(path);
-  try {
-    accessSync(absolute, constants.X_OK);
-    if (statSync(absolute).isFile()) {
-      return absolute;
-    }
-  } catch {
-    // Reported below
+  if (!isExecutableFile(absolute)) {
+    throw new NoUsageError(`${flag} ${path} is not an executable file`);
   }
-  throw new NoUsageError(`--pi-path ${path} is not an executable file`);
+  return absolute;
 }
 
 /**
@@ -297,19 +311,16 @@ function buildConfig(values, env) {
     throw new Error('--socket and --port cannot be combined');
   }
   const allowBypass = !!values['allow-bypass'];
-  const rawMode = values['permission-mode'];
-  const permissionMode = asPermissionMode(rawMode) ?? null;
-  if (rawMode !== undefined && permissionMode === null) {
-    throw new Error(`--permission-mode must be one of ${PERMISSION_MODES.join(', ')}`);
-  }
+  const permissionMode = parseChoice(
+    values['permission-mode'],
+    asPermissionMode,
+    '--permission-mode',
+    PERMISSION_MODES,
+  );
   if (permissionMode === 'bypassPermissions' && !allowBypass) {
     throw new Error('--permission-mode bypassPermissions requires --allow-bypass');
   }
-  const rawEffort = values.effort;
-  const effort = asClaudeEffort(rawEffort) ?? null;
-  if (rawEffort !== undefined && effort === null) {
-    throw new Error(`--effort must be one of ${CLAUDE_EFFORT_LEVELS.join(', ')}`);
-  }
+  const effort = parseChoice(values.effort, asClaudeEffort, '--effort', CLAUDE_EFFORT_LEVELS);
   const root = realDirectory(values.root ?? homeDir(env), '--root');
   const host = printable(hostname());
   return {
@@ -336,7 +347,7 @@ function buildConfig(values, env) {
     restore: !values['no-restore'],
     envDeny: parseEnvDeny(values['env-deny']),
     claudePath: values['claude-path'] ?? null,
-    piPath: executableFile(values['pi-path']),
+    piPath: executableFile(values['pi-path'], '--pi-path'),
     debug: !!values.debug,
   };
 }

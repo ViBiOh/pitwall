@@ -57,7 +57,7 @@ export const POPOVERS = /** @type {const} */ (['tasks', 'mcp', 'terminal', 'comp
  * @property {string|null} replayed the session whose history the open stream has finished replaying
  * @property {Record<string, BackgroundTask[]>} tasks live background tasks of the sessions with any
  * @property {Record<string, McpServerView[]>} mcp MCP servers of the sessions the stream has reported on
- * @property {Record<string, ModelOption[]>} models models Claude Code offers, for the sessions whose list arrived
+ * @property {Record<string, ModelOption[]>} models models the agent offers, for the sessions whose list arrived
  * @property {Record<string, Skill[]>} skills skills of the live sessions, as last read from the server
  * @property {{sessionId: string|null, entries: TraceEntry[]}} trace activity of the session the stream follows, empty unless the panel is open
  * @property {Record<string, HistoryEntry>} history
@@ -79,7 +79,10 @@ export const POPOVERS = /** @type {const} */ (['tasks', 'mcp', 'terminal', 'comp
  * Naming: an action is `<domain>/<verb>`. `stream/*` is only for what the server sends through the
  * stream frames; the local changes of the same data have their own domain. A plain setter of one
  * field is `<field>/changed` and carries the new value as `value`, an action about one session
- * carries `sessionId`.
+ * carries `sessionId`. A few setters keep a shorter or older noun than their field:
+ * `cwd/changed` sets `lastCwd`, `mode/changed` `draftMode`, `filter/changed` `projectFilter`,
+ * `archived/changed` `showArchived`, `name/restored` `lastName`, and `ui/popover`, `ui/rename` and
+ * `ui/dialog` set the field of `ui` of the same noun.
  * @typedef {{type: 'boot/login', error: string|null}
  *   | {type: 'app/reset', error: string|null}
  *   | {type: 'boot/ready'}
@@ -122,7 +125,7 @@ export const POPOVERS = /** @type {const} */ (['tasks', 'mcp', 'terminal', 'comp
  *   | {type: 'notify/changed', value: AppState['notify']}
  *   | {type: 'theme/changed', value: AppState['theme']}
  *   | {type: 'folded/changed', value: string[]}
- *   | {type: 'sidebar/resized', value: number}
+ *   | {type: 'sidebarWidth/changed', value: number}
  *   | {type: 'ui/open', name: OpenFlag, open: boolean}
  *   | {type: 'ui/popover', value: Popover|null}
  *   | {type: 'ui/rename', sessionId: string|null}

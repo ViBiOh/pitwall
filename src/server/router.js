@@ -10,8 +10,6 @@ import { methodNotAllowed, notFound } from './errors.js';
  * @property {number} [bodyLimit] MAX_BODY_BYTES when absent
  */
 
-const TEXT_PARAMS = new Set([':name', ':taskId']);
-const INDEX_PARAMS = new Set([':index']);
 const INDEX_RE = /^(?:0|[1-9][0-9]{0,2})$/;
 
 /**
@@ -29,10 +27,23 @@ function decodeText(segment) {
   }
 }
 
+const PARAM_PARSERS = {
+  text: decodeText,
+  index: (/** @type {string} */ segment) => (INDEX_RE.test(segment) ? segment : null),
+  uuid: (/** @type {string} */ segment) => (UUID_RE.test(segment) ? segment.toLowerCase() : null),
+};
+
+/** @type {Map<string, keyof typeof PARAM_PARSERS>} */
+const PARAM_KINDS = new Map([
+  [':name', 'text'],
+  [':taskId', 'text'],
+  [':index', 'index'],
+]);
+
 /**
  * Parameters are UUIDs, lowercased so that they match the ids the server keeps, except the
- * names listed in TEXT_PARAMS, which are any percent encoded text, and those in INDEX_PARAMS,
- * which are small decimal numbers without leading zeros.
+ * names listed in PARAM_KINDS: text is any percent encoded text, and an index is a small decimal
+ * number without leading zeros.
  * @template Handler
  * @param {Route<Handler>[]} table
  */
@@ -62,18 +73,11 @@ export function createRouter(table) {
         }
         continue;
       }
-      if (INDEX_PARAMS.has(segment)) {
-        if (!INDEX_RE.test(parts[index])) {
-          return null;
-        }
-        params[segment.slice(1)] = parts[index];
-        continue;
-      }
-      const value = TEXT_PARAMS.has(segment) ? decodeText(parts[index]) : parts[index];
-      if (value === null || (!TEXT_PARAMS.has(segment) && !UUID_RE.test(value))) {
+      const value = PARAM_PARSERS[PARAM_KINDS.get(segment) ?? 'uuid'](parts[index]);
+      if (value === null) {
         return null;
       }
-      params[segment.slice(1)] = TEXT_PARAMS.has(segment) ? value : value.toLowerCase();
+      params[segment.slice(1)] = value;
     }
     return params;
   }

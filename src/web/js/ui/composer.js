@@ -50,7 +50,7 @@ function placeholderOf(failed, isHistory, agent) {
  * @param {(text: string, attachments: Attachment[], options: {shell: boolean, target: string}) => Promise<boolean>} deps.onSend shell: text is a command to run on the host, without its `!`; target: the draft key the message was written in
  * @param {() => void} deps.onInterrupt
  * @param {(message: string) => void} deps.onNotice
- * @param {(sessionId: string) => Promise<Skill[]|string>} deps.loadSkills the skills land in the store; a string says why they could not be read
+ * @param {(sessionId: string) => Promise<import('../lib/attempt.js').Answer<Skill[]>>} deps.loadSkills the skills land in the store; a failure says why they could not be read
  */
 export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSkills }) {
   // The text each draft held when the composer left it, to tell a sent draft from one edited since
@@ -60,7 +60,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     createUrl: (/** @type {File} */ file) => URL.createObjectURL(file),
     revokeUrl: (url) => URL.revokeObjectURL(url),
   });
-  const warning = make('p', { class: 'composer-warning', role: 'status', hidden: true });
+  const warning = make('p', { class: 'composer-warning tone-warn', role: 'status', hidden: true });
   const tray = createAttachmentTray({ onRemove: removeAttachment });
   const textarea = /** @type {HTMLTextAreaElement} */ (
     make('textarea', {
@@ -147,7 +147,6 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
   /** @type {Set<string>} */
   let liveSessions = new Set();
   let sending = false;
-  let shownAgent = '';
   let attachable = false;
   let composedRecently = false;
   let wantsFocus = false;
@@ -183,8 +182,8 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     }
     requested.add(key);
     const loaded = await loadSkills(key).finally(() => requested.delete(key));
-    if (typeof loaded === 'string') {
-      skillProblems.set(key, loaded);
+    if (!loaded.ok) {
+      skillProblems.set(key, loaded.message);
       if (key === draftKey) {
         syncCommands();
       }
@@ -515,11 +514,8 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       attachable = !failed && !hasOverlay('help', 'picker', 'switcher');
       const agent = agentLabel(state, summary);
       textarea.placeholder = placeholderOf(failed, isHistory, agent);
-      if (agent !== shownAgent) {
-        shownAgent = agent;
-        stop.title = withShortcut(`Stop ${agent}`, KEYS.escape).title;
-        shellBadge.title = `Runs on the host as you, without asking, and ${agent} answers its output`;
-      }
+      stop.title = withShortcut(`Stop ${agent}`, KEYS.escape).title;
+      shellBadge.title = `Runs on the host as you, without asking, and ${agent} answers its output`;
 
       stop.hidden = !isBusy(summary);
 

@@ -1,14 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { PI_CUSTOM_MESSAGE_MAX_CHARS } from './constants.js';
 import { imageMeta, isImageMediaType } from './images.js';
-import { isRecord } from './record.js';
+import { blocksOf, plainText } from './pi-content.js';
+import { isRecord, recordsOf, textOf } from './record.js';
 import { blankShellResult } from './shell-result.js';
 import { parseShellText } from './shell-tags.js';
 import { cleanText } from './text.js';
 
 /** @typedef {import('./normalize.js').Output} Output */
 /** @typedef {import('./event-log.js').EventInput} EventInput */
-/** @typedef {Record<string, unknown>} PiRecord */
+/** @typedef {import('./pi-rpc.js').PiRecord} PiRecord */
 /** @typedef {{entryId: string, message: unknown}} PiHistoryEntry  a message of a session file and the id of its entry */
 
 /**
@@ -17,8 +18,8 @@ import { cleanText } from './text.js';
  * cancelling) keeps its own card.
  * @param {Record<string, unknown>} args
  */
-function subagentCard({ agent, task, tasks, label, async, ...rest }) {
-  const runs = Array.isArray(tasks) ? tasks.filter(isRecord) : [{ agent, task }];
+function subagentCard({ agent, task, tasks, label, async: isAsync, ...rest }) {
+  const runs = Array.isArray(tasks) ? recordsOf(tasks) : [{ agent, task }];
   const prompts = runs.filter((run) => typeof run.task === 'string');
   if (prompts.length === 0) {
     return null;
@@ -35,7 +36,7 @@ function subagentCard({ agent, task, tasks, label, async, ...rest }) {
       description: label,
       subagent_type: agents.join(', '),
       prompt,
-      run_in_background: async === false ? undefined : true,
+      run_in_background: isAsync === false ? undefined : true,
     },
   };
 }
@@ -53,7 +54,7 @@ const TOOL_CARDS = {
     name: 'MultiEdit',
     input: {
       file_path: path,
-      edits: (Array.isArray(edits) ? edits : []).filter(isRecord).map((edit) => ({
+      edits: recordsOf(edits).map((edit) => ({
         old_string: edit.oldText,
         new_string: edit.newText,
       })),
@@ -106,26 +107,7 @@ const asEvent = (event) => /** @type {Output} */ ({ kind: 'event', event });
  * @param {'info' | 'warn' | 'error'} level
  * @param {string} text
  */
-const notice = (level, text) => asEvent({ type: 'notice', level, text });
-
-/** @param {unknown} value */
-const textOf = (value) => (typeof value === 'string' ? value : '');
-
-/** @param {unknown} content a message content, text or a list of blocks */
-function blocksOf(content) {
-  if (typeof content === 'string') {
-    return [{ type: 'text', text: content }];
-  }
-  return Array.isArray(content) ? content.filter(isRecord) : [];
-}
-
-/** @param {unknown} content */
-function joinText(content) {
-  return blocksOf(content)
-    .filter((block) => block.type === 'text')
-    .map((block) => textOf(block.text))
-    .join('\n\n');
-}
+export const notice = (level, text) => asEvent({ type: 'notice', level, text });
 
 /**
  * @param {unknown} content
@@ -154,6 +136,119 @@ export function entryUuid(entryId) {
 function costOf(usage) {
   const total = isRecord(usage) && isRecord(usage.cost) ? usage.cost.total : null;
   return typeof total === 'number' && Number.isFinite(total) && total >= 0 ? total : 0;
+}
+
+/**
+ * @param {PiRecord} message
+ * @param {string} blockPrefix
+ * @param {string} uuid
+ * @returns {Output[]}
+ */
+function assistantEvents(message, blockPrefix, uuid) {
+  /** @type {Output[]} */
+  const out = [];
+  blocksOf(message.content).forEach((block, index) => {
+    const blockId = `${blockPrefix}:${index}`;
+    const base = { blockId, parentToolUseId: null, uuid };
+    if (block.type === 'text' && textOf(block.text) !== '') {
+      out.push(asEvent({ type: 'text', ...base, text: textOf(block.text) }));
+    } else if (block.type === 'thinking' && textOf(block.thinking) !== '') {
+      out.push(asEvent({ type: 'thinking', ...base, text: textOf(block.thinking) }));
+    } else if (block.type === 'toolCall' && typeof block.id === 'string') {
+      const args = isRecord(block.arguments) ? block.arguments : {};
+      const name = textOf(block.name);
+      const card = TOOL_CARDS[name]?.(args) ?? { name, input: args };
+      out.push(
+        asEvent({
+          type: 'tool_use',
+          toolUseId: block.id,
+          parentToolUseId: null,
+          uuid,
+          ...card,
+        }),
+      );
+    }
+  });
+  if (message.stopReason === 'error') {
+    out.push(notice('error', textOf(message.errorMessage) || 'The model answered with an error'));
+  }
+  return out;
+}
+
+/** @param {PiRecord} message */
+function toolResultEvent(message) {
+  return asEvent({
+    type: 'tool_result',
+    toolUseId: textOf(message.toolCallId),
+    uuid: randomUUID(),
+    isError: message.isError === true,
+    text: plainText(message.content, '\n\n'),
+    patch: message.toolName === 'edit' ? editPatch(message.details) : null,
+    backgroundTaskId: null,
+  });
+}
+
+/**
+ * A message the session sent, read back from its session file.
+ * @param {PiRecord} message
+ * @param {string} uuid
+ * @returns {Output[]}
+ */
+function userEvents(message, uuid) {
+  const text = plainText(message.content, '\n\n');
+  const images = piImages(message.content).map(imageMeta);
+  const shell = images.length === 0 ? parseShellText(text) : null;
+  if (shell?.command) {
+    return [
+      asEvent({ type: 'shell', uuid, command: shell.command }),
+      ...(shell.output
+        ? [asEvent({ type: 'shell_result', uuid, ...blankShellResult(shell.output) })]
+        : []),
+    ];
+  }
+  if (text === '' && images.length === 0) {
+    return [];
+  }
+  return [asEvent({ type: 'user', uuid, text, ...(images.length > 0 && { images }) })];
+}
+
+/**
+ * A message an extension adds to the context, such as the report of a finished subagent, shown
+ * when the extension asks for it.
+ * @param {PiRecord} message
+ * @returns {Output[]}
+ */
+function customEvents(message) {
+  if (message.display !== true) {
+    return [];
+  }
+  const text = cleanText(plainText(message.content, ' '), PI_CUSTOM_MESSAGE_MAX_CHARS);
+  return text === '' ? [] : [asEvent({ type: 'notice', level: 'info', text })];
+}
+
+/**
+ * The transcript of a session file.
+ * @param {PiHistoryEntry[]} entries
+ * @returns {Output[]}
+ */
+export function piHistoryOutputs(entries) {
+  let assistantCount = 0;
+  return entries.flatMap(({ entryId, message }) => {
+    if (!isRecord(message)) {
+      return [];
+    }
+    if (message.role === 'user') {
+      return userEvents(message, entryUuid(entryId));
+    }
+    if (message.role === 'assistant') {
+      assistantCount += 1;
+      return assistantEvents(message, `pi${assistantCount}`, randomUUID());
+    }
+    if (message.role === 'custom') {
+      return customEvents(message);
+    }
+    return message.role === 'toolResult' ? [toolResultEvent(message)] : [];
+  });
 }
 
 /**
@@ -186,104 +281,12 @@ export function createPiNormalizer({ now, onIgnored }) {
    * @param {PiRecord} message
    * @returns {Output[]}
    */
-  function assistantEvents(message) {
-    /** @type {Output[]} */
-    const out = [];
-    blocksOf(message.content).forEach((block, index) => {
-      const blockId = `${blockPrefix}:${index}`;
-      const base = { blockId, parentToolUseId: null, uuid: messageUuid };
-      if (block.type === 'text' && textOf(block.text) !== '') {
-        out.push(asEvent({ type: 'text', ...base, text: textOf(block.text) }));
-      } else if (block.type === 'thinking' && textOf(block.thinking) !== '') {
-        out.push(asEvent({ type: 'thinking', ...base, text: textOf(block.thinking) }));
-      } else if (block.type === 'toolCall' && typeof block.id === 'string') {
-        const args = isRecord(block.arguments) ? block.arguments : {};
-        const name = textOf(block.name);
-        const card = TOOL_CARDS[name]?.(args) ?? { name, input: args };
-        out.push(
-          asEvent({
-            type: 'tool_use',
-            toolUseId: block.id,
-            parentToolUseId: null,
-            uuid: messageUuid,
-            ...card,
-          }),
-        );
-      }
-    });
-    if (message.stopReason === 'error') {
-      out.push(notice('error', textOf(message.errorMessage) || 'The model answered with an error'));
-    }
-    return out;
-  }
-
-  /** @param {PiRecord} message */
-  function toolResultEvent(message) {
-    return asEvent({
-      type: 'tool_result',
-      toolUseId: textOf(message.toolCallId),
-      uuid: randomUUID(),
-      isError: message.isError === true,
-      text: joinText(message.content),
-      patch: message.toolName === 'edit' ? editPatch(message.details) : null,
-      backgroundTaskId: null,
-    });
-  }
-
-  /**
-   * A message the session sent, read back from its session file.
-   * @param {PiRecord} message
-   * @param {string} uuid
-   * @returns {Output[]}
-   */
-  function userEvents(message, uuid) {
-    const text = joinText(message.content);
-    const images = piImages(message.content).map(imageMeta);
-    const shell = images.length === 0 ? parseShellText(text) : null;
-    if (shell?.command) {
-      return [
-        asEvent({ type: 'shell', uuid, command: shell.command }),
-        ...(shell.output
-          ? [asEvent({ type: 'shell_result', uuid, ...blankShellResult(shell.output) })]
-          : []),
-      ];
-    }
-    if (text === '' && images.length === 0) {
-      return [];
-    }
-    return [asEvent({ type: 'user', uuid, text, ...(images.length > 0 && { images }) })];
-  }
-
-  /**
-   * A message an extension adds to the context, such as the report of a finished subagent, shown
-   * when the extension asks for it.
-   * @param {PiRecord} message
-   * @returns {Output[]}
-   */
-  function customEvents(message) {
-    if (message.display !== true) {
-      return [];
-    }
-    const content = Array.isArray(message.content)
-      ? message.content
-          .filter(isRecord)
-          .map((block) => (block.type === 'text' ? textOf(block.text) : ''))
-          .join(' ')
-      : textOf(message.content);
-    const text = cleanText(content, PI_CUSTOM_MESSAGE_MAX_CHARS);
-    return text === '' ? [] : [asEvent({ type: 'notice', level: 'info', text })];
-  }
-
-  /**
-   * @param {PiRecord} message
-   * @returns {Output[]}
-   */
   function messageEnd(message) {
     if (message.role === 'assistant') {
       costUsd += costOf(message.usage);
       stopReason = textOf(message.stopReason);
       errorMessage = textOf(message.errorMessage) || null;
-      return assistantEvents(message);
+      return assistantEvents(message, blockPrefix, messageUuid);
     }
     if (message.role === 'toolResult') {
       return [toolResultEvent(message)];
@@ -336,7 +339,11 @@ export function createPiNormalizer({ now, onIgnored }) {
           return [];
         case 'message_update': {
           const update = isRecord(record.assistantMessageEvent) ? record.assistantMessageEvent : {};
-          if (update.type !== 'text_delta' || textOf(update.delta) === '') {
+          if (
+            update.type !== 'text_delta' ||
+            textOf(update.delta) === '' ||
+            !Number.isInteger(update.contentIndex)
+          ) {
             return [];
           }
           return [
@@ -385,31 +392,6 @@ export function createPiNormalizer({ now, onIgnored }) {
           onIgnored(textOf(record.type) || 'a record without a type');
           return [];
       }
-    },
-
-    /**
-     * The transcript of a restored session, from get_messages.
-     * @param {unknown[]} messages
-     * @returns {Output[]}
-     */
-    /** @param {PiHistoryEntry[]} entries */
-    history(entries) {
-      return entries.flatMap(({ entryId, message }) => {
-        if (!isRecord(message)) {
-          return [];
-        }
-        if (message.role === 'user') {
-          return userEvents(message, entryUuid(entryId));
-        }
-        if (message.role === 'assistant') {
-          startMessage();
-          return assistantEvents(message);
-        }
-        if (message.role === 'custom') {
-          return customEvents(message);
-        }
-        return message.role === 'toolResult' ? [toolResultEvent(message)] : [];
-      });
     },
 
     /** @param {number} total what the session file says was spent, which turns add to */

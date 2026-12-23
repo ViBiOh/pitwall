@@ -11,8 +11,9 @@ import {
 import { revealInvisible } from '../lib/format.js';
 import { projectName } from '../lib/projects.js';
 import { make, setChildren } from './dom.js';
-import { createBusy, createTicket } from './guards.js';
-import { createDialog } from './overlay.js';
+import { createTicket } from '../lib/ticket.js';
+import { createBusy } from './guards.js';
+import { createDialog, dialogFooter } from './overlay.js';
 
 /** @typedef {import('../lib/state.js').Dialog} Dialog */
 /** @typedef {import('../lib/cleanup.js').CleanupForm} CleanupForm */
@@ -59,11 +60,8 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
     })
   );
   const typingRow = make('label', { class: 'field-label', hidden: true }, prompt, typingInput);
-  const error = make('p', { class: 'dialog-error', role: 'alert', hidden: true });
-  const cancel = make('button', { type: 'button', class: 'secondary' }, 'Cancel');
-  const confirm = /** @type {HTMLButtonElement} */ (
-    make('button', { type: 'submit', class: 'primary' }, 'Archive')
-  );
+  const footer = dialogFooter({ submitLabel: 'Archive', submitVariant: 'primary' });
+  const { error, cancel, submit: confirm } = footer;
   const dialog = createDialog({
     name: 'cleanup',
     className: 'cleanup',
@@ -91,7 +89,7 @@ export function createCleanupDialog({ onCancel, onPreview, onRun }) {
       count,
       typingRow,
       error,
-      make('div', { class: 'dialog-actions' }, cancel, confirm),
+      footer.actions,
     ],
     onOpen: (shown) => open(shown.cwd),
     onHide: () => ticket.cancel(),

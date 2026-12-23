@@ -3,6 +3,7 @@ import { RETRY_APPROVAL_TTL_MS } from './constants.js';
 import { createPermissionApprovals } from './permission-approvals.js';
 import { DomainError } from './errors.js';
 import { clampStrings } from './event-log.js';
+import { parseWebUrl } from './web-url.js';
 
 /** @typedef {import('../protocol.js').PermissionRequest} PermissionRequest */
 /** @typedef {import('./event-log.js').EventInput} EventInput */
@@ -449,17 +450,4 @@ export function createPermissionBroker({ emit, onChange, trace, now }) {
       return oldest?.label ?? null;
     },
   };
-}
-
-/**
- * @param {string | undefined} raw
- * @returns {URL | null}
- */
-function parseWebUrl(raw) {
-  try {
-    const url = new URL(raw ?? '');
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
-  } catch {
-    return null;
-  }
 }

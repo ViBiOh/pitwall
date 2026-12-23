@@ -148,7 +148,7 @@ Settings come from `make VAR=value`, then `.env` in the checkout, then the defau
 | `NAME` | The server name shown in the UI and in the installed app's name | the host name |
 | `SESSION` | Another server next to this one, see [Several servers](#several-hosts-and-servers) | `pitwall` |
 | `ARGS` | Any other `pitwall` flags, for example `--url-port 33045`. Visible in `ps`, so never put a secret there | none |
-| `ENV_DENY` | Variables Claude Code never gets, separated by commas, on top of the ones always left out | none |
+| `ENV_DENY` | Variables no agent gets, separated by commas, on top of the ones always left out | none |
 
 `NODE` (path to node 26 or newer), `WAIT` (seconds for start and stop), `LAST` and `FOLLOW=1` are command line only, for example `make logs LAST=50`. `node bin/pitwall.js --help` lists every server flag that `ARGS` can pass, such as `--port`, `--url-port`, `--allow-bypass`, `--rotate-token`, `--location` or `--debug`.
 

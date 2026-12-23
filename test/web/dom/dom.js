@@ -246,12 +246,12 @@ class FakeElement extends FakeNode {
         this.cssProperties.set(name, value),
     };
     this.classList = {
-      add: (/** @type {string} */ name) => {
-        this.className = [...new Set([...this.classNames(), name])].join(' ');
+      add: (/** @type {string[]} */ ...names) => {
+        this.className = [...new Set([...this.classNames(), ...names])].join(' ');
       },
-      remove: (/** @type {string} */ name) => {
+      remove: (/** @type {string[]} */ ...names) => {
         this.className = this.classNames()
-          .filter((candidate) => candidate !== name)
+          .filter((candidate) => !names.includes(candidate))
           .join(' ');
       },
       contains: (/** @type {string} */ name) => this.classNames().includes(name),
@@ -590,6 +590,15 @@ export function one(root, selector) {
     throw new Error(`no element matches ${selector}`);
   }
   return found;
+}
+
+/**
+ * @param {any} node
+ * @returns {string|null} the name of the `tone-<name>` class the element carries
+ */
+export function toneOf(node) {
+  const found = node.classNames().find((/** @type {string} */ name) => name.startsWith('tone-'));
+  return found === undefined ? null : found.slice('tone-'.length);
 }
 
 /**

@@ -300,7 +300,7 @@ describe('dialogs in the app', () => {
   });
 
   it('sizes the sidebar column from the store and wires the resize handle', async () => {
-    await send({ type: 'sidebar/resized', value: 320 });
+    await send({ type: 'sidebarWidth/changed', value: 320 });
     assert.equal(one(root, '.app').cssProperties.get('--sidebar-width'), '320px');
     one(root, '.sidebar-resizer').dispatchEvent(fakeEvent('keydown', { key: 'ArrowRight' }));
     assert.deepEqual(calls, ['resizeSidebar [336]', 'saveSidebarWidth []']);
@@ -462,7 +462,7 @@ describe('sessions in the app', () => {
 describe('screens of the app', () => {
   it('shows the login screen with the reason the last attempt failed', async () => {
     await send({ type: 'boot/login', error: 'This login link expired' });
-    assert.equal(one(root, '.login-error').textContent, 'This login link expired');
+    assert.equal(one(root, '.error-text').textContent, 'This login link expired');
     assert.equal(root.querySelector('.sidebar'), null);
   });
 

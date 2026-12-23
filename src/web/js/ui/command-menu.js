@@ -34,7 +34,7 @@ function highlighted(text, found, start, end) {
 export function createCommandMenu({ input, onPick }) {
   const status = make('p', { class: 'command-status muted', hidden: true });
   const list = make('ul', { class: 'command-list', id: MENU_ID, role: 'listbox' });
-  const root = make('div', { class: 'command-menu', hidden: true }, status, list);
+  const root = make('div', { class: 'command-menu surface', hidden: true }, status, list);
   input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-controls', MENU_ID);
 

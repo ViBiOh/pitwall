@@ -1,14 +1,12 @@
 import { MAX_ANSWER_CHARS, PI_DIALOG_MAX_OPTIONS, TITLE_MAX_CHARS } from './constants.js';
+import { textOf } from './record.js';
 import { cleanText } from './text.js';
 
-/** @typedef {Record<string, unknown>} PiRecord */
+/** @typedef {import('./pi-rpc.js').PiRecord} PiRecord */
 /** @typedef {{label: string, questions: Record<string, unknown>[], options: string[]}} DialogQuestion */
 
 const ANSWER_YES = 'Yes';
 const ANSWER_NO = 'No';
-
-/** @param {unknown} value */
-const textOf = (value) => (typeof value === 'string' ? value : '');
 
 /**
  * The question card of a dialog a pi extension opens. Only a select takes its options back, so

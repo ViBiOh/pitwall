@@ -142,7 +142,7 @@ describe('project picker', () => {
     typePath('/etc');
     one(picker.el, 'form').dispatchEvent(fakeEvent('submit'));
     await pause();
-    const error = one(picker.el, '.dialog-error');
+    const error = one(picker.el, '.error-text');
     assert.equal(error.hidden, false);
     assert.equal(error.textContent, complaint);
     typePath('/work/app');
@@ -154,7 +154,7 @@ describe('project picker', () => {
     one(picker.el, 'form').dispatchEvent(fakeEvent('submit'));
     await pause();
     assert.deepEqual(started, []);
-    assert.equal(one(picker.el, '.dialog-error').textContent, 'Enter a directory');
+    assert.equal(one(picker.el, '.error-text').textContent, 'Enter a directory');
   });
 
   it('reports the mode picked for the next session', () => {
@@ -201,10 +201,10 @@ describe('project picker', () => {
     submit();
     await pause();
     assert.deepEqual(started, []);
-    assert.equal(one(picker.el, '.dialog-error').textContent, 'Choose a harness');
+    assert.equal(one(picker.el, '.error-text').textContent, 'Choose a harness');
     assert.equal(focused(), harnessSelect());
     chooseHarness('claude');
-    assert.equal(one(picker.el, '.dialog-error').hidden, true);
+    assert.equal(one(picker.el, '.error-text').hidden, true);
   });
 
   it('forgets the harness of the previous session when it opens again', () => {

@@ -1,6 +1,7 @@
 import { COPY_LABEL_CHARS, PIN_THRESHOLD_PX, TRACE_RENDER_MAX } from '../constants.js';
 import { oneLine, plural, revealInvisible } from '../lib/format.js';
 import { TRACE_KINDS, clockTime, countKinds, filterTrace, traceLine } from '../lib/trace.js';
+import { isLiveId, openSessionId } from '../lib/selectors.js';
 import { iconButton } from './buttons.js';
 import { copyButton } from './copy-button.js';
 import { make, reconcile, setChildren } from './dom.js';
@@ -114,10 +115,8 @@ export function createActivityPanel({ onClose }) {
 
   /** @param {AppState} state */
   function render(state) {
-    const all =
-      state.route.view === 'session' && state.trace.sessionId === state.route.id
-        ? state.trace.entries
-        : [];
+    const openId = openSessionId(state);
+    const all = openId !== null && state.trace.sessionId === openId ? state.trace.entries : [];
     const kindsKey = [...kinds].join();
     if (all === drawnEntries && kindsKey === drawnKinds && search.value === drawnText) {
       return;
@@ -189,11 +188,8 @@ export function createActivityPanel({ onClose }) {
      * @returns {boolean} whether the panel is on screen
      */
     update(state) {
-      const { route } = state;
-      const open =
-        state.ui.activityOpen &&
-        route.view === 'session' &&
-        state.sessions.some((session) => session.id === route.id);
+      const openId = openSessionId(state);
+      const open = state.ui.activityOpen && openId !== null && isLiveId(state, openId);
       root.hidden = !open;
       if (open) {
         lastState = state;

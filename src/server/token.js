@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 import { writePrivateFileAtomic } from './atomic-file.js';
 import { TOKEN_BYTES, TOKEN_RE } from './constants.js';
-import { isErrno } from './errors.js';
+import { isMissing } from './errors.js';
 import { tightenPrivate } from './private-fs.js';
 import { statePaths } from './state-paths.js';
 
@@ -25,7 +25,7 @@ export function isAuthorized(header, token) {
 
 /**
  * @param {string} stateDir
- * @param {{warn: (message: string) => void}} [log]
+ * @param {Pick<import('./log.js').Logger, 'warn'>} [log]
  * @returns {Promise<string | null>}
  */
 async function readToken(stateDir, log) {
@@ -34,7 +34,7 @@ async function readToken(stateDir, log) {
   try {
     stats = await lstat(file);
   } catch (err) {
-    if (isErrno(err, 'ENOENT')) {
+    if (isMissing(err)) {
       return null;
     }
     throw err;
@@ -63,7 +63,7 @@ export async function loadToken(stateDir) {
  * A new token is only written by `persist`, so a failed start never replaces the token of a
  * running instance.
  * @param {string} stateDir
- * @param {{rotate?: boolean, log?: {warn: (message: string) => void}}} [options]
+ * @param {{rotate?: boolean, log?: Pick<import('./log.js').Logger, 'warn'>}} [options]
  * @returns {Promise<{token: string, persist: () => Promise<void>}>}
  */
 export async function resolveToken(stateDir, { rotate = false, log } = {}) {

@@ -70,12 +70,12 @@ function fakePi({ native = true } = {}) {
   const piMcp = createPiMcp({
     request: async (command) => {
       requests.push(command);
-      if (command.type === 'get_commands') {
-        return { commands: native ? [MCP_COMMAND] : [{ name: 'other' }] };
-      }
-      const [, action = 'status', ...args] = String(command.message).split(' ');
+      return { commands: native ? [MCP_COMMAND] : [{ name: 'other' }] };
+    },
+    runCommand: async (message) => {
+      requests.push({ type: 'prompt', message });
+      const [, action = 'status', ...args] = message.split(' ');
       await commands[action](args);
-      return { disposition: 'handled' };
     },
     send: (record) => {
       sent.push(record);

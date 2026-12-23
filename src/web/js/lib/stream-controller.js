@@ -1,3 +1,5 @@
+import { isLiveId, openSessionId } from './selectors.js';
+
 /** @typedef {import('./state.js').AppState} AppState */
 /** @typedef {import('./state.js').Action} Action */
 /** @typedef {import('./sse-parser.js').SseFrame} SseFrame */
@@ -61,18 +63,13 @@ export function createStreamController({
 
   /** @returns {string|null} */
   function wantedSession() {
-    const { route } = getState();
-    return route.view === 'session' ? route.id : null;
+    return openSessionId(getState());
   }
 
   function wantsTrace() {
     const state = getState();
     const wanted = wantedSession();
-    return (
-      state.ui.activityOpen &&
-      wanted !== null &&
-      state.sessions.some((candidate) => candidate.id === wanted)
-    );
+    return state.ui.activityOpen && wanted !== null && isLiveId(state, wanted);
   }
 
   /** @param {StreamState} state */

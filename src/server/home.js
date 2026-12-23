@@ -6,14 +6,23 @@ import { APP_DIR_NAME } from './constants.js';
 export const homeDir = (env) => env.HOME || homedir();
 
 /**
+ * A relative value would depend on the directory the server was started in, so it is ignored.
+ * @param {Record<string, string | undefined>} env
+ * @param {string} name
+ * @param {string} fallback
+ */
+function absoluteEnvDir(env, name, fallback) {
+  const dir = env[name];
+  return dir && isAbsolute(dir) ? dir : fallback;
+}
+
+/**
  * @param {Record<string, string | undefined>} env
  * @param {string} name the XDG variable, such as XDG_CONFIG_HOME
  * @param {string[]} fallbackSegments below the home directory when the variable is not absolute
  */
-function xdgDir(env, name, fallbackSegments) {
-  const xdg = env[name];
-  return xdg && isAbsolute(xdg) ? xdg : join(homeDir(env), ...fallbackSegments);
-}
+const xdgDir = (env, name, fallbackSegments) =>
+  absoluteEnvDir(env, name, join(homeDir(env), ...fallbackSegments));
 
 /** @param {Record<string, string | undefined>} env */
 export const appConfigDir = (env) =>
@@ -27,16 +36,12 @@ export const appStateDir = (env) =>
  * @param {Record<string, string | undefined>} env
  * @param {string} home
  */
-export function claudeConfigDir(env, home) {
-  const dir = env.CLAUDE_CONFIG_DIR;
-  return dir && isAbsolute(dir) ? dir : join(home, '.claude');
-}
+export const claudeConfigDir = (env, home) =>
+  absoluteEnvDir(env, 'CLAUDE_CONFIG_DIR', join(home, '.claude'));
 
 /**
  * @param {Record<string, string | undefined>} env
  * @param {string} home
  */
-export function piAgentDir(env, home) {
-  const dir = env.PI_CODING_AGENT_DIR;
-  return dir && isAbsolute(dir) ? dir : join(home, '.pi', 'agent');
-}
+export const piAgentDir = (env, home) =>
+  absoluteEnvDir(env, 'PI_CODING_AGENT_DIR', join(home, '.pi', 'agent'));

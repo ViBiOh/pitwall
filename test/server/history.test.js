@@ -10,6 +10,7 @@ import {
   MAX_RECENT_PROJECTS,
   MILLIS_PER_DAY,
   RECENT_PROJECTS_CACHE_MS,
+  TITLE_MAX_CHARS,
 } from '../../src/server/constants.js';
 import { isDomainError } from '../helpers/errors.js';
 import { entryUuid } from '../../src/server/pi-normalize.js';
@@ -68,6 +69,17 @@ test('listPast excludes live ids, pages and reports hasMore', async () => {
   const last = await history.listPast({ offset: 0, limit: 10, exclude: new Set() });
   assert.equal(last.sessions.length, 4);
   assert.equal(last.hasMore, false);
+});
+
+test('a title is one clean line of at most TITLE_MAX_CHARS, whatever harness wrote it', async () => {
+  const long = `first line\n${'x'.repeat(TITLE_MAX_CHARS * 2)}`;
+  const { history } = setup({
+    past: [info(1, { summary: long }), info(2, { summary: '', firstPrompt: undefined })],
+  });
+  const { sessions } = await history.listPast({ offset: 0, limit: 10, exclude: new Set() });
+  assert.equal(sessions[0].title.length, TITLE_MAX_CHARS);
+  assert.match(sessions[0].title, /^first line x+…$/);
+  assert.equal(sessions[1].title, 'Untitled');
 });
 
 test('nextOffset counts the rows consumed so excluded live sessions never shift the next page', async () => {

@@ -115,11 +115,12 @@ async function settleWithin(work, limitMs) {
  * @param {string[]} deps.secrets
  * @param {() => number} deps.now
  * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens a sign in page on the host
- * @param {string} [deps.agent] the agent named in error messages
+ * @param {string} deps.label the agent named in error messages
+ * @param {boolean} deps.canToggle the agent enables and disables a server, as its HarnessInfo says
  */
-export function createMcpPanel({ query, secrets, now, openUrl = null, agent = 'Claude Code' }) {
+export function createMcpPanel({ query, secrets, now, openUrl = null, label, canToggle }) {
   const scrub = createScrubber(secrets);
-  const auth = createAuthFlows({ query, now, openUrl, agent });
+  const auth = createAuthFlows({ query, now, openUrl, label });
   /** @type {McpServerView[]} */
   let views = [];
   let published = '[]';
@@ -148,7 +149,7 @@ export function createMcpPanel({ query, secrets, now, openUrl = null, agent = 'C
     try {
       statuses = await query.mcpServerStatus();
     } catch {
-      throw new DomainError('not_live', `${agent} is not available for this session`);
+      throw new DomainError('not_live', `${label} is not available for this session`);
     }
     const options = { browserSignIn: auth.supported(), signOut: auth.canSignOut(), scrub };
     /** @type {Map<string, string>} */
@@ -239,10 +240,11 @@ export function createMcpPanel({ query, secrets, now, openUrl = null, agent = 'C
      */
     async setEnabled(shown, enabled) {
       const real = await resolve(shown);
-      if (!query.toggleMcpServer) {
-        throw new DomainError('bad_request', `${agent} cannot enable or disable a server here`);
+      const toggle = query.toggleMcpServer;
+      if (!canToggle || !toggle) {
+        throw new DomainError('bad_request', `${label} cannot enable or disable a server here`);
       }
-      await settleWithin(query.toggleMcpServer(real, enabled), MCP_ACTION_TIMEOUT_MS);
+      await settleWithin(toggle.call(query, real, enabled), MCP_ACTION_TIMEOUT_MS);
       return refresh();
     },
 

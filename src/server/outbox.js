@@ -9,7 +9,7 @@ import { shellContent } from './shell-tags.js';
 /** @typedef {import('./shell-result.js').ShellResult} ShellResult */
 /** @typedef {import('./shell.js').ShellRunner} ShellRunner */
 /**
- * A message the server keeps until Claude Code is done with what came before it: a `!` command,
+ * A message the server keeps until the agent is done with what came before it: a `!` command,
  * or a message sent after one that has not run yet.
  * @typedef {{kind: 'shell', uuid: string, command: string, bytes: number}
  *   | {kind: 'message', uuid: string, text: string, attachments: Attachment[], bytes: number}} HeldItem
@@ -19,14 +19,14 @@ import { shellContent } from './shell-tags.js';
 const neverRan = () => blankShellResult({ cancelled: true });
 
 /**
- * What the server keeps back from Claude Code: a `!` command waits for everything sent before it,
- * and whatever is sent after it waits for its output, which goes to Claude as one message once the
- * command ends.
+ * What the server keeps back from the agent: a `!` command waits for everything sent before it,
+ * and whatever is sent after it waits for its output, which goes to the agent as one message
+ * once the command ends.
  * @param {object} deps
  * @param {ShellRunner} deps.runner
  * @param {(event: EventInput) => void} deps.append adds an event to the session log
- * @param {(uuid: string, content: unknown) => void} deps.deliver hands a message to Claude Code
- * @param {() => boolean} deps.claudeIdle nothing is outstanding on the Claude Code side and the session is open
+ * @param {(uuid: string, content: unknown) => void} deps.deliver hands a message to the agent
+ * @param {() => boolean} deps.agentIdle nothing is outstanding on the agent side and the session is open
  * @param {() => void} deps.onChange
  * @param {() => void} deps.onActivity
  * @param {(title: string) => void} deps.trace
@@ -36,13 +36,13 @@ export function createOutbox({
   runner,
   append,
   deliver,
-  claudeIdle,
+  agentIdle,
   onChange,
   onActivity,
   trace,
   traceFailure,
 }) {
-  /** @type {HeldItem[]} oldest first; Claude Code has not seen them */
+  /** @type {HeldItem[]} oldest first; the agent has not seen them */
   let held = [];
   /** @type {RunningShell | null} */
   let running = null;
@@ -59,7 +59,7 @@ export function createOutbox({
     deliver(uuid, content);
   }
 
-  // Messages up to the next command go to Claude Code, which keeps them in order behind its work
+  // Messages up to the next command go to the agent, which keeps them in order behind its work
   function releaseMessages() {
     while (held[0]?.kind === 'message') {
       const item = /** @type {Extract<HeldItem, {kind: 'message'}>} */ (held.shift());
@@ -114,11 +114,11 @@ export function createOutbox({
   }
 
   /**
-   * Claude Code takes every message it is given at once and folds them into its turns, so a
+   * The agent takes every message it is given at once and folds them into its turns, so a
    * command can only wait for it here: it starts once nothing is outstanding.
    */
   function drain() {
-    if (!claudeIdle() || running !== null) {
+    if (!agentIdle() || running !== null) {
       return;
     }
     const head = held[0];
@@ -139,13 +139,13 @@ export function createOutbox({
       return held.length;
     },
 
-    /** Messages given to Claude Code that its own count has not dropped yet */
+    /** Messages given to the agent that its own count has not dropped yet */
     get waitingCount() {
       return queuedSizes.length;
     },
 
     /**
-     * Held messages count apart from the ones Claude Code reports.
+     * Held messages count apart from the ones the agent reports.
      * @param {string} text
      * @param {Attachment[]} attachments
      */
@@ -158,7 +158,7 @@ export function createOutbox({
       ) {
         throw new DomainError(
           'queue_full',
-          'Too many messages are waiting for Claude Code; wait for the current turn',
+          'Too many messages are waiting for the agent; wait for the current turn',
         );
       }
     },
@@ -203,7 +203,7 @@ export function createOutbox({
     },
 
     /**
-     * Claude Code folds queued messages into a turn, so only its own count says what still waits.
+     * The agent folds queued messages into a turn, so only its own count says what still waits.
      * @param {number | null} waiting
      */
     dropAnswered(waiting) {

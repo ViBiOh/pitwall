@@ -7,10 +7,10 @@ import {
   MCP_AUTH_FLOW_TTL_MS,
   MCP_AUTH_MAX_ATTEMPTS,
   MCP_AUTH_MIN_INTERVAL_MS,
-  MCP_AUTH_URL_MAX_CHARS,
 } from './constants.js';
 import { DomainError } from './errors.js';
 import { createIntervalGate } from './interval-gate.js';
+import { parseWebUrl } from './web-url.js';
 
 /**
  * Claude Code serves these control requests and the SDK wrapper exposes them, but sdk.d.ts does
@@ -32,23 +32,6 @@ function sameText(left, right) {
   const leftBytes = Buffer.from(left);
   const rightBytes = Buffer.from(right);
   return leftBytes.length === rightBytes.length && timingSafeEqual(leftBytes, rightBytes);
-}
-
-/**
- * @param {unknown} raw
- * @returns {URL | null} a plain web address without credentials, or null
- */
-function parseWebUrl(raw) {
-  if (typeof raw !== 'string' || raw.length > MCP_AUTH_URL_MAX_CHARS) {
-    return null;
-  }
-  try {
-    const url = new URL(raw);
-    const web = url.protocol === 'https:' || url.protocol === 'http:';
-    return web && url.username === '' && url.password === '' ? url : null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -77,9 +60,9 @@ function expectedRedirect(authUrl, port) {
  * browser cannot reach that listener, so the user pastes the address the browser ended on and
  * this replays it to the agent once it is known to belong to the pending flow.
  * Authorization codes live only in the pasted address: nothing here logs or traces it.
- * @param {{query: McpAuthControls, now: () => number, openUrl?: import('./host-browser.js').OpenUrl | null, agent?: string}} deps
+ * @param {{query: McpAuthControls, now: () => number, openUrl?: import('./host-browser.js').OpenUrl | null, label: string}} deps
  */
-export function createAuthFlows({ query, now, openUrl = null, agent = 'Claude Code' }) {
+export function createAuthFlows({ query, now, openUrl = null, label }) {
   /** @type {Map<string, Flow>} */
   const flows = new Map();
   const startGate = createIntervalGate({
@@ -110,7 +93,7 @@ export function createAuthFlows({ query, now, openUrl = null, agent = 'Claude Co
      */
     async start(name) {
       if (!query.mcpAuthenticate) {
-        throw new DomainError('auth_unavailable', `This ${agent} cannot start a sign in here`);
+        throw new DomainError('auth_unavailable', `This ${label} cannot start a sign in here`);
       }
       startGate.claim(name);
       let answer;
@@ -119,7 +102,7 @@ export function createAuthFlows({ query, now, openUrl = null, agent = 'Claude Co
       } catch {
         throw new DomainError(
           'auth_unavailable',
-          `${agent} cannot sign in to this server here (the server may not support OAuth for this client, or a policy blocks it)`,
+          `${label} cannot sign in to this server here (the server may not support OAuth for this client, or a policy blocks it)`,
         );
       }
       if (!answer || answer.requiresUserAction === false) {
@@ -185,20 +168,20 @@ export function createAuthFlows({ query, now, openUrl = null, agent = 'Claude Co
       try {
         await query.mcpSubmitOAuthCallbackUrl(name, url.href);
       } catch {
-        throw new DomainError('auth_failed', `${agent} could not finish the sign in; start again`);
+        throw new DomainError('auth_failed', `${label} could not finish the sign in; start again`);
       }
     },
 
     /** @param {string} name the server's real name */
     async signOut(name) {
       if (typeof query.mcpClearAuth !== 'function') {
-        throw new DomainError('auth_unavailable', `This ${agent} cannot sign out here`);
+        throw new DomainError('auth_unavailable', `This ${label} cannot sign out here`);
       }
       flows.delete(name);
       try {
         await query.mcpClearAuth(name);
       } catch {
-        throw new DomainError('auth_failed', `${agent} could not sign out of this server`);
+        throw new DomainError('auth_failed', `${label} could not sign out of this server`);
       }
     },
 

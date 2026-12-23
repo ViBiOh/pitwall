@@ -98,13 +98,13 @@ describe('createPastActions', () => {
     it('restores and reloads', async () => {
       const { actions, log } = setup();
       await actions.undoArchive('p');
-      assert.deepEqual(log, ['archive p false', 'toast Session restored', 'reload']);
+      assert.deepEqual(log, ['archive p false false', 'reload', 'toast Session restored']);
     });
 
     it('reports a failure and still reloads', async () => {
       const { actions, log } = setup({}, { archive: refused });
       await actions.undoArchive('p');
-      assert.deepEqual(log, ['archive p false', 'fail refused', 'reload']);
+      assert.deepEqual(log, ['archive p false false', 'fail refused', 'reload']);
     });
   });
 

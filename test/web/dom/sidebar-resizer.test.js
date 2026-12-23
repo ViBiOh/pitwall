@@ -20,7 +20,7 @@ describe('resize handle', () => {
   const point = (type, props) =>
     handle().dispatchEvent(fakeEvent(type, { pointerId: 1, button: 0, clientX: 0, ...props }));
   const widen = (/** @type {number} */ width) =>
-    show([PAST], [{ type: 'sidebar/resized', value: width }]);
+    show([PAST], [{ type: 'sidebarWidth/changed', value: width }]);
 
   it('is a separator a keyboard can reach, which tells the current width and its limits', () => {
     assert.deepEqual(

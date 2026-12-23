@@ -27,7 +27,7 @@ let urls;
 let loads;
 let closed = 0;
 let fallbacks = 0;
-/** @type {Blob|string} */
+/** @type {import('../../../src/web/js/lib/attempt.js').Answer<Blob>} */
 let answer;
 /** @type {(() => void)|null} */
 let release;
@@ -41,7 +41,7 @@ beforeEach(() => {
   loads = [];
   closed = 0;
   fallbacks = 0;
-  answer = BLOB;
+  answer = { ok: true, value: BLOB };
   release = null;
   viewer = createImageViewer({
     onClose: () => {
@@ -108,10 +108,10 @@ describe('image viewer', () => {
   });
 
   it('explains why the image could not be read', async () => {
-    answer = 'This image is no longer in the transcript.';
+    answer = { ok: false, message: 'This image is no longer in the transcript.' };
     viewer.update(DIALOG);
     await pause();
-    const error = one(stage(), '.dialog-error');
+    const error = one(stage(), '.error-text');
     assert.equal(error.getAttribute('role'), 'alert');
     assert.equal(error.textContent, 'This image is no longer in the transcript.');
     assert.deepEqual(urls.created, []);

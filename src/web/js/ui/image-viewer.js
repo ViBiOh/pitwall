@@ -1,7 +1,7 @@
 import { ICON_MEDIUM } from '../constants.js';
 import { make, setChildren } from './dom.js';
-import { createTicket } from './guards.js';
-import { createDialog } from './overlay.js';
+import { createTicket } from '../lib/ticket.js';
+import { createDialog, errorLine } from './overlay.js';
 
 /** @typedef {import('../lib/state.js').Dialog} Dialog */
 /** @typedef {Extract<Dialog, {kind: 'image'}>} ImageDialog */
@@ -9,7 +9,7 @@ import { createDialog } from './overlay.js';
 /**
  * @param {object} deps
  * @param {() => void} deps.onClose
- * @param {(sessionId: string, uuid: string, index: number) => Promise<Blob|string>} deps.onLoad the image, or why it could not be read
+ * @param {(sessionId: string, uuid: string, index: number) => Promise<import('../lib/attempt.js').Answer<Blob>>} deps.onLoad the image, or why it could not be read
  * @param {() => void} deps.fallbackFocus takes focus when the control that opened the viewer is gone
  */
 export function createImageViewer({ onClose, onLoad, fallbackFocus }) {
@@ -52,11 +52,11 @@ export function createImageViewer({ onClose, onLoad, fallbackFocus }) {
     if (ticket.isStale(mine)) {
       return;
     }
-    if (typeof loaded === 'string') {
-      setChildren(stage, make('p', { class: 'dialog-error', role: 'alert' }, loaded));
+    if (!loaded.ok) {
+      setChildren(stage, errorLine({ text: loaded.message }));
       return;
     }
-    objectUrl = URL.createObjectURL(loaded);
+    objectUrl = URL.createObjectURL(loaded.value);
     setChildren(stage, make('img', { class: 'image-full', src: objectUrl, alt: dialog.label }));
   }
 

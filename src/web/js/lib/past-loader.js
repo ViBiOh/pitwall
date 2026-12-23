@@ -1,4 +1,5 @@
 import { PAST_PAGE_SIZE, PAST_REFRESH_MAX_PAGES } from '../constants.js';
+import { createTicket } from './ticket.js';
 
 /** @typedef {import('./state.js').AppState} AppState */
 /** @typedef {import('./state.js').Action} Action */
@@ -15,7 +16,7 @@ import { PAST_PAGE_SIZE, PAST_REFRESH_MAX_PAGES } from '../constants.js';
  * @param {(err: unknown) => void} deps.onError
  */
 export function createPastLoader({ history, getState, dispatch, onError }) {
-  let latest = 0;
+  const newest = createTicket();
 
   /**
    * A refresh asks for as many sessions as the list holds, so "Load more" is not undone by it.
@@ -44,7 +45,7 @@ export function createPastLoader({ history, getState, dispatch, onError }) {
     ) {
       const limit = Math.min(maxLimit, target - items.length);
       const page = await history(offset, limit, cwd, archived);
-      if (ticket !== latest) {
+      if (newest.isStale(ticket)) {
         return null;
       }
       for (const item of page.sessions) {
@@ -66,12 +67,11 @@ export function createPastLoader({ history, getState, dispatch, onError }) {
   return {
     /** drops every answer still on its way */
     cancel() {
-      latest += 1;
+      newest.cancel();
     },
     /** @param {boolean} append the next page of the list, instead of a fresh look at what it holds */
     async load(append) {
-      latest += 1;
-      const ticket = latest;
+      const ticket = newest.begin();
       const { past, projectFilter: cwd, showArchived } = getState();
       const archived = showArchived ? 'include' : 'exclude';
       dispatch({ type: 'past/loading' });
@@ -83,12 +83,12 @@ export function createPastLoader({ history, getState, dispatch, onError }) {
               nextOffset: page.nextOffset,
             }))
           : await refresh(ticket, cwd, archived, past);
-        if (result === null || ticket !== latest) {
+        if (result === null || newest.isStale(ticket)) {
           return;
         }
         dispatch({ type: 'past/loaded', cwd, archived: showArchived, append, ...result });
       } catch (err) {
-        if (ticket === latest) {
+        if (!newest.isStale(ticket)) {
           dispatch({ type: 'past/failed' });
           onError(err);
         }

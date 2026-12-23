@@ -1,6 +1,12 @@
 import { ICON_SMALL } from '../constants.js';
 import { MODE_HINTS, revealInvisible } from '../lib/format.js';
-import { filterChoices, indexOfTyped, isProjectSearch, pickerChoices } from '../lib/picker.js';
+import {
+  chosenOffersModes,
+  filterChoices,
+  indexOfTyped,
+  isProjectSearch,
+  pickerChoices,
+} from '../lib/picker.js';
 import { knownDirectories, newSessionCwd } from '../lib/selectors.js';
 import { withIcon } from './choice-select.js';
 import { make, setChildren } from './dom.js';
@@ -8,7 +14,7 @@ import { icon } from './icons.js';
 import { arrowTarget, comboboxInput, markActive, optionRow, optionRows } from './listbox.js';
 import { createModeSelect } from './mode-select.js';
 import { createBusy } from './guards.js';
-import { createDialog } from './overlay.js';
+import { createDialog, dialogFooter } from './overlay.js';
 
 /** @typedef {import('../lib/state.js').AppState} AppState */
 /** @typedef {import('../lib/picker.js').Choice} Choice */
@@ -34,7 +40,6 @@ export function createPicker({ onCancel, onStart, onMode }) {
     placeholder: 'Project name or /path/to/directory',
     describedBy: 'picker-note',
   });
-  const error = make('p', { class: 'dialog-error', role: 'alert', hidden: true });
   const note = make(
     'p',
     { class: 'picker-note muted', id: 'picker-note', hidden: true },
@@ -68,10 +73,8 @@ export function createPicker({ onCancel, onStart, onMode }) {
     'Permission mode',
     withIcon('mode', modeSelect.el),
   );
-  const submit = /** @type {HTMLButtonElement} */ (
-    make('button', { type: 'submit', class: 'primary' }, 'Start')
-  );
-  const cancel = make('button', { type: 'button', class: 'secondary' }, 'Cancel');
+  const footer = dialogFooter({ submitLabel: 'Start', submitVariant: 'primary' });
+  const { error, cancel, submit } = footer;
   const dialog = createDialog({
     name: 'picker',
     className: 'picker',
@@ -92,7 +95,7 @@ export function createPicker({ onCancel, onStart, onMode }) {
       choices,
       modeField,
       hint,
-      make('div', { class: 'dialog-actions' }, cancel, submit),
+      footer.actions,
     ],
   });
   const busy = createBusy({ form: dialog.panel, submit });
@@ -120,8 +123,7 @@ export function createPicker({ onCancel, onStart, onMode }) {
 
   function syncHarness() {
     harnessField.hidden = harnesses.length < 2;
-    const chosen = harnesses.find((harness) => harness.id === harnessSelect.value);
-    const modes = chosen?.modes !== false;
+    const modes = chosenOffersModes(harnesses, harnessSelect.value);
     modeField.hidden = !modes;
     hint.hidden = !modes;
   }
@@ -206,7 +208,7 @@ export function createPicker({ onCancel, onStart, onMode }) {
       ? null
       : make(
           'section',
-          { class: 'picker-group', role: 'presentation' },
+          { role: 'presentation' },
           make('h3', { class: 'picker-heading', 'aria-hidden': 'true' }, title),
           make(
             'ul',

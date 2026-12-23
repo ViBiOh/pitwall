@@ -84,7 +84,7 @@ describe('delete confirmation', () => {
     assert.equal(one(dialog.el, '.confirm-project').textContent, '/work/app');
     assert.equal(
       one(dialog.el, '.confirm-warning').textContent,
-      "This permanently removes the transcript from ~/.claude/projects. It also disappears from claude --resume. This can't be undone.",
+      "This permanently removes the transcript from the host, so the session can no longer be resumed in a terminal either. This can't be undone.",
     );
   });
 
@@ -150,7 +150,7 @@ describe('delete confirmation', () => {
     deleteButton().focus();
     deleteButton().click();
     await pause();
-    const error = one(dialog.el, '.dialog-error');
+    const error = one(dialog.el, '.error-text');
     assert.equal(error.hidden, false);
     assert.equal(error.textContent, 'Close it first');
     assert.equal(dialog.el.hidden, false);
@@ -163,7 +163,7 @@ describe('delete confirmation', () => {
     await pause();
     dialog.update(null);
     dialog.update({ ...DIALOG, id: 's-2' });
-    assert.equal(one(dialog.el, '.dialog-error').hidden, true);
+    assert.equal(one(dialog.el, '.error-text').hidden, true);
     complaint = null;
     deleteButton().click();
     await pause();
@@ -190,7 +190,7 @@ describe('delete confirmation', () => {
 
     it('explains and offers Delete anyway', () => {
       assert.equal(
-        one(dialog.el, '.dialog-error').textContent,
+        one(dialog.el, '.error-text').textContent,
         'This session was active in the last 2 minutes, maybe in a terminal.',
       );
       assert.equal(deleteButton().textContent, 'Delete anyway');
@@ -221,7 +221,7 @@ describe('delete confirmation', () => {
     answerFirst();
     await pause();
     assert.deepEqual(
-      [deleteButton().textContent, one(dialog.el, '.dialog-error').hidden],
+      [deleteButton().textContent, one(dialog.el, '.error-text').hidden],
       ['Delete', true],
     );
   });

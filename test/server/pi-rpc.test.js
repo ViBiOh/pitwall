@@ -1,25 +1,13 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { PI_EXIT_GRACE_MS } from '../../src/server/constants.js';
 import { createPiRpc } from '../../src/server/pi-rpc.js';
+import { createFakeChild } from '../helpers/fake-pi.js';
 import { settle, waitFor } from '../helpers/wait.js';
 
 /** @param {{claim?: (record: Record<string, unknown>) => boolean}} [options] */
 function setup({ claim } = {}) {
-  const stdin = new PassThrough();
-  const stdout = new PassThrough();
-  const stderr = new PassThrough();
-  /** @type {string[]} */
-  const kills = [];
-  const child = Object.assign(new EventEmitter(), {
-    stdin,
-    stdout,
-    stderr,
-    /** @param {string} signal */
-    kill: (signal) => kills.push(signal) > 0,
-  });
+  const { child, stdin, stdout, stderr, kills } = createFakeChild();
   /** @type {string[]} */
   const noise = [];
   /** @type {any[]} */
@@ -195,4 +183,26 @@ test('a claimed event leaves the events, and is seen before the response that fo
     events.map((record) => record.message),
     ['other'],
   );
+});
+
+test('runCommand resolves for a handled prompt and rejects for any other disposition', async () => {
+  const cases = {
+    handled: { data: { disposition: 'handled' }, error: null },
+    started: { data: { disposition: 'started' }, error: 'pi did not run /mcp' },
+    'no data': { data: undefined, error: 'pi did not run /mcp' },
+  };
+  for (const [name, { data, error }] of Object.entries(cases)) {
+    const { rpc, stdout, written } = setup();
+    const run = rpc.runCommand('/mcp');
+    await waitFor(() => written.length === 1, name);
+    assert.deepEqual(written[0], { type: 'prompt', message: '/mcp', id: '1' }, name);
+    stdout.write(
+      `${JSON.stringify({ id: '1', type: 'response', command: 'prompt', success: true, data })}\n`,
+    );
+    if (error === null) {
+      await run;
+    } else {
+      await assert.rejects(run, { message: error }, name);
+    }
+  }
 });

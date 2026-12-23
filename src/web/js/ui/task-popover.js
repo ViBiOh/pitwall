@@ -19,7 +19,7 @@ function renderTask(task, stopping, onStop) {
     make(
       'div',
       { class: 'task-head' },
-      make('span', { class: 'chip task-kind' }, TASK_KIND_LABELS[task.kind] ?? task.kind),
+      make('span', { class: 'chip' }, TASK_KIND_LABELS[task.kind] ?? task.kind),
       task.status === 'running'
         ? null
         : make(

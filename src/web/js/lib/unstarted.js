@@ -1,3 +1,5 @@
+import { isLiveId, openSessionId } from './selectors.js';
+
 /** @typedef {import('./state.js').AppState} AppState */
 /** @typedef {import('./state.js').Action} Action */
 /** @typedef {import('./state.js').Route} Route */
@@ -56,12 +58,8 @@ export function enteredUnstarted(state, next) {
  * @returns {boolean} the session on screen was one of them and is gone
  */
 export function goneUnstarted(state, unstarted) {
-  const { route } = state;
-  return (
-    route.view === 'session' &&
-    unstarted.has(route.id) &&
-    !state.sessions.some((session) => session.id === route.id)
-  );
+  const openId = openSessionId(state);
+  return openId !== null && unstarted.has(openId) && !isLiveId(state, openId);
 }
 
 /**
@@ -146,7 +144,7 @@ export function createUnstarted({
       sendingTo.delete(target);
       if (!sent) {
         const state = getState();
-        const onScreen = state.route.view === 'session' && state.route.id === target;
+        const onScreen = openSessionId(state) === target;
         if (!onScreen && isUnstarted(state, target)) {
           closeLeft(target);
           saveDrafts();

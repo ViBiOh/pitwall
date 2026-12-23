@@ -31,7 +31,7 @@ async function readDefaultMode(agent, cwd, settingSources) {
  * @param {boolean} options.allowBypass
  * @param {string} options.cwd directory whose project and local settings apply
  * @param {Pick<Agent, 'resolveSettings' | 'filterEscalatingDefaultMode'>} options.agent
- * @param {{info: (message: string) => void, warn: (message: string) => void}} options.log
+ * @param {Pick<import('./log.js').Logger, 'info' | 'warn'>} options.log
  * @returns {Promise<PermissionMode>}
  */
 export async function resolveDefaultMode({ flag, allowBypass, cwd, agent, log }) {

@@ -6,34 +6,40 @@ import {
   MODEL_TEXT_MAX_CHARS,
   PI_HARNESS,
   SKILL_TEXT_MAX_CHARS,
+  TIMER_MAX_MS,
 } from './constants.js';
 import { errorMessage } from './errors.js';
+import { describeHarness } from './harness.js';
 import { createInputQueue } from './input-queue.js';
 import { createMcpPanel } from './mcp.js';
 import { dialogQuestion, dialogResponse } from './pi-dialogs.js';
 import { createPiMcp } from './pi-mcp.js';
-import { createPiNormalizer } from './pi-normalize.js';
+import { createPiNormalizer, notice } from './pi-normalize.js';
+import { createPiPrompts } from './pi-prompts.js';
 import { createPiRpc } from './pi-rpc.js';
 import { createPiSessions } from './pi-sessions.js';
 import { createPiTaskTracker } from './pi-tasks.js';
-import { isRecord } from './record.js';
+import { isRecord, recordsOf, textOf } from './record.js';
 import { cleanText, isModelText, shortId } from './text.js';
 
 /** @typedef {import('./harness.js').Harness} Harness */
 /** @typedef {import('./normalize.js').Output} Output */
 /** @typedef {import('../protocol.js').ModelOption} ModelOption */
 /** @typedef {import('../protocol.js').Skill} Skill */
-/** @typedef {Record<string, unknown>} PiRecord */
+/** @typedef {import('./pi-rpc.js').PiRecord} PiRecord */
 /** @typedef {(command: string, args: string[], options: {cwd: string, env: Record<string, string | undefined>}) => import('./pi-rpc.js').PiChild} SpawnPi */
 
 // The dialogs an extension opens wait for an answer
 const DIALOGS = new Set(['select', 'confirm', 'input', 'editor']);
-const NOTIFY_LEVELS = /** @type {const} */ ({ info: 'info', warning: 'warn', error: 'error' });
-// pi runs its own /compact only in its terminal UI, so pitwall turns it into the RPC command
-const COMPACT_RE = /^\/compact(?:\s+(.*))?$/s;
+/** @type {Map<unknown, 'info' | 'warn' | 'error'>} */
+const NOTIFY_LEVELS = new Map([
+  ['info', 'info'],
+  ['warning', 'warn'],
+  ['error', 'error'],
+]);
 
 /** @param {unknown} value */
-const textOf = (value) => (typeof value === 'string' ? value : '');
+const recordOrEmpty = (value) => (isRecord(value) ? value : {});
 
 /**
  * The levels pi offers for a model; a model without reasoning takes none, so the page shows no
@@ -71,10 +77,10 @@ function modelValue(model) {
  * @returns {ModelOption[]}
  */
 function toModelOptions(data) {
-  const models = isRecord(data) && Array.isArray(data.models) ? data.models : [];
+  const models = isRecord(data) ? recordsOf(data.models) : [];
   /** @type {Map<string, ModelOption>} */
   const options = new Map();
-  for (const model of models.filter(isRecord)) {
+  for (const model of models) {
     const value = modelValue(model);
     if (value === null || options.has(value)) {
       continue;
@@ -99,10 +105,10 @@ function toModelOptions(data) {
  * @returns {Skill[]}
  */
 function toSkills(data) {
-  const commands = isRecord(data) && Array.isArray(data.commands) ? data.commands : [];
+  const commands = isRecord(data) ? recordsOf(data.commands) : [];
   /** @type {Map<string, Skill>} */
   const skills = new Map();
-  for (const command of commands.filter(isRecord)) {
+  for (const command of commands) {
     const name = cleanText(command.name, SKILL_TEXT_MAX_CHARS);
     if (name === '' || skills.has(name)) {
       continue;
@@ -114,42 +120,6 @@ function toSkills(data) {
     });
   }
   return [...skills.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, MAX_SKILLS);
-}
-
-/**
- * pi takes one text and a list of images per prompt, so the text blocks of a message are joined.
- * @param {unknown} content a string or a list of Messages API content blocks
- */
-function toPrompt(content) {
-  if (typeof content === 'string') {
-    return { message: content };
-  }
-  const blocks = Array.isArray(content) ? content.filter(isRecord) : [];
-  const message = blocks
-    .filter((block) => block.type === 'text')
-    .map((block) => textOf(block.text))
-    .join('\n\n');
-  const images = blocks
-    .filter((block) => block.type === 'image' && isRecord(block.source))
-    .map((block) => {
-      const source = /** @type {PiRecord} */ (block.source);
-      return { type: 'image', data: textOf(source.data), mimeType: textOf(source.media_type) };
-    });
-  return { message, ...(images.length > 0 && { images }) };
-}
-
-/**
- * @param {unknown} content a string or a list of Messages API content blocks
- * @returns {PiRecord | null} the compact command the message asks for, null for any other message
- */
-function compactCommand(content) {
-  const { message, images } = toPrompt(content);
-  const match = images ? null : COMPACT_RE.exec(message.trim());
-  if (!match) {
-    return null;
-  }
-  const instructions = (match[1] ?? '').trim();
-  return { type: 'compact', ...(instructions !== '' && { customInstructions: instructions }) };
 }
 
 /**
@@ -180,27 +150,29 @@ export function createPiHarness({
   // so each one is tied to the time pi stamps on the message it saves
   /** @type {Map<string, number>} */
   const sentAt = new Map();
-  return {
-    info: {
+  const history = createPiSessions({
+    env,
+    home,
+    stateDir,
+    piPath,
+    spawnPi,
+    log: serverLog,
+    sentAt,
+  });
+  const info = describeHarness(
+    {
       id: PI_HARNESS,
       label: 'pi',
       modes: false,
-      fork: false,
       compact: true,
       mcpToggle: false,
       resumeCommand: 'pi --session',
     },
-
-    history: createPiSessions({
-      env,
-      home,
-      stateDir,
-      piPath,
-      spawnPi,
-      now,
-      log: serverLog,
-      sentAt,
-    }),
+    history,
+  );
+  return {
+    info,
+    history,
     opensUnwritten: true,
 
     connect({ sessionId, cwd, broker, trace, scrub, log }) {
@@ -212,7 +184,7 @@ export function createPiHarness({
           log.debug(`pi[${shortId(sessionId)}] ${scrub(line)}`);
         },
         // What the MCP panel asked pi for is neither in the transcript nor in the trace
-        claim: (record) => record.type === 'extension_ui_request' && piMcp.claim(record),
+        claim: (record) => piMcp.claim(record),
       });
       const normalizer = createPiNormalizer({
         now,
@@ -220,51 +192,21 @@ export function createPiHarness({
       });
       /** @type {ReturnType<typeof createInputQueue<() => Output[]>>} */
       const reads = createInputQueue();
-      // Sends pi queued behind its run, oldest first, which an interrupt drops
-      /** @type {string[]} */
-      let queuedSends = [];
-      let running = false;
-      let promptsInFlight = 0;
-      let compacting = false;
-      // pi refuses a prompt while it compacts, so pitwall keeps them until it is done
-      /** @type {{uuid: string, content: unknown}[]} */
-      let heldWhileCompacting = [];
-      // Sends with images that pi has not echoed yet, oldest first
-      /** @type {{uuid: string, text: string, images: number}[]} */
-      let unechoed = [];
-      /** @type {string[]} */
-      const tied = [];
-      const piMcp = createPiMcp({ request: rpc.request, send: rpc.send });
-      const mcp = createMcpPanel({ query: piMcp.query, secrets, now, agent: 'pi' });
+      const piMcp = createPiMcp({
+        request: rpc.request,
+        runCommand: rpc.runCommand,
+        send: rpc.send,
+      });
+      const mcp = createMcpPanel({
+        query: piMcp.query,
+        secrets,
+        now,
+        label: info.label,
+        canToggle: info.mcpToggle,
+      });
       const tasks = createPiTaskTracker({ now });
-
-      /** @param {string[]} uuids */
-      const forgetSends = (uuids) => {
-        unechoed = unechoed.filter((sent) => !uuids.includes(sent.uuid));
-      };
-
-      /**
-       * pi may add hints after the text of a message whose images it resized, and an extension may
-       * add messages of its own, so a send is found by its text and its number of images.
-       * @param {PiRecord} message a user message pi accepted
-       */
-      function tieImages(message) {
-        const blocks = Array.isArray(message.content) ? message.content.filter(isRecord) : [];
-        const images = blocks.filter((block) => block.type === 'image').length;
-        const text = blocks.find((block) => block.type === 'text')?.text;
-        if (images === 0 || typeof text !== 'string' || typeof message.timestamp !== 'number') {
-          return;
-        }
-        const index = unechoed.findIndex(
-          (sent) =>
-            sent.images === images && (text === sent.text || text.startsWith(`${sent.text}\n\n`)),
-        );
-        if (index !== -1) {
-          const [sent] = unechoed.splice(index, 1);
-          sentAt.set(sent.uuid, message.timestamp);
-          tied.push(sent.uuid);
-        }
-      }
+      /** @type {Promise<unknown> | null} */
+      let initialState = null;
 
       /** @param {Output[]} outputs */
       const emit = (outputs) => {
@@ -281,6 +223,14 @@ export function createPiHarness({
        */
       const failed = (title, err) => trace.add('error', title, errorMessage(err));
 
+      const prompts = createPiPrompts({ request: rpc.request, emit, failed, sentAt });
+
+      // The state at start, which the level and the model are both read from
+      const readInitialState = () => {
+        initialState ??= rpc.request({ type: 'get_state' });
+        return initialState;
+      };
+
       /**
        * The card goes away when pi stops waiting, as pi answers a dialog with its default once
        * its timeout passes.
@@ -289,22 +239,19 @@ export function createPiHarness({
        */
       function askUser(request, dialog) {
         const timeout =
-          typeof request.timeout === 'number' && request.timeout > 0 ? request.timeout : 0;
-        const expired = new AbortController();
-        const timer = timeout > 0 ? setTimeout(() => expired.abort(), timeout) : null;
-        timer?.unref();
+          typeof request.timeout === 'number' && request.timeout > 0
+            ? Math.min(Math.ceil(request.timeout), TIMER_MAX_MS)
+            : null;
         broker
           .ask({
             toolName: 'pi extension',
             title: 'A pi extension has a question',
             label: dialog.label,
             questions: dialog.questions,
-            signal: expired.signal,
+            signal: timeout === null ? undefined : AbortSignal.timeout(timeout),
           })
+          .catch(() => null)
           .then((answers) => {
-            if (timer !== null) {
-              clearTimeout(timer);
-            }
             rpc.send({
               type: 'extension_ui_response',
               id: request.id,
@@ -313,7 +260,10 @@ export function createPiHarness({
           });
       }
 
-      /** @param {PiRecord} request */
+      /**
+       * @param {PiRecord} request an extension_ui_request
+       * @returns {Output[]}
+       */
       function answerExtension(request) {
         const method = textOf(request.method);
         if (DIALOGS.has(method)) {
@@ -325,14 +275,7 @@ export function createPiHarness({
           rpc.send({ type: 'extension_ui_response', id: request.id, cancelled: true });
           const title = cleanText(request.title, MODEL_TEXT_MAX_CHARS);
           return [
-            {
-              kind: 'event',
-              event: {
-                type: 'notice',
-                level: 'warn',
-                text: `A pi extension asked "${title}", which pitwall cannot show: cancelled`,
-              },
-            },
+            notice('warn', `A pi extension asked "${title}", which pitwall cannot show: cancelled`),
           ];
         }
         if (method === 'setWidget') {
@@ -340,14 +283,7 @@ export function createPiHarness({
           return listed === null ? [] : [{ kind: 'tasks', tasks: listed }];
         }
         if (method === 'notify') {
-          const level =
-            NOTIFY_LEVELS[/** @type {keyof typeof NOTIFY_LEVELS} */ (request.notifyType)];
-          return [
-            {
-              kind: 'event',
-              event: { type: 'notice', level: level ?? 'info', text: textOf(request.message) },
-            },
-          ];
+          return [notice(NOTIFY_LEVELS.get(request.notifyType) ?? 'info', textOf(request.message))];
         }
         return [];
       }
@@ -362,7 +298,7 @@ export function createPiHarness({
           trace.add('sdk', textOf(record.type) || 'record', null);
         }
         if (record.type === 'extension_ui_request') {
-          return /** @type {Output[]} */ (answerExtension(record));
+          return answerExtension(record);
         }
         return normalizer.push(record);
       }
@@ -370,19 +306,7 @@ export function createPiHarness({
       async function pump() {
         try {
           for await (const record of rpc.events) {
-            // Tracked on arrival, as the answers to prompts are, not when the session reads it
-            if (record.type === 'agent_start') {
-              running = true;
-            } else if (record.type === 'agent_settled') {
-              running = false;
-              queuedSends = [];
-            } else if (
-              record.type === 'message_end' &&
-              isRecord(record.message) &&
-              record.message.role === 'user'
-            ) {
-              tieImages(record.message);
-            }
+            prompts.observe(record);
             reads.push(() => read(record));
           }
           reads.close();
@@ -393,100 +317,16 @@ export function createPiHarness({
 
       async function start() {
         // Asked at once, before any prompt is written, so the cost holds no message sent meanwhile
-        const asked = Promise.all([
-          rpc.request({ type: 'get_state' }),
-          rpc.request({ type: 'get_session_stats' }),
-        ]);
+        const asked = Promise.all([readInitialState(), rpc.request({ type: 'get_session_stats' })]);
         try {
-          const [state, stats] = /** @type {PiRecord[]} */ (await asked);
-          normalizer.startCost(typeof stats.cost === 'number' ? stats.cost : 0);
+          const [state, stats] = await asked;
+          const { cost } = recordOrEmpty(stats);
+          normalizer.startCost(typeof cost === 'number' ? cost : 0);
           // The model comes from startModel, which a model restored meanwhile wins over
-          emit([{ kind: 'meta', effort: textOf(state.thinkingLevel) }]);
+          emit([{ kind: 'meta', effort: textOf(recordOrEmpty(state).thinkingLevel) }]);
         } catch (err) {
           failed('pi start failed', err);
         }
-      }
-
-      /**
-       * @param {string} uuid
-       * @param {unknown} content
-       */
-      function sendPrompt(uuid, content) {
-        const prompt = toPrompt(content);
-        if (prompt.images) {
-          unechoed.push({ uuid, text: prompt.message, images: prompt.images.length });
-        }
-        promptsInFlight += 1;
-        rpc
-          .request({ type: 'prompt', ...prompt, streamingBehavior: 'followUp' })
-          .then(
-            (data) => {
-              const disposition = isRecord(data) ? data.disposition : null;
-              if (disposition === 'queued') {
-                queuedSends.push(uuid);
-              } else if (disposition === 'handled') {
-                forgetSends([uuid]);
-                // A command an extension handled starts no run, so no settle will come
-                if (!running) {
-                  emit([{ kind: 'state', state: 'idle' }]);
-                }
-              }
-            },
-            (err) => {
-              forgetSends([uuid]);
-              failed('prompt refused', err);
-              emit([
-                {
-                  kind: 'event',
-                  event: {
-                    type: 'notice',
-                    level: 'error',
-                    text: `pi refused the message: ${errorMessage(err)}`,
-                  },
-                },
-                ...(running ? [] : [/** @type {Output} */ ({ kind: 'state', state: 'idle' })]),
-              ]);
-            },
-          )
-          .finally(() => {
-            promptsInFlight -= 1;
-          });
-      }
-
-      /**
-       * pi aborts its run to compact, so a compaction asked for during a run is refused rather
-       * than cutting the run short. A failed compaction is reported by its compaction_end.
-       * @param {PiRecord} command
-       */
-      function compact(command) {
-        if (running || promptsInFlight > 0) {
-          emit([
-            {
-              kind: 'event',
-              event: {
-                type: 'notice',
-                level: 'warn',
-                text: 'pi compacts only between runs: send /compact again once this run ends',
-              },
-            },
-          ]);
-          return;
-        }
-        compacting = true;
-        rpc
-          .request(command)
-          .catch((err) => failed('compact failed', err))
-          .finally(() => {
-            compacting = false;
-            const held = heldWhileCompacting;
-            heldWhileCompacting = [];
-            if (held.length === 0) {
-              emit([{ kind: 'state', state: 'idle' }]);
-            }
-            for (const { uuid, content } of held) {
-              sendPrompt(uuid, content);
-            }
-          });
       }
 
       void pump();
@@ -495,51 +335,12 @@ export function createPiHarness({
       return {
         messages: reads.iterable,
 
-        deliver(uuid, content) {
-          if (compacting) {
-            heldWhileCompacting.push({ uuid, content });
-            return;
-          }
-          const command = compactCommand(content);
-          if (command) {
-            compact(command);
-          } else {
-            sendPrompt(uuid, content);
-          }
-        },
+        deliver: prompts.deliver,
 
-        // pi runs what it queued once aborted, so the queue goes first
-        async interrupt() {
-          /** @type {string[]} */
-          let dropped = heldWhileCompacting.map(({ uuid }) => uuid);
-          heldWhileCompacting = [];
-          try {
-            const cleared = /** @type {PiRecord} */ (await rpc.request({ type: 'clear_queue' }));
-            const count =
-              (Array.isArray(cleared.steering) ? cleared.steering.length : 0) +
-              (Array.isArray(cleared.followUp) ? cleared.followUp.length : 0);
-            dropped = [...dropped, ...(count === 0 ? [] : queuedSends.slice(-count))];
-            queuedSends = [];
-            forgetSends(dropped);
-          } catch (err) {
-            // The run is still stopped; what stays queued runs after it, as sent
-            failed('clear_queue refused', err);
-          }
-          await rpc.request({ type: 'abort' });
-          return dropped;
-        },
+        interrupt: prompts.interrupt,
 
         // Only a run that pi-subagents listed is stopped, so its command is there to take this
-        async stopTask(taskId) {
-          const data = await rpc.request({ type: 'prompt', message: `/subagents-stop ${taskId}` });
-          if (!isRecord(data) || data.disposition !== 'handled') {
-            throw new Error('pi-subagents did not take the stop command');
-          }
-        },
-
-        setMode: async () => {
-          throw new Error('pi has no permission modes');
-        },
+        stopTask: (taskId) => rpc.runCommand(`/subagents-stop ${taskId}`),
 
         async setModel(model) {
           const slash = model.indexOf('/');
@@ -561,8 +362,9 @@ export function createPiHarness({
             rpc.request({ type: 'get_session_stats' }),
             rpc.request({ type: 'get_state' }),
           ]);
-          const usage = isRecord(stats) && isRecord(stats.contextUsage) ? stats.contextUsage : {};
-          const { tokens, contextWindow, percent } = usage;
+          const { tokens, contextWindow, percent } = recordOrEmpty(
+            recordOrEmpty(stats).contextUsage,
+          );
           if (
             typeof tokens !== 'number' ||
             typeof contextWindow !== 'number' ||
@@ -574,13 +376,12 @@ export function createPiHarness({
             percentage: Math.round(percent),
             totalTokens: tokens,
             maxTokens: contextWindow,
-            autoCompact: !isRecord(state) || state.autoCompactionEnabled !== false,
+            autoCompact: recordOrEmpty(state).autoCompactionEnabled !== false,
           };
         },
 
         async startModel() {
-          const state = await rpc.request({ type: 'get_state' });
-          return isRecord(state) ? modelValue(state.model) : null;
+          return modelValue(recordOrEmpty(await readInitialState()).model);
         },
 
         skills: async () => toSkills(await rpc.request({ type: 'get_commands' })),
@@ -599,9 +400,7 @@ export function createPiHarness({
           piMcp.close();
           rpc.close();
           mcp.close();
-          for (const uuid of tied) {
-            sentAt.delete(uuid);
-          }
+          prompts.release();
         },
       };
     },

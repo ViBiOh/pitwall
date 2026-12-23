@@ -171,7 +171,7 @@ export function createSessionManager({
   }
 
   /**
-   * Claude Code may report another session id than the one a session started with, and its
+   * The agent may report another session id than the one a session started with, and its
    * transcript is then the one named by that id.
    * @param {string} transcriptId
    * @returns {LiveSession | undefined}

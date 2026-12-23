@@ -421,6 +421,12 @@ test('form elicitations and unsafe urls are declined with a notice', async () =>
     'data url': { serverName: 's', mode: 'url', url: 'data:text/html,x', message: 'm' },
     'garbage url': { serverName: 's', mode: 'url', url: 'not a url', message: 'm' },
     'missing url': { serverName: 's', mode: 'url', message: 'm' },
+    'url with credentials': {
+      serverName: 's',
+      mode: 'url',
+      url: 'https://github.com@evil.example/login',
+      message: 'm',
+    },
   };
   for (const [name, request] of Object.entries(cases)) {
     const { broker, events } = setup();

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TRACE_MAX_ENTRIES, TRACE_TEXT_MAX_CHARS } from '../../src/server/constants.js';
+import { createScrubber } from '../../src/server/scrub.js';
 import { createTrace } from '../../src/server/trace.js';
 
 const lineOf = (/** @type {Record<string, any>} */ message) => {
-  const trace = createTrace({ now: () => 0, secrets: [] });
+  const trace = createTrace({ now: () => 0, scrub: createScrubber([]) });
   trace.addMessage(message);
   return trace.all().map(({ kind, title, detail }) => [kind, title, detail]);
 };
@@ -179,7 +180,7 @@ test('results and unknown messages are summarized', () => {
 /** @param {string[]} [secrets] */
 function setup(secrets = []) {
   let clock = 0;
-  const trace = createTrace({ now: () => (clock += 1), secrets });
+  const trace = createTrace({ now: () => (clock += 1), scrub: createScrubber(secrets) });
   return trace;
 }
 

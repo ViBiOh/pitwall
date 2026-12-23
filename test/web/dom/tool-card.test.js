@@ -32,6 +32,7 @@ function transcriptOf(toolUseId, name, input, more = []) {
     ],
     false,
     '/work',
+    null,
   );
 }
 
@@ -324,6 +325,7 @@ describe('tool card', () => {
       ],
       false,
       '/work',
+      null,
     );
     const node = card(transcript, null, 't:agent');
     open(node);
@@ -354,6 +356,7 @@ describe('tool card', () => {
       ],
       false,
       '/work',
+      null,
     );
     const inner = toolItem(transcript, 't:inner');
     const asking = { ...transcript.items, 't:inner': { ...inner, requestId: 'r1', rev: 1 } };

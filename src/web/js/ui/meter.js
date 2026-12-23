@@ -5,19 +5,22 @@ import { make } from './dom.js';
  * @param {HTMLProgressElement} node
  * @param {object} options
  * @param {number} options.percent
- * @param {string} options.level
+ * @param {'ok'|'warn'|'danger'} options.level
  * @param {string} options.label
  */
 export function setMeter(node, { percent, level, label }) {
   node.value = Math.min(percent, METER_FULL_PERCENT);
+  // The themes style the bar through the level, the tone colours the rest
   node.dataset.level = level;
+  node.classList.remove('tone-ok', 'tone-warn', 'tone-danger');
+  node.classList.add(`tone-${level}`);
   node.setAttribute('aria-label', label);
 }
 
 /**
  * @param {object} options
  * @param {string} options.className classes besides `meter`
- * @param {{percent: number, level: string, label: string}} [options.reading] left unset for a meter filled in later
+ * @param {{percent: number, level: 'ok'|'warn'|'danger', label: string}} [options.reading] left unset for a meter filled in later
  * @param {boolean} [options.hidden]
  * @returns {HTMLProgressElement}
  */

@@ -9,8 +9,9 @@ import {
   revealInvisible,
 } from '../lib/format.js';
 import { dotKind } from '../lib/projects.js';
-import { modelName } from '../lib/selectors.js';
+import { modelName, shownHarness } from '../lib/selectors.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
+import { DOT_TONES, withTone } from '../lib/tones.js';
 import { make } from './dom.js';
 import { icon } from './icons.js';
 import { meter } from './meter.js';
@@ -40,7 +41,7 @@ function statusDot(session, unread) {
   }
   return make(
     'span',
-    { class: `status-dot dot-${kind}`, title: DOT_LABELS[kind] },
+    { class: withTone(`status-dot dot-${kind}`, DOT_TONES[kind]), title: DOT_LABELS[kind] },
     make('span', { class: 'sr-only' }, DOT_LABELS[kind]),
   );
 }
@@ -54,10 +55,12 @@ function liveDetails(session, state) {
   const model = modelName(state, session);
   const usage = session.context;
   const turns = plural(session.turns, 'turn');
+  const agent = shownHarness(state, session);
   return [
     make(
       'span',
       { class: 'card-meta' },
+      agent === null ? null : make('span', { class: 'chip' }, revealInvisible(agent)),
       model === null ? null : make('span', null, revealInvisible(model)),
       make('span', null, MODE_LABELS[session.permissionMode] ?? session.permissionMode),
       branchLabel(session.gitBranch),
@@ -83,19 +86,6 @@ function contextGauge(usage) {
       reading: { percent: usage.percentage, level: meterLevel(usage.percentage), label },
     }),
   );
-}
-
-/**
- * @param {PastSession} item
- * @param {AppState} state
- * @returns {string|null} the agent the session ran on, named only when the server offers several
- */
-function pastAgent(item, state) {
-  const harnesses = state.info?.harnesses ?? [];
-  if (harnesses.length < 2) {
-    return null;
-  }
-  return harnesses.find((harness) => harness.id === item.harness)?.label ?? item.harness;
 }
 
 /**
@@ -146,6 +136,7 @@ export function liveSignature(session, state, selected, now) {
     relativeTime(session.lastActivityAt, now),
     session.id === selected,
     state.attention.includes(session.id),
+    shownHarness(state, session),
     modelName(state, session),
     session.permissionMode,
     session.gitBranch,
@@ -166,7 +157,7 @@ export function liveSignature(session, state, selected, now) {
 export function pastSignature(item, state, selected, now) {
   return [
     item.title,
-    pastAgent(item, state),
+    shownHarness(state, item),
     relativeTime(item.lastModified, now),
     item.gitBranch,
     item.archived,
@@ -273,7 +264,7 @@ export function createRows({ onOpen, menuTrigger }) {
           ),
           make('span', { class: 'row-meta' }, relativeTime(item.lastModified, now)),
         ),
-        ...pastDetails(item, pastAgent(item, state)),
+        ...pastDetails(item, shownHarness(state, item)),
       ),
       menuTrigger(item.id, item.title, item),
     );

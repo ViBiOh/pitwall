@@ -22,6 +22,21 @@ const sessionsOf = (count) => `${count} ${count === 1 ? 'session' : 'sessions'}`
  */
 export function createCleanup({ history, liveIds, lock, onChange, log }) {
   /**
+   * @template T
+   * @param {string} sessionId
+   * @param {() => Promise<T>} work
+   * @returns {Promise<T>}
+   */
+  async function withLock(sessionId, work) {
+    const release = lock(sessionId);
+    try {
+      return await work();
+    } finally {
+      release();
+    }
+  }
+
+  /**
    * A session that changed in the last minutes may be open in a terminal, where deleting or
    * archiving it would pull it out from under the user, so only an explicit force goes on.
    * @param {string} sessionId
@@ -43,13 +58,10 @@ export function createCleanup({ history, liveIds, lock, onChange, log }) {
    * @param {'archive' | 'unarchive' | 'delete'} action
    * @param {boolean} force
    */
-  async function change(sessionId, action, force) {
-    const release = lock(sessionId);
-    try {
-      await perform(action, await find(sessionId, { force, action }));
-    } finally {
-      release();
-    }
+  function change(sessionId, action, force) {
+    return withLock(sessionId, async () =>
+      perform(action, await find(sessionId, { force, action })),
+    );
   }
 
   /**
@@ -90,13 +102,9 @@ export function createCleanup({ history, liveIds, lock, onChange, log }) {
      * @param {string} title
      */
     async rename(sessionId, title) {
-      const release = lock(sessionId);
-      try {
-        const session = await history.requirePast(sessionId);
-        await history.rename(session, title);
-      } finally {
-        release();
-      }
+      await withLock(sessionId, async () =>
+        history.rename(await history.requirePast(sessionId), title),
+      );
       log.info(`history rename: ${sessionsOf(1)}`);
       onChange();
     },
@@ -128,8 +136,7 @@ export function createCleanup({ history, liveIds, lock, onChange, log }) {
       const done = [];
       for (const session of dryRun ? [] : found) {
         try {
-          const release = lock(session.id);
-          try {
+          const performed = await withLock(session.id, async () => {
             // The listing may be minutes old, and the session may have been resumed since
             const current = await history.getPast(session.id);
             if (
@@ -137,12 +144,14 @@ export function createCleanup({ history, liveIds, lock, onChange, log }) {
               current.recentlyActive ||
               current.lastModified !== session.lastModified
             ) {
-              log.warn(`history ${action} skipped ${session.id}: it changed since the listing`);
-              continue;
+              return false;
             }
             await perform(action, session);
-          } finally {
-            release();
+            return true;
+          });
+          if (!performed) {
+            log.warn(`history ${action} skipped ${session.id}: it changed since the listing`);
+            continue;
           }
           done.push(session);
         } catch (err) {

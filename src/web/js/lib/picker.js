@@ -66,3 +66,12 @@ export function filterChoices(listed, query) {
   };
   return { favorites: listed.favorites.filter(matches), recent: listed.recent.filter(matches) };
 }
+
+/**
+ * @param {import('../../../protocol.js').HarnessInfo[]} harnesses what the server offers
+ * @param {string} chosen the harness id picked in the dialog, empty for none
+ * @returns {boolean} the harness takes a permission mode; one that is not chosen yet or unknown does
+ */
+export function chosenOffersModes(harnesses, chosen) {
+  return harnesses.find((harness) => harness.id === chosen)?.modes !== false;
+}

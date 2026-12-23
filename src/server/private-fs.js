@@ -3,7 +3,7 @@ import { join, relative, sep } from 'node:path';
 import { GROUP_OTHER_ACCESS, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from './constants.js';
 
 /** @typedef {import('node:fs').Stats} Stats */
-/** @typedef {{warn: (message: string) => void}} WarnLog */
+/** @typedef {Pick<import('./log.js').Logger, 'warn'>} WarnLog */
 
 const KINDS = {
   file: {

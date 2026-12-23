@@ -16,9 +16,11 @@
   --leading-ui: 1.4;
   --leading-body: 1.6;
   --leading-code: 1.5;
+  --leading-chip: 1.6;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
+  --space-0: 2px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -62,20 +64,20 @@
   --accent: #b85a35;
   --accent-text: #a34e2d;
   --accent-hover: #a34e2d;
-  --accent-soft: rgb(184 90 53 / 0.1);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --on-accent: #ffffff;
   --running: var(--accent);
   --running-text: var(--accent-text);
-  --running-soft: var(--accent-soft);
+  --running-soft: color-mix(in srgb, var(--running) 14%, transparent);
   --branch: color-mix(in srgb, #f05032 45%, var(--text-muted));
   --ok: #1f7a4d;
-  --ok-soft: color-mix(in srgb, var(--ok) 12%, transparent);
+  --ok-soft: color-mix(in srgb, var(--ok) 14%, transparent);
   --warn: #8a5a00;
-  --warn-soft: #fbf1dc;
+  --warn-soft: color-mix(in srgb, var(--warn) 14%, transparent);
   --danger: #b42323;
   --danger-hover: #9b1c1c;
   --on-danger: #ffffff;
-  --danger-soft: #fbeaea;
+  --danger-soft: color-mix(in srgb, var(--danger) 14%, transparent);
   --diff-add-bg: #e7f4ec;
   --diff-del-bg: #fbe9e9;
   --diff-add-mark: #1f7a4d;
@@ -117,15 +119,12 @@
     --accent: #e0825f;
     --accent-text: #e0825f;
     --accent-hover: #ea9475;
-    --accent-soft: rgb(224 130 95 / 0.14);
     --on-accent: #1a0f0a;
     --ok: #5fb98a;
     --warn: #d9a441;
-    --warn-soft: rgb(217 164 65 / 0.14);
     --danger: #ef6b6b;
     --danger-hover: #f48484;
     --on-danger: #1a0a0a;
-    --danger-soft: rgb(239 107 107 / 0.14);
     --diff-add-bg: rgb(95 185 138 / 0.13);
     --diff-del-bg: rgb(239 107 107 / 0.13);
     --diff-add-mark: #5fb98a;
@@ -234,6 +233,14 @@ textarea:disabled {
 
 .spacer {
   flex: 1;
+}
+
+/* The frame of what floats over the page: dialogs, popovers and menus */
+.surface {
+  border: 1px solid var(--border);
+  border-radius: var(--surface-radius, var(--radius-lg));
+  background: var(--bg-elev);
+  box-shadow: var(--shadow-2);
 }
 
 /* Buttons */
@@ -378,10 +385,15 @@ textarea:disabled {
   }
 }
 
-/* A tone colours whatever carries it: the dots, chips and badges read --tone and --tone-soft */
+/* A tone colours whatever carries it: dots, chips, badges, pills, banners and the tool results of a failure read --tone and --tone-soft */
 .tone-ok {
   --tone: var(--ok);
   --tone-soft: var(--ok-soft);
+}
+
+.tone-running {
+  --tone: var(--running-text);
+  --tone-soft: var(--running-soft);
 }
 
 .tone-warn {
@@ -389,17 +401,25 @@ textarea:disabled {
   --tone-soft: var(--warn-soft);
 }
 
-.tone-danger {
+.tone-danger,
+.tool-error .tool-result {
   --tone: var(--danger);
   --tone-soft: var(--danger-soft);
+}
+
+.chip,
+.badge,
+.pill,
+.shell-badge,
+.attachment-chip {
+  padding: 0 var(--space-2);
+  line-height: var(--leading-chip);
 }
 
 .chip,
 .badge {
   display: inline-block;
   font-size: var(--text-xs);
-  line-height: 1.6;
-  padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--tone-soft, var(--bg-hover));
   color: var(--tone, var(--text-muted));
@@ -602,27 +622,17 @@ textarea:disabled {
 }
 
 .dot-running {
-  background: var(--running);
   animation: pulse 1.6s var(--ease) infinite;
-}
-
-.dot-awaiting {
-  background: var(--warn);
-}
-
-.dot-failed {
-  background: var(--danger);
 }
 
 .dot-background {
   background: transparent;
-  box-shadow: inset 0 0 0 2px var(--running);
+  box-shadow: inset 0 0 0 2px var(--tone);
   animation: pulse 2.4s var(--ease) infinite;
 }
 
 .dot-unread {
   position: relative;
-  background: var(--ok);
 }
 
 .dot-unread::after {
@@ -630,7 +640,7 @@ textarea:disabled {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  box-shadow: 0 0 0 1px var(--ok);
+  box-shadow: 0 0 0 1px var(--tone);
   animation: ping 2.5s ease-out infinite;
 }
 
@@ -670,7 +680,7 @@ textarea:disabled {
 .project-filter {
   flex: 1;
   min-width: 0;
-  height: 30px;
+  height: var(--control-sm);
   border: 0;
   background: none;
   font-size: var(--text-sm);
@@ -823,10 +833,7 @@ textarea:disabled {
   z-index: var(--z-menu);
   min-width: 168px;
   padding: var(--space-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow-2);
+  --surface-radius: var(--radius-md);
   animation: fade var(--duration-fast) var(--ease);
 }
 
@@ -835,7 +842,7 @@ textarea:disabled {
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  min-height: 32px;
+  min-height: var(--control-md);
   padding: 0 var(--space-3);
   border: 0;
   border-radius: var(--radius-sm);
@@ -847,10 +854,6 @@ textarea:disabled {
 .menu-item:hover,
 .menu-item:focus-visible {
   background: var(--bg-hover);
-}
-
-.menu-danger {
-  color: var(--danger);
 }
 
 .project-head {
@@ -938,7 +941,7 @@ textarea:disabled {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-0);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
@@ -1001,20 +1004,6 @@ textarea:disabled {
   gap: var(--space-2);
 }
 
-.conn-open {
-  background: var(--ok);
-}
-
-.conn-reconnecting,
-.conn-connecting {
-  background: var(--warn);
-}
-
-.conn-unauthorized,
-.conn-refused {
-  background: var(--danger);
-}
-
 .connection-banner {
   display: flex;
   align-items: center;
@@ -1022,8 +1011,8 @@ textarea:disabled {
   gap: var(--space-3);
   flex: none;
   padding: var(--space-2) var(--space-4);
-  background: var(--warn-soft);
-  color: var(--warn);
+  background: var(--tone-soft);
+  color: var(--tone);
   font-size: var(--text-sm);
 }
 
@@ -1119,7 +1108,7 @@ textarea:disabled {
   font-weight: var(--weight-semibold);
 }
 
-.title-error {
+.title-form .title-error {
   font-size: var(--text-xs);
 }
 
@@ -1132,20 +1121,11 @@ textarea:disabled {
   flex: none;
   width: 56px;
   height: var(--space-5);
-  accent-color: var(--ok);
+  accent-color: var(--tone, var(--ok));
   cursor: help;
 }
 
-.meter[data-level='warn'] {
-  accent-color: var(--warn);
-}
-
-.meter[data-level='danger'] {
-  accent-color: var(--danger);
-}
-
-/* The icon sits inside the box of its select, which leaves it room */
-/* A select is as wide as its longest option: it shrinks with its box, down to the icon, the arrow and a few letters, instead of spilling over its neighbours */
+/* The icon sits inside the box of its select, which leaves it room. A select is as wide as its longest option: it shrinks with its box, down to the icon, the arrow and a few letters, instead of spilling over its neighbours */
 .choice {
   --choice-icon-size: 16px;
   position: relative;
@@ -1165,14 +1145,18 @@ textarea:disabled {
   text-overflow: ellipsis;
 }
 
+.choice-icon,
+.chip-icon {
+  background-color: currentColor;
+  mask: var(--choice-icon) center / contain no-repeat;
+}
+
 .choice-icon {
   position: absolute;
   left: var(--space-2);
   width: var(--choice-icon-size);
   height: var(--choice-icon-size);
   color: var(--text-muted);
-  background-color: currentColor;
-  mask: var(--choice-icon) center / contain no-repeat;
   pointer-events: none;
 }
 
@@ -1191,8 +1175,6 @@ textarea:disabled {
   width: 12px;
   height: 12px;
   flex: none;
-  background-color: currentColor;
-  mask: var(--choice-icon) center / contain no-repeat;
 }
 
 .choice-icon-model {
@@ -1218,29 +1200,16 @@ textarea:disabled {
   flex: none;
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
-  padding: 2px var(--space-3);
   border-radius: var(--radius-pill);
-  background: var(--bg-hover);
-  color: var(--text-muted);
+  background: var(--tone-soft, var(--bg-hover));
+  color: var(--tone, var(--text-muted));
 }
 
 .pill-running {
-  background: var(--running-soft);
-  color: var(--running-text);
   animation: pulse 1.6s var(--ease) infinite;
 }
 
-.pill-awaiting {
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-
-.pill-failed {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.pill-background {
+.pill-button {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -1249,8 +1218,8 @@ textarea:disabled {
   transition: background var(--duration-fast) var(--ease);
 }
 
-.pill-background:hover,
-.pill-background[aria-expanded='true'] {
+.pill-button:hover,
+.pill-button[aria-expanded='true'] {
   background: var(--border);
 }
 
@@ -1273,10 +1242,6 @@ textarea:disabled {
   max-height: min(60vh, 480px);
   overflow-y: auto;
   padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow-2);
   animation: fade var(--duration) var(--ease);
 }
 
@@ -1372,7 +1337,7 @@ textarea:disabled {
 }
 
 .mode-select {
-  height: 32px;
+  height: var(--control-md);
   padding: 0 var(--space-2);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -1417,6 +1382,12 @@ textarea:disabled {
   color: var(--text-faint);
 }
 
+/* Extensions write notices of several lines, holding addresses wider than the transcript */
+.notice {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .turn-background::before {
   content: '·';
   margin: 0 var(--space-2);
@@ -1440,19 +1411,8 @@ textarea:disabled {
   animation: pulse 1.2s var(--ease) infinite;
 }
 
-/* Extensions write notices of several lines, holding addresses wider than the transcript */
-.notice {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
 .notice-warn {
   color: var(--warn);
-}
-
-.notice-error,
-.turn-error {
-  color: var(--danger);
 }
 
 .new-pill {
@@ -1557,10 +1517,6 @@ textarea:disabled {
   overflow-wrap: anywhere;
 }
 
-.shell-stderr {
-  color: var(--danger);
-}
-
 .shell-meta {
   display: flex;
   align-items: center;
@@ -1574,7 +1530,7 @@ textarea:disabled {
   display: inline-block;
   width: 7px;
   height: 1em;
-  margin-left: 2px;
+  margin-left: var(--space-0);
   vertical-align: text-bottom;
   background: var(--accent);
   animation: pulse 1s var(--ease) infinite;
@@ -1728,7 +1684,7 @@ textarea:disabled {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  min-height: 32px;
+  min-height: var(--control-sm);
   padding: 0 var(--space-2) 0 var(--space-3);
   border-bottom: 1px solid var(--border);
   font-size: var(--text-xs);
@@ -1857,27 +1813,10 @@ textarea:disabled {
 .tool-status {
   display: inline-flex;
   flex: none;
-  color: var(--text-muted);
-}
-
-.status-done {
-  color: var(--ok);
-}
-
-.status-error {
-  color: var(--danger);
-}
-
-.status-awaiting {
-  color: var(--warn);
-}
-
-.status-running {
-  color: var(--running-text);
+  color: var(--tone, var(--text-muted));
 }
 
 .status-background {
-  color: var(--running-text);
   animation: pulse 2.4s var(--ease) infinite;
 }
 
@@ -1951,8 +1890,8 @@ textarea:disabled {
 }
 
 .tool-error .tool-result {
-  border-color: var(--danger);
-  background: var(--danger-soft);
+  border-color: var(--tone);
+  background: var(--tone-soft);
 }
 
 .tool-path {
@@ -2047,7 +1986,7 @@ textarea:disabled {
 }
 
 .diff-gap {
-  padding: 2px var(--space-3);
+  padding: var(--space-0) var(--space-3);
   background: var(--bg-sunken);
   color: var(--text-faint);
   font-size: var(--text-xs);
@@ -2163,15 +2102,10 @@ textarea:disabled {
 .perm-warning {
   padding: var(--space-3);
   border-radius: var(--radius-sm);
-  background: var(--danger-soft);
-  color: var(--danger);
+  background: var(--tone-soft);
+  color: var(--tone);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
-}
-
-.perm-error {
-  color: var(--danger);
-  font-size: var(--text-sm);
 }
 
 .question {
@@ -2223,7 +2157,7 @@ textarea:disabled {
 .option-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0);
   min-width: 0;
 }
 
@@ -2257,8 +2191,8 @@ textarea:disabled {
   margin-bottom: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
-  background: var(--warn-soft);
-  color: var(--warn);
+  background: var(--tone-soft);
+  color: var(--tone);
   font-size: var(--text-sm);
 }
 
@@ -2292,7 +2226,6 @@ textarea:disabled {
   align-items: center;
   gap: var(--space-1);
   margin: var(--space-2) var(--space-3) 0;
-  padding: 2px var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-text);
@@ -2309,10 +2242,6 @@ textarea:disabled {
   max-height: min(40vh, 320px);
   overflow-y: auto;
   padding: var(--space-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow-2);
 }
 
 .command-list {
@@ -2321,7 +2250,7 @@ textarea:disabled {
 
 .command-option {
   display: grid;
-  gap: 2px;
+  gap: var(--space-0);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -2505,12 +2434,10 @@ textarea:disabled {
 }
 
 .attachment-chip {
-  padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--bg-hover);
   color: var(--text-muted);
   font-size: var(--text-xs);
-  line-height: 1.6;
   white-space: nowrap;
 }
 
@@ -2556,10 +2483,6 @@ button.attachment-chip:hover {
   max-height: var(--dialog-max-height);
   padding: var(--space-5);
   overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow-2);
 }
 
 .dialog-head {
@@ -2572,9 +2495,18 @@ button.attachment-chip:hover {
   font-size: var(--text-lg);
 }
 
-.dialog-error {
-  color: var(--danger);
+.error-text {
   font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.error-text,
+.turn-error,
+.notice-error,
+.shell-stderr,
+.cleanup-count.is-error,
+.menu-danger {
+  color: var(--danger);
 }
 
 .dialog-actions {
@@ -2867,10 +2799,6 @@ button.attachment-chip:hover {
   font-weight: var(--weight-medium);
 }
 
-.cleanup-count.is-error {
-  color: var(--danger);
-}
-
 /* Activity */
 .activity {
   display: flex;
@@ -2909,7 +2837,7 @@ button.attachment-chip:hover {
 }
 
 .activity-search {
-  height: 32px;
+  height: var(--control-md);
   padding: 0 var(--space-3);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -3049,10 +2977,6 @@ button.attachment-chip:hover {
   gap: var(--space-4);
   width: min(420px, 100%);
   padding: var(--space-6);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow-2);
 }
 
 .login-mark {
@@ -3079,11 +3003,6 @@ button.attachment-chip:hover {
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
   color: var(--text-muted);
-}
-
-.login-error {
-  color: var(--danger);
-  font-size: var(--text-sm);
 }
 
 .login-hint {
@@ -3157,10 +3076,6 @@ button.attachment-chip:hover {
 
 /* Shared by the themes of /themes.css, which only set the custom properties */
 :root[data-theme]:where(:not([data-theme='default'])) {
-  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
-  --running-soft: color-mix(in srgb, var(--running) 16%, transparent);
-  --warn-soft: color-mix(in srgb, var(--warn) 14%, transparent);
-  --danger-soft: color-mix(in srgb, var(--danger) 14%, transparent);
   --diff-add-bg: color-mix(in srgb, var(--ok) 13%, transparent);
   --diff-del-bg: color-mix(in srgb, var(--danger) 13%, transparent);
   --diff-add-mark: var(--ok);
@@ -3225,7 +3140,6 @@ button.attachment-chip:hover {
   animation: fade var(--duration) var(--ease);
 }
 
-/* Responsive */
 .toast-action {
   flex: none;
   padding: 0;
@@ -3243,6 +3157,7 @@ button.attachment-chip:hover {
     0 0 0 4px var(--bg);
 }
 
+/* Responsive */
 @media (max-width: 899px) {
   .app {
     grid-template-columns: minmax(0, 1fr);
@@ -3312,6 +3227,7 @@ button.attachment-chip:hover {
   .danger,
   .icon-button,
   .row-button,
+  .menu-item,
   .mode-select {
     min-height: var(--tap);
   }
@@ -3367,19 +3283,6 @@ a.secondary {
   align-self: flex-start;
 }
 
-.pill-mcp {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  border: 0;
-  cursor: pointer;
-}
-
-.pill-mcp:hover,
-.pill-mcp[aria-expanded='true'] {
-  background: var(--border);
-}
-
 .mcp-summary {
   margin-bottom: var(--space-3);
   font-size: var(--text-sm);
@@ -3415,14 +3318,8 @@ a.secondary {
   font-weight: var(--weight-medium);
 }
 
-.mcp-meta,
-.mcp-error {
+.mcp-meta {
   font-size: var(--text-sm);
-}
-
-.mcp-error {
-  color: var(--danger);
-  overflow-wrap: anywhere;
 }
 
 .mcp-actions {

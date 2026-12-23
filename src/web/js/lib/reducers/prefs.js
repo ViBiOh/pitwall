@@ -35,7 +35,7 @@ export function reducePrefs(state, action) {
       return { ...state, theme: action.value };
     case 'folded/changed':
       return { ...state, folded: action.value };
-    case 'sidebar/resized': {
+    case 'sidebarWidth/changed': {
       const width = clampSidebarWidth(action.value);
       return width === state.sidebarWidth ? state : { ...state, sidebarWidth: width };
     }

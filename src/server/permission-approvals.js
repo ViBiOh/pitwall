@@ -1,3 +1,5 @@
+import { isRecord } from './record.js';
+
 /**
  * An approval is for one exact call of one agent: key order inside objects does not matter, the
  * order of array items does.
@@ -7,7 +9,7 @@
  */
 const fingerprint = (toolName, input, agentId) =>
   `${agentId ?? ''}\0${toolName}\0${JSON.stringify(input ?? {}, (_key, value) =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
+    isRecord(value)
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
       : value,
   )}`;

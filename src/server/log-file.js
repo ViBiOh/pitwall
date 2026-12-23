@@ -14,7 +14,7 @@ import {
   LOG_FILE_RETRY_MS,
   PRIVATE_FILE_MODE,
 } from './constants.js';
-import { isErrno } from './errors.js';
+import { isMissing } from './errors.js';
 import { assertOwned, isExposed } from './private-fs.js';
 
 // O_NOFOLLOW: a planted symlink cannot redirect the log somewhere else
@@ -49,7 +49,7 @@ function rotate(path, keep) {
     try {
       renameSync(index === 1 ? path : `${path}.${index - 1}`, `${path}.${index}`);
     } catch (err) {
-      if (!isErrno(err, 'ENOENT')) {
+      if (!isMissing(err)) {
         throw err;
       }
     }

@@ -1,5 +1,11 @@
 import { HTTP_STATUS, MAX_LOGIN_BODY_BYTES } from './constants.js';
-import { forbiddenOrigin, HttpError, methodNotAllowed, rateLimited } from './errors.js';
+import {
+  forbiddenOrigin,
+  HttpError,
+  invalidCode,
+  methodNotAllowed,
+  rateLimited,
+} from './errors.js';
 import { readJsonBody, sendJson } from './http.js';
 import { consumeLoginCode } from './login-codes.js';
 import { createLoginThrottle } from './login-throttle.js';
@@ -28,10 +34,7 @@ export function createLogin({ stateDir, token, now }) {
     try {
       const { code } = parseLogin(await readJsonBody(req, { limit: MAX_LOGIN_BODY_BYTES }));
       if (!(await consumeLoginCode(stateDir, code, { now }))) {
-        throw new HttpError(
-          'invalid_code',
-          'This login link was already used or has expired; run `make url` for a new one',
-        );
+        throw invalidCode();
       }
     } catch (err) {
       // Every refused body feeds the throttle, but a fault of the server says nothing about a guess

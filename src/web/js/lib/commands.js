@@ -77,9 +77,9 @@ export function completeCommand(text, name) {
 }
 
 /**
- * A message that starts with `!` is a shell command, run on the host instead of sent to Claude.
+ * A message that starts with `!` is a shell command, run on the host instead of sent to the agent.
  * @param {string} text the message as typed
- * @returns {string|null} the command without the `!`, trimmed; null for a message to Claude
+ * @returns {string|null} the command without the `!`, trimmed; null for a message to the agent
  */
 export function shellCommandOf(text) {
   return text.startsWith('!') ? text.slice(1).trim() : null;

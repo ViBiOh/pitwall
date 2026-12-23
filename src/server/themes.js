@@ -2,7 +2,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CSS_CONTENT_TYPE, SVG_CONTENT_TYPE, toStaticFile } from './static.js';
 import { WAKE_WORD_MAX_CHARS, WAKE_WORD_MIN_CHARS } from './constants.js';
-import { isErrno } from './errors.js';
+import { isMissing } from './errors.js';
 import { isRecord } from './record.js';
 import { keyframesCss, cssBlock, THEME_NAME_RE } from './theme-css.js';
 
@@ -119,7 +119,7 @@ function parseTheme(where, themeId, content, taken) {
 export async function loadThemes(webRoot) {
   const dir = join(webRoot, THEMES_DIR);
   const folders = await readdir(dir, { withFileTypes: true }).catch((err) => {
-    if (isErrno(err, 'ENOENT')) {
+    if (isMissing(err)) {
       return [];
     }
     throw err;

@@ -17,7 +17,7 @@ import { createScrubber } from './scrub.js';
 import { createSessionBranch } from './session-branch.js';
 import { createSessionModels } from './session-models.js';
 import { createSessionTurns } from './session-turns.js';
-import { shortId } from './text.js';
+import { cleanText, clipText, shortId } from './text.js';
 import { createTrace } from './trace.js';
 
 /** @typedef {import('./harness.js').Harness} Harness */
@@ -33,11 +33,9 @@ import { createTrace } from './trace.js';
 /** @typedef {import('../protocol.js').ModelOption} ModelOption */
 /** @typedef {import('../protocol.js').Skill} Skill */
 
-/** @param {string} text */
-const toTitle = (text) => text.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX_CHARS);
-
 export class LiveSession {
-  #log;
+  #events;
+  #logger;
   #now;
   #onChange;
   /** @type {import('./listeners.js').Listeners<[ProgressData]>} */
@@ -124,13 +122,13 @@ export class LiveSession {
     this.id = sessionId;
     this.cwd = cwd;
     this.#harness = harness;
-    this.trace = createTrace({ now, secrets });
     this.#scrub = createScrubber(secrets);
+    this.trace = createTrace({ now, scrub: this.#scrub });
     this.#outbox = createOutbox({
       runner: createShell({ env, cwd, scrub: this.#scrub }),
-      append: (event) => this.#log.append(event),
+      append: (event) => this.#events.append(event),
       deliver: (uuid, content) => this.#deliver(uuid, content),
-      claudeIdle: () =>
+      agentIdle: () =>
         !this.#closing && !this.#failed && !this.#turns.isBusy(this.broker.pendingCount()),
       onChange: () => this.#onChange(),
       onActivity: () => this.#touch(),
@@ -149,13 +147,14 @@ export class LiveSession {
     this.createdAt = now();
     this.#lastActivityAt = this.createdAt;
     this.#lastTurnEndAt = this.createdAt;
-    this.#log = new EventLog({
+    this.#logger = log;
+    this.#events = new EventLog({
       maxEvents: EVENT_LOG_MAX_EVENTS,
       maxBytes: EVENT_LOG_MAX_BYTES,
       now,
     });
     this.broker = createPermissionBroker({
-      emit: (event) => this.#log.append(event),
+      emit: (event) => this.#events.append(event),
       onChange: () => {
         this.#touch();
         // A command held back by a request waits for its answer
@@ -193,10 +192,10 @@ export class LiveSession {
     });
     this.mcp = this.#connection.mcp;
     for (const event of prefill?.events ?? []) {
-      this.#log.append(event);
+      this.#events.append(event);
     }
-    if (prefill) {
-      this.#log.append({ type: 'notice', level: 'info', text: 'Resumed session' });
+    if (resume) {
+      this.#events.append({ type: 'notice', level: 'info', text: 'Resumed session' });
     }
     this.#models.start();
     this.#refreshQuota();
@@ -209,13 +208,13 @@ export class LiveSession {
       this.close();
       throw err;
     }
-    void this.#pump(log);
+    void this.#pump();
     void this.#branch.refresh();
     void this.#models.readStartModel();
   }
 
   get log() {
-    return this.#log;
+    return this.#events;
   }
 
   get failed() {
@@ -250,7 +249,7 @@ export class LiveSession {
   }
 
   get trimmed() {
-    return this.#log.evictedThrough > 0 || this.#prefillTrimmed;
+    return this.#events.evictedThrough > 0 || this.#prefillTrimmed;
   }
 
   /** @returns {SessionSummary} */
@@ -258,7 +257,7 @@ export class LiveSession {
     return {
       id: this.id,
       sdkSessionId: this.#sdkSessionId,
-      harness: this.#harness.info.id,
+      harness: this.harness,
       cwd: this.cwd,
       title: this.#title,
       started: this.#started,
@@ -329,17 +328,17 @@ export class LiveSession {
     const uuid = randomUUID();
     this.#started = true;
     if (!this.#titled) {
-      const title = toTitle(shell ? `!${text}` : text);
+      const title = cleanText(shell ? `!${text}` : text, TITLE_MAX_CHARS);
       if (title !== '') {
         this.#title = title;
         this.#titled = true;
       }
     }
     if (shell) {
-      this.#log.append({ type: 'shell', uuid, command: text });
+      this.#events.append({ type: 'shell', uuid, command: text });
       this.#outbox.holdShell(uuid, text);
     } else {
-      this.#log.append({
+      this.#events.append({
         type: 'user',
         uuid,
         text,
@@ -358,14 +357,14 @@ export class LiveSession {
    * interrupt it never needed would label a later, unrelated failure as interrupted.
    */
   async interrupt() {
-    const claudeBusy = this.#turns.isBusy(this.broker.pendingCount());
-    if (this.#failed || (!claudeBusy && !this.#outbox.running && this.#outbox.heldCount === 0)) {
+    const agentBusy = this.#turns.isBusy(this.broker.pendingCount());
+    if (this.#failed || (!agentBusy && !this.#outbox.running && this.#outbox.heldCount === 0)) {
       return;
     }
     let dropped = this.#outbox.cancelAll();
     /** @type {string[]} */
     let cancelled = [];
-    if (claudeBusy) {
+    if (agentBusy) {
       this.#turns.requestInterrupt();
       this.broker.cancelAll();
       try {
@@ -378,7 +377,7 @@ export class LiveSession {
       }
     }
     const plural = dropped === 1 ? '' : 's';
-    this.#log.append({
+    this.#events.append({
       type: 'notice',
       level: 'info',
       text: dropped > 0 ? `Interrupted, ${dropped} queued message${plural} dropped` : 'Interrupted',
@@ -413,8 +412,11 @@ export class LiveSession {
    */
   async setMode(mode) {
     this.assertLive();
-    const reported = await this.#orReject('mode_rejected', 'permission mode', () =>
-      this.#connection.setMode(mode),
+    if (!this.#harness.info.modes) {
+      throw new DomainError('mode_rejected', `${this.#harness.info.label} has no permission modes`);
+    }
+    const reported = await this.#orReject('mode_rejected', 'permission mode', async () =>
+      this.#connection.setMode?.(mode),
     );
     this.#mode = asPermissionMode(reported) ?? mode;
     // An approval was given for the previous mode
@@ -429,6 +431,7 @@ export class LiveSession {
    * @param {string} title
    */
   async rename(title) {
+    // A failed session is renamed in its transcript, which is why it is not refused as by assertLive
     this.#assertOpen();
     if (!this.#failed && this.#connection.canRename) {
       await this.#connection.rename(title, this.transcriptId);
@@ -443,8 +446,8 @@ export class LiveSession {
   /** @returns {import('./live-list.js').LiveEntry} */
   liveEntry() {
     return {
-      id: this.#sdkSessionId ?? this.id,
-      harness: this.#harness.info.id,
+      id: this.transcriptId,
+      harness: this.harness,
       cwd: this.cwd,
       title: this.#title,
       permissionMode: this.#mode,
@@ -529,8 +532,7 @@ export class LiveSession {
     this.#onChange();
   }
 
-  /** @param {Logger} log */
-  async #pump(log) {
+  async #pump() {
     try {
       for await (const read of this.#connection.messages) {
         try {
@@ -538,10 +540,7 @@ export class LiveSession {
             this.#apply(output);
           }
         } catch (err) {
-          const reason = this.#scrub(errorMessage(err));
-          log.warn(
-            `session ${shortId(this.id)} could not handle a message: ${reason.slice(0, LOG_REASON_MAX_CHARS)}`,
-          );
+          this.#warn('could not handle a message', err);
           this.#traceFailure('message handling failed', err);
         }
       }
@@ -550,8 +549,7 @@ export class LiveSession {
       if (this.#closing) {
         return;
       }
-      const reason = this.#scrub(errorMessage(err));
-      log.warn(`session ${shortId(this.id)} failed: ${reason.slice(0, LOG_REASON_MAX_CHARS)}`);
+      const reason = this.#warn('failed', err);
       this.trace.add('error', 'session failed', reason);
       this.#fail(reason);
     }
@@ -563,7 +561,7 @@ export class LiveSession {
       case 'event': {
         const turnEnd = output.event.type === 'turn_end';
         const interrupted = turnEnd && this.#turns.takeInterrupted();
-        this.#log.append(
+        this.#events.append(
           interrupted ? { ...output.event, ok: false, subtype: 'interrupted' } : output.event,
         );
         if (turnEnd) {
@@ -661,6 +659,19 @@ export class LiveSession {
     }
   }
 
+  /**
+   * @param {string} what
+   * @param {unknown} err
+   * @returns {string} the scrubbed reason
+   */
+  #warn(what, err) {
+    const reason = this.#scrub(errorMessage(err));
+    this.#logger.warn(
+      `session ${shortId(this.id)} ${what}: ${clipText(reason, LOG_REASON_MAX_CHARS)}`,
+    );
+    return reason;
+  }
+
   /** @param {string} message */
   #fail(message) {
     if (this.#closing || this.#failed) {
@@ -669,7 +680,7 @@ export class LiveSession {
     this.#failed = true;
     this.#error = message;
     this.#outbox.fail();
-    this.#log.append({ type: 'notice', level: 'error', text: message });
+    this.#events.append({ type: 'notice', level: 'error', text: message });
     this.broker.cancelAll();
     this.#connection.close();
     if (this.#tasks.length > 0) {

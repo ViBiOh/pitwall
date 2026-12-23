@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
-import { fakeEvent, installDom, one } from './dom.js';
+import { fakeEvent, installDom, one, toneOf } from './dom.js';
 
 installDom();
 const { iconButton } = await import('../../../src/web/js/ui/buttons.js');
-const { createBusy, createTicket } = await import('../../../src/web/js/ui/guards.js');
+const { createBusy } = await import('../../../src/web/js/ui/guards.js');
 const { arrowTarget } = await import('../../../src/web/js/ui/listbox.js');
 const { meter, setMeter } = await import('../../../src/web/js/ui/meter.js');
 const { createPopover } = await import('../../../src/web/js/ui/popover.js');
@@ -54,27 +54,16 @@ describe('meter', () => {
   it('caps the value and states its level and label', () => {
     const node = meter({
       className: 'quota-meter',
-      reading: { percent: 140, level: 'high', label: 'Over' },
+      reading: { percent: 140, level: 'danger', label: 'Over' },
     });
-    assert.equal(node.getAttribute('class'), 'meter quota-meter');
+    assert.equal(node.getAttribute('class'), 'meter quota-meter tone-danger');
     assert.equal(Number(node.value), 100);
-    assert.equal(node.dataset.level, 'high');
+    assert.deepEqual([toneOf(node), node.dataset.level], ['danger', 'danger']);
     assert.equal(node.getAttribute('aria-label'), 'Over');
-    setMeter(node, { percent: 20, level: 'low', label: 'Fine' });
+    setMeter(node, { percent: 20, level: 'ok', label: 'Fine' });
     assert.equal(Number(node.value), 20);
-    assert.equal(node.dataset.level, 'low');
-  });
-});
-
-describe('createTicket', () => {
-  it('makes an earlier ticket stale once another begins or the ticket is cancelled', () => {
-    const ticket = createTicket();
-    const first = ticket.begin();
-    assert.equal(ticket.isStale(first), false);
-    const second = ticket.begin();
-    assert.equal(ticket.isStale(first), true);
-    ticket.cancel();
-    assert.equal(ticket.isStale(second), true);
+    assert.equal(toneOf(node), 'ok');
+    assert.equal(node.getAttribute('class'), 'meter quota-meter tone-ok');
   });
 });
 

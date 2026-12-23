@@ -39,7 +39,7 @@ function parseFile(text, home) {
  * @param {string[]} options.flags
  * @param {Record<string, string | undefined>} options.env
  * @param {{resolve: (path: string) => Promise<string | null>, path: string}} options.root
- * @param {{warn: (message: string) => void}} options.log
+ * @param {Pick<import('./log.js').Logger, 'warn'>} options.log
  * @returns {Promise<Favorite[]>}
  */
 export async function loadFavorites({ flags, env, root, log }) {

@@ -46,7 +46,9 @@ export function filterTrace(entries, { kinds, text }) {
  * @returns {Record<TraceKind, number>}
  */
 export function countKinds(entries) {
-  const counts = { sdk: 0, tool: 0, hook: 0, stderr: 0, error: 0 };
+  const counts = /** @type {Record<TraceKind, number>} */ (
+    Object.fromEntries(TRACE_KINDS.map((kind) => [kind, 0]))
+  );
   for (const entry of entries) {
     counts[entry.kind] += 1;
   }

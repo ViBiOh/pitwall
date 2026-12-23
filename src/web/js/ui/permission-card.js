@@ -1,8 +1,10 @@
-import { APPROVAL_GUARD_MS, IME_KEY_CODE, MIN_VISIBLE_RATIO } from '../constants.js';
+import { APPROVAL_GUARD_MS, MIN_VISIBLE_RATIO } from '../constants.js';
 import { revealInvisible, safeHref } from '../lib/format.js';
-import { openCwd } from '../lib/selectors.js';
+import { agentLabel, openCwd, openSessionId, openSummary } from '../lib/selectors.js';
 import { describeTool } from '../lib/tool-summary.js';
 import { isEditable, make, reconcile } from './dom.js';
+import { isPlainKey } from './keyboard.js';
+import { errorLine } from './overlay.js';
 import { renderMd } from './md.js';
 import { buildQuestion } from './permission-question.js';
 import { ALLOW_KEYS, ALT } from './platform.js';
@@ -17,6 +19,7 @@ import { detailView, flagViews } from './tool-card.js';
 /**
  * @typedef {object} CardDeps
  * @property {string} cwd
+ * @property {string} agent what the UI calls the agent of the session
  * @property {boolean} truncated the server cut the request short
  * @property {TextLimits|null} limits null before the server info arrives, when no request can be pending
  * @property {() => boolean} isGuarded true while the card list has just changed
@@ -69,7 +72,7 @@ function actionButton(label, action, variant, shortcut = null, rules = []) {
     make(
       'button',
       { type: 'button', class: variant, 'data-action': action },
-      make('span', { class: 'btn-label' }, label),
+      make('span', null, label),
       shortcut ? hint(shortcut) : null,
       rules.length > 0
         ? make(
@@ -85,6 +88,7 @@ function actionButton(label, action, variant, shortcut = null, rules = []) {
 /**
  * @typedef {object} CardParts what each kind of request fills in
  * @property {PermissionRequest} request
+ * @property {string} agent
  * @property {HTMLElement} body
  * @property {HTMLElement} actions
  * @property {HTMLElement} feedback
@@ -101,24 +105,20 @@ function actionButton(label, action, variant, shortcut = null, rules = []) {
 /**
  * @param {CardParts} parts
  */
-function addFeedbackField({ actions, feedback, submit, limits }) {
+function addFeedbackField({ actions, feedback, submit, limits, agent }) {
   const reveal = make('button', { type: 'button', class: 'link-button' }, 'Deny with feedback…');
   const input = /** @type {HTMLInputElement} */ (
     make('input', {
       type: 'text',
-      placeholder: 'Tell Claude what to do instead',
-      'aria-label': 'Feedback for Claude',
+      placeholder: `Tell ${agent} what to do instead`,
+      'aria-label': `Feedback for ${agent}`,
       maxlength: limits?.maxFeedbackChars,
       autocomplete: 'off',
     })
   );
   input.addEventListener('keydown', (event) => {
-    if (
-      event.key === 'Enter' &&
-      !event.repeat &&
-      !event.isComposing &&
-      event.keyCode !== IME_KEY_CODE
-    ) {
+    // A held Enter must not deny the next card as well
+    if (isPlainKey(event, 'Enter') && !event.repeat) {
       event.preventDefault();
       const message = input.value.trim();
       submit(message === '' ? { decision: 'deny' } : { decision: 'deny', message });
@@ -238,21 +238,21 @@ function addQuestions({ request, body, actions, deny, approvals, review, allowHa
     }),
   );
   approvals.push(submitButton);
-  deny.querySelector('.btn-label')?.replaceChildren('Skip');
   actions.append(deny, submitButton);
 }
 
 /**
  * @param {PermissionRequest} request
+ * @param {string} agent
  * @returns {string}
  */
-function titleOf(request) {
+function titleOf(request, agent) {
   const name = revealInvisible(request.displayName ?? request.toolName);
   /** @type {Record<PermissionRequest['kind'], string>} */
   const fallbackTitles = {
-    tool: `Claude wants to use ${name}`,
-    question: 'Claude has a question',
-    plan: 'Claude proposes a plan',
+    tool: `${agent} wants to use ${name}`,
+    question: `${agent} has a question`,
+    plan: `${agent} proposes a plan`,
     link: `${name} needs you to sign in`,
   };
   return revealInvisible(request.title ?? fallbackTitles[request.kind]);
@@ -260,7 +260,7 @@ function titleOf(request) {
 
 /** @returns {HTMLElement} an alert that stays hidden until a decision fails */
 function failureLine() {
-  return make('p', { class: 'perm-error', role: 'alert', hidden: true });
+  return errorLine();
 }
 
 /** @param {HTMLElement} line */
@@ -395,13 +395,13 @@ function settleCard({ card, request, title, warning, announce, deny, approvals, 
  * @returns {HTMLElement}
  */
 function buildCard(request, deps) {
-  const title = titleOf(request);
+  const title = titleOf(request, deps.agent);
   const rules = rulesOf(request);
   const body = make('div', { class: 'perm-body' });
   const actions = make('div', { class: 'perm-actions' });
   const feedback = make('div', { class: 'perm-feedback', hidden: true });
   const error = failureLine();
-  const warning = make('p', { class: 'perm-warning', role: 'alert', hidden: true });
+  const warning = make('p', { class: 'perm-warning tone-danger', role: 'alert', hidden: true });
   const announce = make('p', { class: 'sr-only', role: 'status' });
   const tool =
     request.kind === 'tool' ? describeTool(request.toolName, request.input, deps.cwd) : null;
@@ -421,7 +421,12 @@ function buildCard(request, deps) {
   const approvals = [];
   const submit = createSubmit({ card, error, request, deps, review, approvals });
 
-  const deny = actionButton(DENY_LABELS[request.kind], 'deny', 'secondary', `${ALT}D`);
+  const deny = actionButton(
+    request.kind === 'question' ? 'Skip' : DENY_LABELS[request.kind],
+    'deny',
+    'secondary',
+    `${ALT}D`,
+  );
   deny.addEventListener('click', () => submit({ decision: 'deny' }));
 
   /** @param {() => DecisionBody|null} build */
@@ -435,6 +440,7 @@ function buildCard(request, deps) {
   /** @type {CardParts} */
   const parts = {
     request,
+    agent: deps.agent,
     body,
     actions,
     feedback,
@@ -491,7 +497,7 @@ function buildFallbackCard(request, deps) {
     make(
       'p',
       { class: 'muted' },
-      'Claude is waiting on a decision. Deny it, or handle it in the terminal.',
+      `${deps.agent} is waiting on a decision. Deny it, or handle it in the terminal.`,
     ),
     error,
     make('div', { class: 'perm-actions' }, deny),
@@ -550,7 +556,7 @@ export function createPinned({ decide }) {
     /** @param {AppState} state */
     update(state) {
       const pending = pendingEntries(state);
-      const sessionId = state.route.view === 'session' ? state.route.id : '';
+      const sessionId = openSessionId(state) ?? '';
       entries = new Map(pending.map((entry) => [entry.request.requestId, entry]));
       element.hidden = pending.length === 0;
       const key = [...entries.keys()].join();
@@ -566,6 +572,7 @@ export function createPinned({ decide }) {
           const entry = /** @type {PermissionEntry} */ (entries.get(requestId));
           const deps = {
             cwd: openCwd(state) ?? state.info?.defaultCwd ?? '',
+            agent: agentLabel(state, openSummary(state)),
             truncated: entry.truncated,
             limits: state.info?.limits ?? null,
             isGuarded,

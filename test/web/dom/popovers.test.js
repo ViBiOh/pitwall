@@ -92,11 +92,21 @@ describe('terminal popover', () => {
 describe('compact popover', () => {
   it('leaves the text node alone while the label is unchanged', () => {
     const popover = createCompactPopover({ onConfirm: () => {} });
-    popover.update({ open: true, label: '72% of the context' });
+    popover.update({ open: true, label: '72% of the context', agent: 'pi' });
     const first = one(popover.el, '.compact-usage').childNodes[0];
-    popover.update({ open: true, label: '72% of the context' });
+    popover.update({ open: true, label: '72% of the context', agent: 'pi' });
     assert.equal(one(popover.el, '.compact-usage').childNodes[0], first);
-    popover.update({ open: true, label: '80% of the context' });
+    popover.update({ open: true, label: '80% of the context', agent: 'pi' });
     assert.equal(one(popover.el, '.compact-usage').textContent, '80% of the context');
+  });
+
+  it('names the agent of the session in its note', () => {
+    const popover = createCompactPopover({ onConfirm: () => {} });
+    popover.update({ open: true, label: '72% of the context', agent: 'pi' });
+    assert.ok(one(popover.el, '.popover-note').textContent.startsWith('pi replaces the history'));
+    popover.update({ open: true, label: '72% of the context', agent: 'Claude Code' });
+    assert.ok(
+      one(popover.el, '.popover-note').textContent.startsWith('Claude Code replaces the history'),
+    );
   });
 });

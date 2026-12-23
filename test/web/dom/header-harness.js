@@ -68,6 +68,7 @@ export function setupHeader() {
       onRenameEnd: () => calls.push('rename end'),
       onActivity: () => {},
       onCompact: (sessionId) => calls.push(`compact ${sessionId}`),
+      now: () => Date.now(),
       onStopTask: async (sessionId, taskId) => {
         calls.push(`stop ${sessionId} ${taskId}`);
         return true;

@@ -81,20 +81,23 @@ export function createQuota({ onChange }) {
 
   async function run() {
     reading = true;
-    while (pending !== null) {
-      const read = pending;
-      pending = null;
-      const usage = await read();
-      if (usage === null) {
-        continue;
+    try {
+      while (pending !== null) {
+        const read = pending;
+        pending = null;
+        const usage = await read();
+        if (usage === null) {
+          continue;
+        }
+        const next = toPlanQuota(usage);
+        if (JSON.stringify(next) !== JSON.stringify(quota)) {
+          quota = next;
+          onChange();
+        }
       }
-      const next = toPlanQuota(usage);
-      if (JSON.stringify(next) !== JSON.stringify(quota)) {
-        quota = next;
-        onChange();
-      }
+    } finally {
+      reading = false;
     }
-    reading = false;
   }
 
   return {

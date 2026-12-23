@@ -127,7 +127,7 @@ export function createSessionModels({
       try {
         start = await source.startModel();
       } catch (err) {
-        traceFailure('settings read failed', err);
+        traceFailure('start model read failed', err);
       }
       if (model !== null || halted()) {
         return;
@@ -140,14 +140,14 @@ export function createSessionModels({
     /**
      * The init report: what it carries replaces what was started with. The model list is asked
      * for again when the first ask failed.
-     * @param {{model?: string, effort?: string | null}} reported
+     * @param {{model?: string, effort?: string | null}} meta
      */
-    reported(reported) {
-      if (reported.model !== undefined) {
-        model = reported.model;
+    reported(meta) {
+      if (meta.model !== undefined) {
+        model = meta.model;
         guessed = false;
       }
-      effort = asEffort(reported.effort) ?? effort;
+      effort = asEffort(meta.effort) ?? effort;
     },
 
     ensureLoaded() {
@@ -156,9 +156,9 @@ export function createSessionModels({
       }
     },
 
-    /** @param {string} wantedModel a value of the models the agent offers */
-    assertOffered(wantedModel) {
-      if (!models.some((option) => option.value === wantedModel)) {
+    /** @param {string} value a value of the models the agent offers */
+    assertOffered(value) {
+      if (!models.some((option) => option.value === value)) {
         throw new DomainError('bad_request', `${label} does not offer that model here`);
       }
     },

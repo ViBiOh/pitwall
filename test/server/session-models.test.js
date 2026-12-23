@@ -186,7 +186,7 @@ test('before init, the model is the one Claude Code starts on, and init replaces
     assert.equal(summaryOf(session).model, shown, name);
     assert.equal(session.liveEntry().model, null, `${name}: a guess is not saved for a restart`);
     assert.equal(
-      session.trace.all().some((entry) => entry.title === 'settings read failed'),
+      session.trace.all().some((entry) => entry.title === 'start model read failed'),
       traced,
       name,
     );

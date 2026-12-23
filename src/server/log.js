@@ -1,4 +1,5 @@
 import { UNPRINTABLE_ALL_RE } from './constants.js';
+import { errorMessage } from './errors.js';
 
 /**
  * @typedef {object} Logger
@@ -44,4 +45,16 @@ export function createLogger({ debug = false, out = process.stderr, now = Date.n
     warn: writer('warn'),
     error: writer('error'),
   };
+}
+
+/**
+ * An error that nothing else handles: its message is an error line, and its stack a debug line.
+ * @param {Logger} log
+ * @param {(text: string) => string} scrub
+ * @param {string} what
+ * @param {unknown} err
+ */
+export function logFailure(log, scrub, what, err) {
+  log.error(`${what}: ${scrub(errorMessage(err))}`);
+  log.debug(scrub(err instanceof Error ? (err.stack ?? '') : ''));
 }

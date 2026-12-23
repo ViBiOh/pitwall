@@ -338,7 +338,7 @@ describe('transcript view updates', () => {
         {
           type: 'history/loaded',
           sessionId: 's1',
-          value: transcriptFromEvents('s1', notices(2), false, '/work'),
+          value: transcriptFromEvents('s1', notices(2), false, '/work', null),
         },
       ],
       withEvents(notices(2)),
@@ -400,7 +400,7 @@ describe('transcript view live region', () => {
           {
             type: 'history/loaded',
             sessionId: 'p9',
-            value: transcriptFromEvents('p9', notices(1), false, '/work'),
+            value: transcriptFromEvents('p9', notices(1), false, '/work', null),
           },
         ],
         running,
@@ -430,7 +430,7 @@ describe('transcript view live region', () => {
           {
             type: 'history/loaded',
             sessionId: 'p9',
-            value: transcriptFromEvents('p9', notices(1), false, '/work'),
+            value: transcriptFromEvents('p9', notices(1), false, '/work', null),
           },
         ],
         loading,

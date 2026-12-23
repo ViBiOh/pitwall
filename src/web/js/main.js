@@ -8,7 +8,6 @@ import { createFeed } from './lib/feed.js';
 import { recentlyActiveMessage } from './lib/format.js';
 import { createHistoryLoader } from './lib/history-loader.js';
 import { createMcpActions } from './lib/mcp-actions.js';
-import { createModeActions } from './lib/mode-actions.js';
 import { createPageSync } from './lib/page-sync.js';
 import { createPastActions } from './lib/past-actions.js';
 import { createPastLoader } from './lib/past-loader.js';
@@ -166,6 +165,14 @@ function forgetSessions(sessionIds) {
   }
 }
 
+function closeDialog() {
+  dispatch({ type: 'ui/dialog', value: null });
+}
+
+function endRename() {
+  dispatch({ type: 'ui/rename', sessionId: null });
+}
+
 async function refreshInfo() {
   try {
     dispatch({ type: 'info/refreshed', info: await api.info() });
@@ -179,12 +186,6 @@ function recentlyActiveText() {
   const { info } = store.getState();
   return info === null ? recentlyActiveMessage(null) : recentlyActiveMessage(info.limits.recentMs);
 }
-
-const modeActions = createModeActions({
-  applyToSession: (sessionId, mode) => api.setMode(sessionId, mode),
-  remember: rememberMode,
-  fail,
-});
 
 const sessionActions = createSessionActions({
   api,
@@ -236,8 +237,8 @@ const pastActions = createPastActions({
   refreshInfo,
   recentlyActiveText,
   forgetSessions,
-  closeDialog: () => dispatch({ type: 'ui/dialog', value: null }),
-  endRename: () => dispatch({ type: 'ui/rename', sessionId: null }),
+  closeDialog,
+  endRename,
 });
 
 const apiActions = createApiActions({
@@ -246,12 +247,12 @@ const apiActions = createApiActions({
   dispatch,
   navigate,
   resume: (sessionId) => actions.resume(sessionId),
+  rememberMode,
   fail,
 });
 
 /** @type {import('./ui/app.js').Actions} */
 const actions = {
-  ...modeActions,
   ...pastActions,
   ...apiActions,
   ...createMcpActions({ api, dispatch }),
@@ -284,7 +285,7 @@ const actions = {
   openCleanup: (cwd) => dispatch({ type: 'ui/dialog', value: { kind: 'cleanup', cwd } }),
   openImage: (sessionId, uuid, index, label) =>
     dispatch({ type: 'ui/dialog', value: { kind: 'image', sessionId, uuid, index, label } }),
-  closeDialog: () => dispatch({ type: 'ui/dialog', value: null }),
+  closeDialog,
   openSession: (sessionId) => navigate(`#/s/${sessionId}`),
   loadMore: () => pastLoader.load(true),
   retryStream: streams.restart,
@@ -318,7 +319,7 @@ const actions = {
       value: folded.includes(cwd) ? folded.filter((other) => other !== cwd) : [...folded, cwd],
     });
   },
-  resizeSidebar: (width) => dispatch({ type: 'sidebar/resized', value: width }),
+  resizeSidebar: (width) => dispatch({ type: 'sidebarWidth/changed', value: width }),
   saveSidebarWidth: settings.saveSidebarWidth,
   async toggleNotify() {
     dispatch({
@@ -333,7 +334,7 @@ const actions = {
     dispatch({ type: 'ui/rename', sessionId });
     navigate(`#/s/${sessionId}`);
   },
-  endRename: () => dispatch({ type: 'ui/rename', sessionId: null }),
+  endRename,
   async compact(sessionId) {
     actions.setPopover(null);
     await apiActions.compact(sessionId);
@@ -367,11 +368,7 @@ setCopySuccessHandler(() => app.announce('Copied'));
 
 /** @param {import('../../protocol.js').ServerInfo} info */
 function start(info) {
-  dispatch({
-    type: 'info/loaded',
-    info,
-    preferredMode: prefs.read(STORAGE_KEYS.mode),
-  });
+  dispatch({ type: 'info/loaded', info, preferredMode: prefs.read(STORAGE_KEYS.mode) });
   dispatch({ type: 'cwd/changed', value: prefs.read(STORAGE_KEYS.lastCwd) });
   prefs.write(STORAGE_KEYS.name, info.name);
   dispatch({ type: 'draft/restored', drafts: drafts.load() });

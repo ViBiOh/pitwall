@@ -1,31 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  DomainError,
+  bypassDisabled,
   forbiddenHost,
   forbiddenOrigin,
   HttpError,
   internalError,
+  invalidCode,
+  invalidJson,
+  isMissing,
   methodNotAllowed,
   notFound,
   payloadTooLarge,
   rateLimited,
   unauthorized,
+  unsupportedMediaType,
 } from '../../src/server/errors.js';
-
-test('a DomainError takes its status from its code', () => {
-  const cases = {
-    bad_request: 400,
-    not_found: 404,
-    session_busy: 409,
-    rate_limited: 429,
-    shutting_down: 503,
-  };
-  for (const [code, status] of Object.entries(cases)) {
-    const err = new DomainError(/** @type {any} */ (code), 'message');
-    assert.equal(err.status, status, code);
-  }
-});
 
 test('an HttpError takes its status from the domain and the HTTP layer codes alike', () => {
   const cases = {
@@ -60,6 +50,29 @@ test('the factories carry the wire status, code, message and headers', () => {
       unauthorized(),
       [401, 'unauthorized', 'Missing or invalid token', { 'WWW-Authenticate': 'Bearer' }],
     ],
+    invalidCode: [
+      invalidCode(),
+      [
+        401,
+        'invalid_code',
+        'This login link was already used or has expired; run `make url` for a new one',
+        {},
+      ],
+    ],
+    bypassDisabled: [
+      bypassDisabled(),
+      [
+        403,
+        'bypass_disabled',
+        'bypassPermissions requires starting the server with --allow-bypass',
+        {},
+      ],
+    ],
+    unsupportedMediaType: [
+      unsupportedMediaType(),
+      [415, 'unsupported_media_type', 'Content-Type must be application/json', {}],
+    ],
+    invalidJson: [invalidJson(), [400, 'invalid_json', 'Request body is not valid JSON', {}]],
     notFound: [notFound(), [404, 'not_found', 'Not found', {}]],
     internalError: [internalError(), [500, 'internal', 'Internal server error', {}]],
     payloadTooLarge: [
@@ -78,5 +91,16 @@ test('the factories carry the wire status, code, message and headers', () => {
   for (const [name, [err, expected]] of Object.entries(cases)) {
     const error = /** @type {HttpError} */ (err);
     assert.deepEqual([error.status, error.code, error.message, error.headers], expected, name);
+  }
+});
+
+test('isMissing is true only for an ENOENT error', () => {
+  const cases = {
+    missing: [Object.assign(new Error('gone'), { code: 'ENOENT' }), true],
+    'another errno': [Object.assign(new Error('denied'), { code: 'EACCES' }), false],
+    'not an error': [{ code: 'ENOENT' }, false],
+  };
+  for (const [name, [err, expected]] of Object.entries(cases)) {
+    assert.equal(isMissing(err), expected, name);
   }
 });

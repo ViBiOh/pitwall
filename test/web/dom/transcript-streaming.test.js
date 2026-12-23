@@ -3,7 +3,7 @@ import { beforeEach, describe, it, mock } from 'node:test';
 
 import { event, summary } from '../helpers/wire-events.js';
 import { all, installDom, one } from './dom.js';
-import { TWO_HARNESSES, run, sessionState } from './state.js';
+import { run, sessionState, withPi } from './state.js';
 import { calls, items, setupTranscriptView, view, withEvents } from './transcript-harness.js';
 
 installDom();
@@ -158,11 +158,8 @@ describe('transcript view streaming', () => {
 
   it('offers no fork when the harness of the session keeps no history', () => {
     const piSession = run(
-      [
-        { type: 'info/refreshed', info: TWO_HARNESSES },
-        { type: 'stream/sessions', sessions: [summary({ harness: 'pi' })] },
-      ],
-      sessionState(),
+      [{ type: 'stream/sessions', sessions: [summary({ harness: 'pi' })] }],
+      withPi(sessionState()),
     );
     view.update(
       withEvents(

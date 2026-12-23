@@ -10,6 +10,7 @@ import {
 } from '../constants.js';
 import { createSseParser } from '../lib/sse-parser.js';
 import { createTimer } from '../lib/timer.js';
+import { errorDetail } from './api.js';
 
 /** @typedef {import('../lib/sse-parser.js').SseFrame} SseFrame */
 /** @typedef {'connecting'|'open'|'reconnecting'|'unauthorized'|'refused'} StreamState refused means the server holds all the streams it allows */
@@ -32,9 +33,7 @@ function heartbeatOf(data) {
  */
 async function errorCodeOf(response) {
   try {
-    /** @type {any} */
-    const payload = await response.json();
-    return typeof payload?.error?.code === 'string' ? payload.error.code : null;
+    return errorDetail(await response.json()).code;
   } catch {
     return null;
   }

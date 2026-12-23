@@ -275,7 +275,7 @@ test('start prints the banner, serves requests and shuts down cleanly on SIGINT'
   assert.equal((await request(socketPath, { path: '/' })).status, 200);
   assert.match(
     ctx.stderr.text(),
-    /not passing to Claude Code: CLAUDECODE, CLAUDE_CODE_MESSAGING_TOKEN/,
+    /not passing to the agent: CLAUDECODE, CLAUDE_CODE_MESSAGING_TOKEN/,
   );
   assert.equal(ctx.stderr.text().includes(token), false);
   assert.equal(ctx.stderr.text().includes('secret'), false);
@@ -622,7 +622,7 @@ test('the server log goes to a private file that logfile prints', async (t) => {
   assert.equal(path, statePaths(stateDirOf(ctx.env)).log);
   await running.stop();
   const text = await readFile(path, 'utf8');
-  assert.match(text, /info not passing to Claude Code: CLAUDECODE\n/);
+  assert.match(text, /info not passing to the agent: CLAUDECODE\n/);
   assert.equal(text.includes(running.token), false);
   assert.equal(text.includes('debug'), false);
   assert.equal((await stat(path)).mode & 0o777, 0o600);
@@ -746,10 +746,7 @@ test('--env-deny keeps variables out of the environment Claude Code gets', async
   assert.equal(childEnv.KEPT, 'kept-value');
   assert.match(childEnv.CLAUDE_AGENT_SDK_CLIENT_APP, /^pitwall\/\d+\.\d+\.\d+$/);
   assert.equal(ctx.env.DENIED_ONE, 'first-secret-value');
-  assert.match(
-    ctx.stderr.text(),
-    /not passing to Claude Code: CLAUDECODE, DENIED_ONE, DENIED_TWO\n/,
-  );
+  assert.match(ctx.stderr.text(), /not passing to the agent: CLAUDECODE, DENIED_ONE, DENIED_TWO\n/);
   assert.equal(ctx.stderr.text().includes('secret-value'), false);
   await running.stop();
 });

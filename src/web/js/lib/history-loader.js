@@ -1,5 +1,7 @@
 import { HTTP_NOT_FOUND } from '../constants.js';
 import { explain, isApiError } from '../net/api.js';
+import { isLiveId } from './selectors.js';
+import { createTicket } from './ticket.js';
 import { transcriptFromEvents } from './transcript.js';
 
 /** @typedef {import('./state.js').AppState} AppState */
@@ -13,11 +15,23 @@ import { transcriptFromEvents } from './transcript.js';
  * @param {(action: Action) => void} deps.dispatch
  */
 export function createHistoryLoader({ historyOf, getState, dispatch }) {
+  /** @type {Map<string, ReturnType<typeof createTicket>>} */
+  const tickets = new Map();
+
   /** @param {string} sessionId */
   async function load(sessionId) {
+    let newest = tickets.get(sessionId);
+    if (newest === undefined) {
+      newest = createTicket();
+      tickets.set(sessionId, newest);
+    }
+    const ticket = newest.begin();
     dispatch({ type: 'history/loading', sessionId });
     try {
       const data = await historyOf(sessionId);
+      if (newest.isStale(ticket)) {
+        return;
+      }
       dispatch({
         type: 'history/loaded',
         sessionId,
@@ -30,6 +44,9 @@ export function createHistoryLoader({ historyOf, getState, dispatch }) {
         ),
       });
     } catch (err) {
+      if (newest.isStale(ticket)) {
+        return;
+      }
       const message = isApiError(err, { status: HTTP_NOT_FOUND })
         ? 'Session not found'
         : explain(err);
@@ -46,7 +63,7 @@ export function createHistoryLoader({ historyOf, getState, dispatch }) {
       if (route.view !== 'session' || state.snapshot !== 'seen') {
         return;
       }
-      const live = state.sessions.some((session) => session.id === route.id);
+      const live = isLiveId(state, route.id);
       if (!live && !state.history[route.id]) {
         load(route.id);
       }

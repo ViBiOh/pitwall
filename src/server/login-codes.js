@@ -1,15 +1,15 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   LOGIN_CODE_BYTES,
   LOGIN_CODE_TTL_MS,
   MAX_LOGIN_CODES,
-  PRIVATE_DIR_MODE,
   PRIVATE_FILE_MODE,
   RANDOM_ID_BYTES,
 } from './constants.js';
-import { isErrno } from './errors.js';
+import { isMissing } from './errors.js';
+import { ensurePrivateDir } from './private-fs.js';
 import { statePaths } from './state-paths.js';
 
 const USED_SUFFIX = '.used';
@@ -41,7 +41,7 @@ async function readExpiry(file) {
  */
 export async function mintLoginCode(stateDir, { now = Date.now } = {}) {
   const dir = statePaths(stateDir).loginCodes;
-  await mkdir(dir, { recursive: true, mode: PRIVATE_DIR_MODE });
+  await ensurePrivateDir(dir);
   const live = [];
   for (const name of await readdir(dir)) {
     if (name.endsWith(USED_SUFFIX)) {
@@ -80,7 +80,7 @@ export async function consumeLoginCode(stateDir, code, { now = Date.now } = {}) 
   try {
     await rename(file, claimed);
   } catch (err) {
-    if (isErrno(err, 'ENOENT')) {
+    if (isMissing(err)) {
       return false;
     }
     throw err;
@@ -100,7 +100,7 @@ async function removeLoginCodeFiles(stateDir, selected) {
   try {
     names = await readdir(dir);
   } catch (err) {
-    if (isErrno(err, 'ENOENT')) {
+    if (isMissing(err)) {
       return;
     }
     throw err;

@@ -112,9 +112,10 @@ export function buildQuestion(raw, onChange, maxChars) {
     question,
     answer() {
       const labels = inputs.filter((input) => input.checked).map((input) => input.value);
-      const free = other?.value.trim() ?? '';
+      const typed = other?.value ?? '';
+      const free = typed.trim();
       if (free !== '' && data.multiline === true) {
-        return /** @type {HTMLTextAreaElement} */ (other).value;
+        return typed;
       }
       if (free !== '') {
         return multi ? [...labels, free].join(', ') : free;

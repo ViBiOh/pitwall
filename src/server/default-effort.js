@@ -12,7 +12,7 @@ import { resolveDefaultSetting } from './default-setting.js';
  * @param {EffortLevel | null} options.flag explicit --effort, already validated
  * @param {string} options.cwd directory whose project and local settings apply
  * @param {Pick<import('./sdk.js').Agent, 'resolveSettings'>} options.agent
- * @param {{info: (message: string) => void, warn: (message: string) => void}} options.log
+ * @param {Pick<import('./log.js').Logger, 'info' | 'warn'>} options.log
  * @returns {Promise<EffortLevel>}
  */
 export async function resolveDefaultEffort({ flag, cwd, agent, log }) {

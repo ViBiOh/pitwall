@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { APPROVAL_GUARD_MS } from '../../../src/web/js/constants.js';
 import { all, fakeEvent, installDom, one } from './dom.js';
-import { pendingState } from './state.js';
+import { INFO, TWO_HARNESSES, pendingState } from './state.js';
 
 const { windowOpens } = installDom();
 const { createPinned } = await import('../../../src/web/js/ui/permission-card.js');
@@ -203,6 +203,32 @@ describe('deny with feedback', () => {
     assert.deepEqual(decisions, ['s1/req-1/{"decision":"deny","message":"use rg"}']);
     assert.equal(input.disabled, true);
   });
+});
+
+describe('the agent of the session', () => {
+  /** @type {Record<string, [import('./state.js').AppState['info'], string, string]>} */
+  const cases = {
+    'Claude Code': [INFO, 'Claude Code wants to use Bash', 'Tell Claude Code what to do instead'],
+    pi: [TWO_HARNESSES, 'pi wants to use Bash', 'Tell pi what to do instead'],
+  };
+  for (const [name, [info, title, placeholder]] of Object.entries(cases)) {
+    it(`names ${name} in the title and the feedback field`, () => {
+      const pinned = createPinned({ decide: async () => true });
+      const state = pendingState([{ toolName: 'Bash', input: { command: 'ls' } }]);
+      const harness = name === 'pi' ? 'pi' : 'claude';
+      pinned.update({
+        ...state,
+        info,
+        sessions: state.sessions.map((session) => ({ ...session, harness })),
+      });
+      assert.equal(one(pinned.el, 'h3').textContent, title);
+      const input = one(one(pinned.el, '.perm-feedback'), 'input');
+      assert.deepEqual(
+        [input.getAttribute('placeholder'), input.getAttribute('aria-label')],
+        [placeholder, `Feedback for ${name === 'pi' ? 'pi' : 'Claude Code'}`],
+      );
+    });
+  }
 });
 
 describe('a question', () => {

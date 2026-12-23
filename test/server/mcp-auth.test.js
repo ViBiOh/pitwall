@@ -67,7 +67,7 @@ function setup(options = {}) {
         },
       }
     : {};
-  const flows = createAuthFlows({ query, now: () => clock.now, openUrl });
+  const flows = createAuthFlows({ query, now: () => clock.now, openUrl, label: 'Claude Code' });
   return { flows, clock, calls, query };
 }
 
@@ -412,7 +412,7 @@ test('supported needs both controls', () => {
     },
   });
   for (const [name, { query, supported }] of Object.entries(cases)) {
-    const flows = createAuthFlows({ query, now: () => 0 });
+    const flows = createAuthFlows({ query, now: () => 0, label: 'Claude Code' });
     assert.equal(flows.supported(), supported, name);
   }
 });
@@ -720,7 +720,11 @@ test('canSignOut needs the clear control', () => {
     'a control that is not a function': { query: { mcpClearAuth: true }, can: false },
   });
   for (const [name, { query, can }] of Object.entries(cases)) {
-    assert.equal(createAuthFlows({ query, now: () => 0 }).canSignOut(), can, name);
+    assert.equal(
+      createAuthFlows({ query, now: () => 0, label: 'Claude Code' }).canSignOut(),
+      can,
+      name,
+    );
   }
 });
 

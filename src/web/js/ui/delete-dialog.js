@@ -3,8 +3,9 @@ import { DELETE_WARNING } from '../lib/cleanup.js';
 import { revealInvisible } from '../lib/format.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
-import { createBusy, createTicket } from './guards.js';
-import { createDialog } from './overlay.js';
+import { createTicket } from '../lib/ticket.js';
+import { createBusy } from './guards.js';
+import { createDialog, dialogFooter } from './overlay.js';
 
 /** @typedef {import('../lib/state.js').Dialog} Dialog */
 
@@ -17,12 +18,8 @@ import { createDialog } from './overlay.js';
 export function createDeleteDialog({ onCancel, onConfirm, fallbackFocus }) {
   const title = make('p', { class: 'confirm-title' });
   const project = make('p', { class: 'confirm-project' });
-  const error = make('p', { class: 'dialog-error', role: 'alert', hidden: true });
-  const cancel = make('button', { type: 'button', class: 'secondary' }, 'Cancel');
-  const confirm = /** @type {HTMLButtonElement} */ (
-    make('button', { type: 'submit', class: 'danger' }, 'Delete')
-  );
-  const [lead, command, tail] = DELETE_WARNING;
+  const footer = dialogFooter({ submitLabel: 'Delete', submitVariant: 'danger' });
+  const { error, cancel, submit: confirm } = footer;
   const dialog = createDialog({
     name: 'delete',
     className: 'confirm',
@@ -36,15 +33,9 @@ export function createDeleteDialog({ onCancel, onConfirm, fallbackFocus }) {
     fallbackFocus,
     children: [
       make('div', { class: 'confirm-subject' }, title, project),
-      make(
-        'p',
-        { id: 'delete-warning', class: 'confirm-warning' },
-        lead,
-        make('code', null, command),
-        tail,
-      ),
+      make('p', { id: 'delete-warning', class: 'confirm-warning' }, DELETE_WARNING),
       error,
-      make('div', { class: 'dialog-actions' }, cancel, confirm),
+      footer.actions,
     ],
     onOpen: open,
   });

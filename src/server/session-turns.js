@@ -1,15 +1,15 @@
 /**
- * What the session knows of the turns of Claude Code: whether one runs, which sends it has not
- * started yet, and whether an interrupt was asked for. Claude Code reports a turn only through
+ * What the session knows of the turns of the agent: whether one runs, which sends it has not
+ * started yet, and whether an interrupt was asked for. The agent reports a turn only through
  * results, state changes and main thread output, so each report is one transition here.
  */
 export function createSessionTurns() {
   let active = false;
-  // Sends that Claude Code has not started a turn for yet
+  // Sends that the agent has not started a turn for yet
   /** @type {Set<string>} */
   const awaiting = new Set();
-  // Claude Code reported a running turn that no result or idle report has ended
-  let claudeRunning = false;
+  // The agent reported a running turn that no result or idle report has ended
+  let agentRunning = false;
   let interruptRequested = false;
   let interruptedTurn = false;
 
@@ -18,10 +18,10 @@ export function createSessionTurns() {
       return active;
     },
 
-    /** @param {number} pendingRequests approvals Claude Code waits on */
+    /** @param {number} pendingRequests approvals the agent waits on */
     isBusy: (pendingRequests) => active || awaiting.size > 0 || pendingRequests > 0,
 
-    /** @param {string} uuid a message handed to Claude Code */
+    /** @param {string} uuid a message handed to the agent */
     deliver(uuid) {
       active = true;
       awaiting.add(uuid);
@@ -36,18 +36,18 @@ export function createSessionTurns() {
     },
 
     /**
-     * Claude Code reports nothing for a message it cancelled before starting it. When those were
+     * The agent reports nothing for a message it cancelled before starting it. When those were
      * the only sends it had not started and no turn runs, it is idle and no report will say so.
      * @param {string[]} cancelled
      * @param {boolean} halted the session is closing or failed, so no report is awaited
-     * @returns {boolean} whether the cancel left Claude Code idle
+     * @returns {boolean} whether the cancel left the agent idle
      */
     cancelAwaiting(cancelled, halted) {
       const before = awaiting.size;
       for (const uuid of cancelled) {
         awaiting.delete(uuid);
       }
-      if (before === 0 || awaiting.size > 0 || claudeRunning || halted) {
+      if (before === 0 || awaiting.size > 0 || agentRunning || halted) {
         return false;
       }
       active = false;
@@ -56,13 +56,13 @@ export function createSessionTurns() {
     },
 
     /**
-     * A result: Claude Code started on the next queued turn, or is idle.
+     * A result: the agent started on the next queued turn, or is idle.
      * @param {{queuedTurnCount?: number | null, ok: boolean}} output
      */
     endTurn({ queuedTurnCount, ok }) {
       const queued = (queuedTurnCount ?? 0) > 0;
       active = queued;
-      claudeRunning = queued;
+      agentRunning = queued;
       awaiting.clear();
       interruptedTurn = interruptRequested && !ok;
       interruptRequested = false;
@@ -77,7 +77,7 @@ export function createSessionTurns() {
 
     /** @returns {boolean} whether the session just became active */
     markWorking() {
-      claudeRunning = true;
+      agentRunning = true;
       if (active) {
         return false;
       }
@@ -87,17 +87,17 @@ export function createSessionTurns() {
 
     /**
      * @param {string} state what session_state_changed reported
-     * @returns {boolean} whether Claude Code is idle
+     * @returns {boolean} whether the agent is idle
      */
     reportState(state) {
       const idle = state === 'idle';
       active = !idle;
-      claudeRunning = !idle;
+      agentRunning = !idle;
       if (idle) {
         interruptRequested = false;
       } else {
         // An idle report can still be on its way for the turn before a send, so only a
-        // started turn proves that Claude Code took the message
+        // started turn proves that the agent took the message
         awaiting.clear();
       }
       return idle;

@@ -6,7 +6,8 @@ import { all, fakeEvent, focused, installDom } from './dom.js';
 installDom();
 const { make } = await import('../../../src/web/js/ui/dom.js');
 const { closeOnBackdrop, trapTab } = await import('../../../src/web/js/ui/trap.js');
-const { createDialog, createOverlay } = await import('../../../src/web/js/ui/overlay.js');
+const { createDialog, createOverlay, dialogFooter, errorLine } =
+  await import('../../../src/web/js/ui/overlay.js');
 
 beforeEach(() => {
   installDom();
@@ -268,5 +269,40 @@ describe('createOverlay', () => {
     overlay.el.dispatchEvent(fakeEvent('pointerdown'));
     overlay.el.dispatchEvent(fakeEvent('click'));
     assert.equal(calls.closed, 1);
+  });
+});
+
+describe('errorLine', () => {
+  it('is a hidden alert until it has text, and keeps the hook it is given', () => {
+    const hidden = errorLine({ className: 'title-error' });
+    assert.deepEqual(
+      [hidden.hidden, hidden.getAttribute('role'), hidden.getAttribute('class')],
+      [true, 'alert', 'error-text title-error'],
+    );
+    const shown = errorLine({ text: 'Nope' });
+    assert.deepEqual(
+      [shown.hidden, shown.textContent, shown.getAttribute('class')],
+      [false, 'Nope', 'error-text'],
+    );
+  });
+});
+
+describe('dialogFooter', () => {
+  it('makes the error line, Cancel and a submit button of the given look', () => {
+    const footer = dialogFooter({ submitLabel: 'Delete', submitVariant: 'danger' });
+    assert.equal(footer.error.hidden, true);
+    assert.deepEqual(
+      all(footer.actions, 'button').map((button) => [
+        button.textContent,
+        button.getAttribute('type'),
+        button.getAttribute('class'),
+      ]),
+      [
+        ['Cancel', 'button', 'secondary'],
+        ['Delete', 'submit', 'danger'],
+      ],
+    );
+    assert.equal(footer.cancel.textContent, 'Cancel');
+    assert.equal(footer.submit.textContent, 'Delete');
   });
 });

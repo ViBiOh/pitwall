@@ -1,7 +1,7 @@
 import { reducer } from '../../../src/web/js/lib/store.js';
 import { initialState } from '../../../src/web/js/lib/state.js';
 import { event, permissionRequest, summary } from '../helpers/wire-events.js';
-import { CLAUDE_HARNESS, PI_HARNESS, serverInfo } from '../helpers/server-info.js';
+import { serverInfo, twoHarnesses } from '../helpers/server-info.js';
 
 /** @typedef {import('../../../src/web/js/lib/state.js').AppState} AppState */
 /** @typedef {import('../../../src/protocol.js').PermissionRequest} PermissionRequest */
@@ -36,8 +36,15 @@ export const INFO = serverInfo({
   ],
 });
 
-/** The server info when pi is found next to Claude Code */
-export const TWO_HARNESSES = { ...INFO, harnesses: [CLAUDE_HARNESS, PI_HARNESS] };
+export const TWO_HARNESSES = twoHarnesses(INFO);
+
+/**
+ * @param {AppState} [start]
+ * @returns {AppState} the state once the server offers pi next to Claude Code
+ */
+export function withPi(start = initialState) {
+  return run([{ type: 'info/refreshed', info: TWO_HARNESSES }], start);
+}
 
 /**
  * @param {import('../../../src/web/js/lib/state.js').Action[]} actions

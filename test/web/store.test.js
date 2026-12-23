@@ -5,7 +5,7 @@ import { initialState, KEPT_ON_RESET } from '../../src/web/js/lib/state.js';
 import { createStore, reducer } from '../../src/web/js/lib/store.js';
 import { run } from './dom/state.js';
 import { event, resetCounter, summary, task } from './helpers/wire-events.js';
-import { CLAUDE_HARNESS, PI_HARNESS, serverInfo } from './helpers/server-info.js';
+import { serverInfo, twoHarnesses } from './helpers/server-info.js';
 
 /**
  * @param {string} sessionId
@@ -424,7 +424,7 @@ describe('store reducer', () => {
         { type: 'draft/changed', key: 's1', text: 'hello' },
         { type: 'theme/changed', value: 'christmas' },
         { type: 'folded/changed', value: ['/w/a'] },
-        { type: 'sidebar/resized', value: 320 },
+        { type: 'sidebarWidth/changed', value: 320 },
         { type: 'boot/ready' },
       ]);
       const next = run([{ type: 'app/reset', error: 'bye' }], before);
@@ -464,6 +464,13 @@ describe('store reducer', () => {
       const next = run([{ type: 'session/adopted', session: created }], before);
       assert.deepEqual(next.sessions, [created, first]);
       assert.equal(next.snapshot, 'seen');
+    });
+
+    it('keeps the plan quota when a created session is adopted', () => {
+      const quota = { fiveHour: { percent: 42, resetsAt: null }, week: null, models: [] };
+      const before = run([{ type: 'stream/sessions', sessions: [], quota }]);
+      const next = run([{ type: 'session/adopted', session: summary({ id: 's2' }) }], before);
+      assert.deepEqual(next.quota, quota);
     });
 
     it('stores the servers of an MCP call like those of a frame', () => {
@@ -650,12 +657,12 @@ describe('store reducer', () => {
   });
 
   it('takes a refreshed server info', () => {
-    const twoHarnesses = { ...info, harnesses: [CLAUDE_HARNESS, PI_HARNESS] };
+    const both = twoHarnesses(info);
     const next = run([
       { type: 'info/loaded', info, preferredMode: null },
-      { type: 'info/refreshed', info: twoHarnesses },
+      { type: 'info/refreshed', info: both },
     ]);
-    assert.equal(next.info, twoHarnesses);
+    assert.equal(next.info, both);
   });
 
   describe('directories', () => {
@@ -1084,13 +1091,13 @@ describe('store reducer', () => {
 
   it('keeps the sidebar width within its limits', () => {
     assert.equal(initialState.sidebarWidth, 272);
-    assert.equal(run([{ type: 'sidebar/resized', value: 320 }]).sidebarWidth, 320);
-    assert.equal(run([{ type: 'sidebar/resized', value: 900 }]).sidebarWidth, 480);
+    assert.equal(run([{ type: 'sidebarWidth/changed', value: 320 }]).sidebarWidth, 320);
+    assert.equal(run([{ type: 'sidebarWidth/changed', value: 900 }]).sidebarWidth, 480);
   });
 
   it('keeps the same state when the width asked for does not change it', () => {
-    const before = run([{ type: 'sidebar/resized', value: 480 }]);
-    assert.equal(run([{ type: 'sidebar/resized', value: 900 }], before), before);
+    const before = run([{ type: 'sidebarWidth/changed', value: 480 }]);
+    assert.equal(run([{ type: 'sidebarWidth/changed', value: 900 }], before), before);
   });
 
   it('unfolds a project when one of its sessions starts waiting for a decision', () => {

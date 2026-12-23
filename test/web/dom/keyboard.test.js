@@ -4,7 +4,7 @@ import { beforeEach, describe, it } from 'node:test';
 import { fakeEvent, installDom } from './dom.js';
 
 installDom();
-const { installKeyboard } = await import('../../../src/web/js/ui/keyboard.js');
+const { installKeyboard, isPlainKey } = await import('../../../src/web/js/ui/keyboard.js');
 
 beforeEach(() => {
   installDom();
@@ -60,4 +60,26 @@ describe('installKeyboard', () => {
     press({ key: '?', code: 'Slash', shiftKey: true });
     assert.deepEqual(commands, []);
   });
+});
+
+describe('isPlainKey', () => {
+  /** @type {Record<string, [Record<string, unknown>, boolean]>} */
+  const cases = {
+    'the key pressed once': [{ key: 'Enter' }, true],
+    'another key': [{ key: 'a' }, false],
+    'a key held down': [{ key: 'Enter', repeat: true }, true],
+    'a key of a composition': [{ key: 'Enter', isComposing: true }, false],
+    'the key code an input method sends': [{ key: 'Enter', keyCode: 229 }, false],
+  };
+  for (const [name, [props, want]] of Object.entries(cases)) {
+    it(`${want ? 'accepts' : 'refuses'} ${name}`, () => {
+      const event = fakeEvent('keydown', {
+        isComposing: false,
+        repeat: false,
+        keyCode: 13,
+        ...props,
+      });
+      assert.equal(isPlainKey(/** @type {any} */ (event), 'Enter'), want);
+    });
+  }
 });

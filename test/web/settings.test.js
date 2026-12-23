@@ -47,7 +47,7 @@ describe('settings', () => {
     assert.deepEqual(themes, ['hud']);
     assert.deepEqual(actions, [
       { type: 'folded/changed', value: ['/a'] },
-      { type: 'sidebar/resized', value: 320 },
+      { type: 'sidebarWidth/changed', value: 320 },
     ]);
   });
 
@@ -56,7 +56,7 @@ describe('settings', () => {
     assert.deepEqual(themes, [null]);
     assert.deepEqual(actions, [
       { type: 'folded/changed', value: [] },
-      { type: 'sidebar/resized', value: 272 },
+      { type: 'sidebarWidth/changed', value: 272 },
     ]);
   });
 

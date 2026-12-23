@@ -12,11 +12,13 @@ import {
   PROJECT_SCAN_SESSIONS,
   RECENT_MS,
   RECENT_PROJECTS_CACHE_MS,
+  TITLE_MAX_CHARS,
   UNTITLED_SESSION,
 } from './constants.js';
 import { DomainError } from './errors.js';
 import { EventLog } from './event-log.js';
 import { decodeCanonicalBase64, isImageMediaType, matchesSignature } from './images.js';
+import { cleanText } from './text.js';
 
 /** @typedef {typeof import('./project-root.js').createProjectRoot} CreateProjectRoot */
 /** @typedef {import('./harness.js').HistorySource} HistorySource */
@@ -37,7 +39,7 @@ function toPast(row, cwd, now) {
     id: row.sessionId,
     harness: row.harness,
     cwd,
-    title: row.title || UNTITLED_SESSION,
+    title: cleanText(row.title, TITLE_MAX_CHARS) || UNTITLED_SESSION,
     lastModified: row.lastModified,
     createdAt: row.createdAt,
     gitBranch: row.gitBranch,
@@ -142,8 +144,8 @@ export function createHistory({ sources, root, now = Date.now }) {
 
   /**
    * Rows come in batches so that rows filtered out never shorten a page. Every call lists again
-   * from the newest and the batch doubles each time, because Claude Code reads every row before
-   * the offset anyway, and the sources can only be merged from their newest row.
+   * from the newest and the batch doubles each time, because a source reads every row before the
+   * offset anyway, and the sources can only be merged from their newest row.
    * @param {{dir?: string}} options
    * @param {number} offset
    * @param {number} firstBatch
@@ -180,18 +182,27 @@ export function createHistory({ sources, root, now = Date.now }) {
   }
 
   /**
+   * @template T
+   * @param {() => Promise<T>} work
+   * @returns {Promise<T>}
+   */
+  async function readLimited(work) {
+    const release = await acquireLoad();
+    try {
+      return await work();
+    } finally {
+      release();
+    }
+  }
+
+  /**
    * Concurrent image requests for one session share a single transcript read.
    * @param {Transcript} transcript
    */
   function readMessages(transcript) {
-    return shareInFlight(readingMessages, keyOf(transcript), async () => {
-      const release = await acquireLoad();
-      try {
-        return await sourceOf(transcript.harness).read(transcript.id, transcript.cwd);
-      } finally {
-        release();
-      }
-    });
+    return shareInFlight(readingMessages, keyOf(transcript), () =>
+      readLimited(() => sourceOf(transcript.harness).read(transcript.id, transcript.cwd)),
+    );
   }
 
   /**
@@ -200,26 +211,21 @@ export function createHistory({ sources, root, now = Date.now }) {
    */
   async function readHistoryEvents(transcript) {
     const source = sourceOf(transcript.harness);
-    const release = await acquireLoad();
-    try {
-      const messages = await source.read(transcript.id, transcript.cwd);
-      const log = new EventLog({
-        maxEvents: EVENT_LOG_MAX_EVENTS,
-        maxBytes: EVENT_LOG_MAX_BYTES,
-        now: () => 0,
-      });
-      for (const output of source.outputs(messages.slice(-HISTORY_MAX_MESSAGES))) {
-        if (output.kind === 'event') {
-          log.append(output.event);
-        }
+    const messages = await readLimited(() => source.read(transcript.id, transcript.cwd));
+    const log = new EventLog({
+      maxEvents: EVENT_LOG_MAX_EVENTS,
+      maxBytes: EVENT_LOG_MAX_BYTES,
+      now: () => 0,
+    });
+    for (const output of source.outputs(messages.slice(-HISTORY_MAX_MESSAGES))) {
+      if (output.kind === 'event') {
+        log.append(output.event);
       }
-      return {
-        events: log.all(),
-        trimmed: messages.length > HISTORY_MAX_MESSAGES || log.evictedThrough > 0,
-      };
-    } finally {
-      release();
     }
+    return {
+      events: log.all(),
+      trimmed: messages.length > HISTORY_MAX_MESSAGES || log.evictedThrough > 0,
+    };
   }
 
   /** @param {string | undefined} cwd */

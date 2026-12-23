@@ -852,6 +852,8 @@ test('stopping a watch twice does not stop the poll of another watcher', async (
     },
     secrets: [],
     now: () => 0,
+    label: 'Claude Code',
+    canToggle: true,
   });
   t.after(() => {
     panel.close();
@@ -885,6 +887,8 @@ test('a status that arrives after a newer one is dropped', async () => {
     },
     secrets: [],
     now: () => 0,
+    label: 'Claude Code',
+    canToggle: true,
   });
   const seen = /** @type {string[][]} */ ([]);
   panel.onChange((servers) => seen.push(servers.map((server) => server.status)));
@@ -899,4 +903,31 @@ test('a status that arrives after a newer one is dropped', async () => {
   );
   assert.deepEqual(seen, [['connected']]);
   panel.close();
+});
+
+test('a panel refuses to toggle a server when the agent cannot', async () => {
+  const cases = {
+    'agent that cannot': { canToggle: false, toggleMcpServer: async () => undefined },
+    'query without a toggle': { canToggle: true, toggleMcpServer: undefined },
+  };
+  for (const [name, { canToggle, toggleMcpServer }] of Object.entries(cases)) {
+    const panel = createMcpPanel({
+      query: {
+        mcpServerStatus: async () => [{ name: 'github', status: 'connected' }],
+        reconnectMcpServer: async () => undefined,
+        toggleMcpServer,
+      },
+      secrets: [],
+      now: () => 0,
+      label: 'pi',
+      canToggle,
+    });
+    await panel.refresh();
+    await assert.rejects(
+      panel.setEnabled('github', false),
+      { code: 'bad_request', message: 'pi cannot enable or disable a server here' },
+      name,
+    );
+    panel.close();
+  }
 });

@@ -10,14 +10,23 @@ import { openSessionId } from './selectors.js';
 /**
  * Actions that are one call on a session and report a failure as a toast.
  * @param {object} deps
- * @param {Pick<ReturnType<typeof import('../net/api.js').createApi>, 'interrupt'|'stopTask'|'setModel'|'setEffort'|'decide'|'send'|'close'|'fork'|'skills'|'image'>} deps.api
+ * @param {Pick<ReturnType<typeof import('../net/api.js').createApi>, 'interrupt'|'stopTask'|'setMode'|'setModel'|'setEffort'|'decide'|'send'|'close'|'fork'|'skills'|'image'>} deps.api
  * @param {() => AppState} deps.getState
  * @param {(action: Action) => void} deps.dispatch
  * @param {(hash: string) => void} deps.navigate
  * @param {(sessionId: string) => void|Promise<void>} deps.resume
+ * @param {(mode: PermissionMode) => void} deps.rememberMode stores the mode new sessions start in
  * @param {(err: unknown) => void} deps.fail
  */
-export function createApiActions({ api, getState, dispatch, navigate, resume, fail }) {
+export function createApiActions({
+  api,
+  getState,
+  dispatch,
+  navigate,
+  resume,
+  rememberMode,
+  fail,
+}) {
   return {
     /** Interrupts the session on screen. */
     async interrupt() {
@@ -33,6 +42,15 @@ export function createApiActions({ api, getState, dispatch, navigate, resume, fa
      */
     stopTask: (sessionId, taskId) =>
       attempt(() => api.stopTask(sessionId, taskId).then(() => true), fail, false),
+    /**
+     * Only a pick made for the next session is remembered, changing a live session is just that
+     * session's business.
+     * @param {string} sessionId
+     * @param {PermissionMode} mode
+     * @returns {Promise<{permissionMode: PermissionMode}|null>} the mode now in effect, null when the change failed
+     */
+    setMode: (sessionId, mode) => attempt(() => api.setMode(sessionId, mode), fail, null),
+    setDraftMode: rememberMode,
     /**
      * @param {string} sessionId
      * @param {string} model a model option value
@@ -89,30 +107,31 @@ export function createApiActions({ api, getState, dispatch, navigate, resume, fa
     },
     /**
      * @param {string} sessionId
-     * @returns {Promise<import('../../../protocol.js').SkillsResult['skills']|string>} the failure message when the call failed
+     * @returns {Promise<import('./attempt.js').Answer<import('../../../protocol.js').SkillsResult['skills']>>}
      */
     async loadSkills(sessionId) {
       try {
         const { skills } = await api.skills(sessionId);
         dispatch({ type: 'skills/loaded', sessionId, skills });
-        return skills;
+        return { ok: true, value: skills };
       } catch (err) {
-        return explain(err);
+        return { ok: false, message: explain(err) };
       }
     },
     /**
      * @param {string} sessionId
      * @param {string} uuid
      * @param {number} index
-     * @returns {Promise<Blob|string>} the failure message when the image could not be read
+     * @returns {Promise<import('./attempt.js').Answer<Blob>>}
      */
     async loadImage(sessionId, uuid, index) {
       try {
-        return await api.image(sessionId, uuid, index);
+        return { ok: true, value: await api.image(sessionId, uuid, index) };
       } catch (err) {
-        return isApiError(err, { status: HTTP_NOT_FOUND })
+        const message = isApiError(err, { status: HTTP_NOT_FOUND })
           ? 'This image is no longer in the transcript.'
           : explain(err);
+        return { ok: false, message };
       }
     },
   };

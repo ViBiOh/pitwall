@@ -1,6 +1,8 @@
 import { ICON_SMALL } from '../constants.js';
 import { iconButton } from './buttons.js';
 import { make } from './dom.js';
+import { isPlainKey } from './keyboard.js';
+import { errorLine } from './overlay.js';
 
 /**
  * @param {object} deps
@@ -27,7 +29,7 @@ export function createTitleEditor({ onStart, onSave, onCancel }) {
       spellcheck: false,
     })
   );
-  const error = make('p', { class: 'dialog-error title-error', role: 'alert', hidden: true });
+  const error = errorLine({ className: 'title-error' });
   const form = make('form', { class: 'title-form', hidden: true }, input, error);
   const root = make('div', { class: 'topbar-title-row' }, heading, start, form);
 
@@ -67,7 +69,7 @@ export function createTitleEditor({ onStart, onSave, onCancel }) {
     }
   });
   input.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !event.isComposing) {
+    if (isPlainKey(event, 'Escape')) {
       event.preventDefault();
       event.stopPropagation();
       onCancel();

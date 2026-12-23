@@ -2,6 +2,7 @@ import { CODE_ALREADY_LIVE } from '../constants.js';
 import { attachmentFields } from './attachment-types.js';
 import { isApiError } from '../net/api.js';
 import { attempt } from './attempt.js';
+import { isLiveId, openSessionId } from './selectors.js';
 
 /** @typedef {import('./state.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').SessionSummary} SessionSummary */
@@ -39,18 +40,27 @@ function promptOf(text, attachments, shell) {
  */
 export function createSessionActions({ api, getState, adopt, navigate, fail }) {
   /**
-   * @param {string} cwd
-   * @param {string|null} harness null leaves the choice to the server
-   * @returns {Promise<SessionSummary>}
+   * @param {string} sessionId a past session
+   * @param {string} text
+   * @param {Attachment[]} attachments
+   * @param {boolean} shell
    */
-  async function startIn(cwd, harness) {
-    const { session } = await api.createSession({
-      ...modeOf(getState()),
-      ...(harness === null ? {} : { harness }),
-      cwd,
-    });
-    adopt(session);
-    return session;
+  async function resumeAndSend(sessionId, text, attachments, shell) {
+    try {
+      const resumed = await api.createSession({
+        resume: sessionId,
+        ...modeOf(getState()),
+        ...promptOf(text, attachments, shell),
+      });
+      adopt(resumed.session);
+    } catch (err) {
+      // Another tab resumed it first: the session is live, so the message goes to it.
+      if (!isApiError(err, { code: CODE_ALREADY_LIVE })) {
+        throw err;
+      }
+      await api.send(sessionId, text, attachments, shell);
+      navigate(`#/s/${sessionId}`);
+    }
   }
 
   return {
@@ -62,29 +72,15 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
      */
     async send(text, attachments, { shell = false, target } = {}) {
       const state = getState();
-      /** @type {import('./state.js').Route} */
-      const route = target === undefined ? state.route : { view: 'session', id: target };
+      const sessionId = target ?? openSessionId(state);
+      if (sessionId === null) {
+        return false;
+      }
       try {
-        if (route.view === 'session' && state.sessions.some((item) => item.id === route.id)) {
-          await api.send(route.id, text, attachments, shell);
-        } else if (route.view === 'session') {
-          try {
-            const resumed = await api.createSession({
-              resume: route.id,
-              ...modeOf(state),
-              ...promptOf(text, attachments, shell),
-            });
-            adopt(resumed.session);
-          } catch (err) {
-            // Another tab resumed it first: the session is live, so the message goes to it.
-            if (!isApiError(err, { code: CODE_ALREADY_LIVE })) {
-              throw err;
-            }
-            await api.send(route.id, text, attachments, shell);
-            navigate(`#/s/${route.id}`);
-          }
+        if (isLiveId(state, sessionId)) {
+          await api.send(sessionId, text, attachments, shell);
         } else {
-          return false;
+          await resumeAndSend(sessionId, text, attachments, shell);
         }
         return true;
       } catch (err) {
@@ -99,7 +95,12 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
      * @throws {unknown} what the server answered when it refused
      */
     async start(cwd, harness) {
-      await startIn(cwd, harness);
+      const { session } = await api.createSession({
+        ...modeOf(getState()),
+        ...(harness === null ? {} : { harness }),
+        cwd,
+      });
+      adopt(session);
     },
     /**
      * @param {string} sessionId

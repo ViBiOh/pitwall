@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createPiNormalizer, entryUuid } from '../../src/server/pi-normalize.js';
+import { createPiNormalizer, entryUuid, piHistoryOutputs } from '../../src/server/pi-normalize.js';
 import { shellContent } from '../../src/server/shell-tags.js';
 
 const UUID_RE = /^[0-9a-f-]{36}$/;
@@ -40,6 +40,24 @@ const assistant = (content, fields = {}) => ({
   stopReason: 'stop',
   usage: { cost: { total: 0.25 } },
   ...fields,
+});
+
+test('a text delta without a whole block index is ignored', () => {
+  const cases = {
+    'a fraction': 1.5,
+    'a text': '1',
+    missing: undefined,
+    'not a number': Number.NaN,
+  };
+  for (const [name, contentIndex] of Object.entries(cases)) {
+    const { normalizer } = setup();
+    normalizer.push({ type: 'message_start', message: assistant([]) });
+    const outputs = normalizer.push({
+      type: 'message_update',
+      assistantMessageEvent: { type: 'text_delta', contentIndex, delta: 'Hel' },
+    });
+    assert.deepEqual(outputs, [], name);
+  }
 });
 
 test('a run streams text, then ends its turn with the cost and settles idle', () => {
@@ -406,7 +424,6 @@ test('notices, levels and ignored records', () => {
 });
 
 test('the history of a restored session shows what was sent, said and run', () => {
-  const { normalizer } = setup();
   const shell = shellContent('ls', { stdout: 'a\n', stderr: '' });
   const messages = [
     { role: 'system', content: 'You are pi' },
@@ -426,9 +443,7 @@ test('the history of a restored session shows what was sent, said and run', () =
     { role: 'bashExecution', command: 'ls' },
     'not a message',
   ];
-  const raw = normalizer.history(
-    messages.map((message, i) => ({ entryId: `0000000${i}`, message })),
-  );
+  const raw = piHistoryOutputs(messages.map((message, i) => ({ entryId: `0000000${i}`, message })));
   const outputs = stable(raw);
   assert.deepEqual(
     outputs.map((/** @type {any} */ output) => output.event.type),

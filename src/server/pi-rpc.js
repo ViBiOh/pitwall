@@ -107,24 +107,39 @@ export function createPiRpc({ child, onStderr, claim = () => false }) {
     }
   }
 
+  /**
+   * @param {PiRecord} command
+   * @returns {Promise<unknown>} the data of a successful response
+   */
+  function request(command) {
+    if (exited || closing) {
+      return Promise.reject(new Error('pi is not running'));
+    }
+    nextId += 1;
+    const requestId = String(nextId);
+    return new Promise((resolve, reject) => {
+      pending.set(requestId, { resolve, reject });
+      write({ ...command, id: requestId });
+    });
+  }
+
   return {
     /** Events and extension UI requests; ends when pi exits, and throws when it failed */
     events: events.iterable,
 
+    request,
+
     /**
-     * @param {PiRecord} command
-     * @returns {Promise<unknown>} the data of a successful response
+     * Runs a prompt that an extension command handles, as /mcp does, which pi answers once the
+     * command is done.
+     * @param {string} message
+     * @returns {Promise<void>} rejects when pi took the message for anything but a command
      */
-    request(command) {
-      if (exited || closing) {
-        return Promise.reject(new Error('pi is not running'));
+    async runCommand(message) {
+      const data = await request({ type: 'prompt', message });
+      if (!isRecord(data) || data.disposition !== 'handled') {
+        throw new Error(`pi did not run ${message}`);
       }
-      nextId += 1;
-      const requestId = String(nextId);
-      return new Promise((resolve, reject) => {
-        pending.set(requestId, { resolve, reject });
-        write({ ...command, id: requestId });
-      });
     },
 
     /** @param {PiRecord} record a record pi does not answer, such as an extension UI response */

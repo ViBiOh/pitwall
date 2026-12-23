@@ -32,6 +32,7 @@ function setup(overrides = {}, failure = null) {
     api: /** @type {any} */ ({
       interrupt: call('interrupt'),
       stopTask: call('stopTask'),
+      setMode: call('setMode'),
       setModel: call('setModel'),
       setEffort: call('setEffort'),
       decide: call('decide'),
@@ -47,6 +48,7 @@ function setup(overrides = {}, failure = null) {
     resume: (sessionId) => {
       log.push(`resume ${sessionId}`);
     },
+    rememberMode: (mode) => log.push(`remember ${mode}`),
     fail: (err) => failures.push(err),
   });
   return { actions, log, failures, dispatched };
@@ -61,6 +63,7 @@ describe('createApiActions', () => {
     /** @type {Record<string, [(actions: ReturnType<typeof setup>['actions']) => Promise<unknown>, unknown]>} */
     const cases = {
       stopTask: [(actions) => actions.stopTask('a', 't'), false],
+      setMode: [(actions) => actions.setMode('a', 'plan'), null],
       setModel: [(actions) => actions.setModel('a', 'opus'), null],
       setEffort: [(actions) => actions.setEffort('a', 'high'), null],
       compact: [(actions) => actions.compact('a'), null],
@@ -127,6 +130,18 @@ describe('createApiActions', () => {
     }
   });
 
+  it('changes a live session without remembering the mode', async () => {
+    const { actions, log } = setup();
+    await actions.setMode('a', 'plan');
+    assert.deepEqual(log, ['setMode a plan']);
+  });
+
+  it('remembers a mode picked for the next session and touches no session', () => {
+    const { actions, log } = setup();
+    actions.setDraftMode('plan');
+    assert.deepEqual(log, ['remember plan']);
+  });
+
   it('resumes the session a fork made', async () => {
     const { actions, log } = setup();
     await actions.fork('a', 'message');
@@ -142,13 +157,13 @@ describe('createApiActions', () => {
 
   it('answers the message of a failed skills load instead of reporting it', async () => {
     const { actions, failures, dispatched } = setup({}, refused);
-    assert.equal(await actions.loadSkills('a'), 'refused');
+    assert.deepEqual(await actions.loadSkills('a'), { ok: false, message: 'refused' });
     assert.deepEqual([failures, dispatched], [[], []]);
   });
 
   it('stores the skills it loaded', async () => {
     const { actions, dispatched } = setup();
-    assert.deepEqual(await actions.loadSkills('a'), ['one']);
+    assert.deepEqual(await actions.loadSkills('a'), { ok: true, value: ['one'] });
     assert.deepEqual(dispatched, [{ type: 'skills/loaded', sessionId: 'a', skills: ['one'] }]);
   });
 
@@ -160,7 +175,7 @@ describe('createApiActions', () => {
   for (const [name, [error, want]] of Object.entries(imageFailures)) {
     it(`answers the message of ${name}`, async () => {
       const { actions } = setup({}, error);
-      assert.equal(await actions.loadImage('a', 'u', 0), want);
+      assert.deepEqual(await actions.loadImage('a', 'u', 0), { ok: false, message: want });
     });
   }
 });

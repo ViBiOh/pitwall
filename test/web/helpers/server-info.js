@@ -27,6 +27,14 @@ export const PI_HARNESS = {
 
 /**
  * @param {Partial<ServerInfo>} [overrides]
+ * @returns {ServerInfo} the server info when pi is found next to Claude Code
+ */
+export function twoHarnesses(overrides = {}) {
+  return serverInfo({ ...overrides, harnesses: [CLAUDE_HARNESS, PI_HARNESS] });
+}
+
+/**
+ * @param {Partial<ServerInfo>} [overrides]
  * @returns {ServerInfo}
  */
 export function serverInfo(overrides = {}) {

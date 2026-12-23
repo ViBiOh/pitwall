@@ -5,6 +5,8 @@ import { IDLE, flowKey, nextFlow } from '../lib/mcp-flow.js';
 import { copyButton } from './copy-button.js';
 import { make, reconcile, resetReconcile, setChildren } from './dom.js';
 import { icon } from './icons.js';
+import { isPlainKey } from './keyboard.js';
+import { errorLine } from './overlay.js';
 import { createPopover } from './popover.js';
 
 /** @typedef {import('../../../protocol.js').McpServerView} McpServerView */
@@ -12,12 +14,21 @@ import { createPopover } from './popover.js';
 /** @typedef {import('../lib/mcp-flow.js').FlowEvent} FlowEvent */
 /** @typedef {{ok: true, result: any}|{ok: false, code: string, message: string}} Outcome */
 
-const TERMINAL_STEPS = [
-  ['Run ', 'claude', ' in a terminal on the host.'],
-  ['Type ', '/mcp', ' and pick the server.'],
-  ['Choose Authenticate and finish signing in.'],
-  ['Come back here and press Reconnect.'],
-];
+/**
+ * @param {string} agent
+ * @param {string|null} command
+ * @returns {string[][]} the parts of each step, the second one of a three part step is code
+ */
+function terminalStepsOf(agent, command) {
+  return [
+    command === null
+      ? [`Open ${agent} in a terminal on the host.`]
+      : ['Run ', command, ' in a terminal on the host.'],
+    ['Type ', '/mcp', ' and pick the server.'],
+    ['Choose Authenticate and finish signing in.'],
+    ['Come back here and press Reconnect.'],
+  ];
+}
 
 /**
  * @param {object} deps
@@ -26,8 +37,9 @@ const TERMINAL_STEPS = [
  * @param {(name: string) => Promise<Outcome>} deps.onSignIn starts the sign in
  * @param {(name: string, address: string) => Promise<Outcome>} deps.onFinish hands the pasted address over
  * @param {(name: string) => Promise<Outcome>} deps.onSignOut clears the stored sign in
+ * @param {() => number} deps.now
  */
-export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSignOut }) {
+export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSignOut, now }) {
   const summary = make('p', { class: 'muted mcp-summary' });
   const list = make('ul', { class: 'mcp-list' });
   const popover = createPopover({
@@ -40,6 +52,9 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
   let servers = [];
   let shownOpen = false;
   let toggle = true;
+  let agent = 'the agent';
+  /** @type {string|null} */
+  let command = null;
   /** @type {Map<string, Flow>} */
   let flows = new Map();
   /** @type {Map<string, string>} */
@@ -74,11 +89,11 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
       expiries.delete(name);
     }
     if (after.phase === 'waiting') {
-      const wait = Math.max(0, after.expiresAt - Date.now());
+      const wait = Math.max(0, after.expiresAt - now());
       expiries.set(
         name,
         setTimeout(() => {
-          advance(name, { type: 'expire', now: Date.now() });
+          advance(name, { type: 'expire', now: now() });
           draw();
         }, wait),
       );
@@ -196,7 +211,7 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
       );
       const field = input;
       field.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' && !event.isComposing) {
+        if (isPlainKey(event, 'Enter')) {
           event.preventDefault();
           finish(name);
         }
@@ -215,7 +230,7 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
       make(
         'ol',
         null,
-        TERMINAL_STEPS.map((parts) =>
+        terminalStepsOf(agent, command).map((parts) =>
           make(
             'li',
             null,
@@ -247,11 +262,7 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
           )
         : null,
       href === null
-        ? make(
-            'p',
-            { class: 'mcp-error', role: 'alert' },
-            'The server sent a sign in address that cannot be opened.',
-          )
+        ? errorLine({ text: 'The server sent a sign in address that cannot be opened.' })
         : make(
             'a',
             { class: 'button primary small', href, target: '_blank', rel: 'noopener noreferrer' },
@@ -287,7 +298,7 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
             { class: 'muted' },
             'Finish signing in on that page. This updates by itself, or press Reconnect.',
           ),
-      flow.error === null ? null : make('p', { class: 'mcp-error', role: 'alert' }, flow.error),
+      flow.error === null ? null : errorLine({ text: flow.error }),
       make(
         'button',
         {
@@ -329,7 +340,7 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
       );
     }
     if (flow.phase === 'failed') {
-      return make('p', { class: 'mcp-error', role: 'alert' }, flow.message);
+      return errorLine({ text: flow.message });
     }
     return null;
   }
@@ -363,9 +374,9 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
       ),
       make('p', { class: 'mcp-meta muted' }, meta.join(' · ')),
       server.status === 'failed' && server.error !== undefined
-        ? make('p', { class: 'mcp-error' }, revealInvisible(server.error))
+        ? make('p', { class: 'error-text' }, revealInvisible(server.error))
         : null,
-      problem === undefined ? null : make('p', { class: 'mcp-error', role: 'alert' }, problem),
+      problem === undefined ? null : errorLine({ text: problem }),
       make(
         'div',
         { class: 'mcp-actions' },
@@ -459,6 +470,8 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
           server.signIn,
           server.signOut,
           toggle,
+          agent,
+          command,
           busy.get(name),
           problems.get(name),
           flowKey(flowOf(name)),
@@ -511,8 +524,18 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
      * @param {McpServerView[]} view.servers
      * @param {string} view.label summary line for the header
      * @param {boolean} view.toggle the session's agent enables and disables its servers
+     * @param {string} view.agent what the UI calls the session's agent
+     * @param {string|null} view.command the program that starts the agent in a terminal
      */
-    update({ open, sessionId, servers: current, label, toggle: canToggle }) {
+    update({
+      open,
+      sessionId,
+      servers: current,
+      label,
+      toggle: canToggle,
+      agent: name,
+      command: program,
+    }) {
       if (sessionId !== shownFor) {
         shownFor = sessionId;
         for (const timer of expiries.values()) {
@@ -530,6 +553,8 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
       shownOpen = open;
       servers = current;
       toggle = canToggle;
+      agent = name;
+      command = program;
       for (const server of current) {
         if (server.status !== 'needs-auth') {
           advance(server.name, { type: 'cleared' });
@@ -538,7 +563,7 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
       if (open && ticker === null) {
         ticker = setInterval(() => {
           for (const server of servers) {
-            advance(server.name, { type: 'expire', now: Date.now() });
+            advance(server.name, { type: 'expire', now: now() });
           }
           draw();
         }, MCP_TICK_MS);

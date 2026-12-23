@@ -48,22 +48,15 @@ const defaultAnswers = () => ({
 });
 
 /**
- * One fake pi process in RPC mode: it answers commands from `answers` and emits what a test
- * gives to `emit`.
- * @param {{command: string, args: string[], options: {cwd: string, env: Record<string, string | undefined>}}} spawned
+ * The pipes and the kill of a child process, which the test drives from its end.
+ * @param {{onKill?: (signal: string | undefined) => void}} [options]
  */
-function createFakePiProcess({ command, args, options }) {
+export function createFakeChild({ onKill = () => {} } = {}) {
   const stdin = new PassThrough();
   const stdout = new PassThrough();
   const stderr = new PassThrough();
-  /** @type {PiRecord[]} */
-  const commands = [];
   /** @type {(string | null)[]} */
   const kills = [];
-  /** @type {Array<() => void>} */
-  const waiters = [];
-  let exited = false;
-  let buffer = '';
   const child = Object.assign(new EventEmitter(), {
     stdin,
     stdout,
@@ -71,9 +64,27 @@ function createFakePiProcess({ command, args, options }) {
     /** @param {string} [signal] */
     kill(signal) {
       kills.push(signal ?? null);
-      exit(null, signal ?? 'SIGTERM');
+      onKill(signal);
       return true;
     },
+  });
+  return { child, stdin, stdout, stderr, kills };
+}
+
+/**
+ * One fake pi process in RPC mode: it answers commands from `answers` and emits what a test
+ * gives to `emit`.
+ * @param {{command: string, args: string[], options: {cwd: string, env: Record<string, string | undefined>}}} spawned
+ */
+function createFakePiProcess({ command, args, options }) {
+  /** @type {PiRecord[]} */
+  const commands = [];
+  /** @type {Array<() => void>} */
+  const waiters = [];
+  let exited = false;
+  let buffer = '';
+  const { child, stdin, stdout, stderr, kills } = createFakeChild({
+    onKill: (signal) => exit(null, signal ?? 'SIGTERM'),
   });
 
   /** @param {PiRecord[]} records */

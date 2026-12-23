@@ -1,7 +1,7 @@
 import { stillNeedsNotice } from './attention.js';
 import { SIGNED_OUT } from './auth.js';
 import { chromeOf } from './chrome.js';
-import { openSessionId, openSummary } from './selectors.js';
+import { openPast, openSessionId, openSummary } from './selectors.js';
 import { STORAGE_KEYS } from './storage-keys.js';
 import { currentTheme } from './theme.js';
 
@@ -9,23 +9,29 @@ import { currentTheme } from './theme.js';
 /** @typedef {import('./state.js').Action} Action */
 
 /**
+ * An approval wait counts as attention instead, so only the sessions that carry on by themselves
+ * are busy here.
+ * @param {AppState} state
+ * @returns {number}
+ */
+function workingCount(state) {
+  return state.sessions.filter(
+    (session) => session.status === 'running' || session.status === 'background',
+  ).length;
+}
+
+/**
  * @param {AppState} state
  * @returns {Parameters<typeof chromeOf>[0]}
  */
 function chromeInput(state) {
-  const { route } = state;
-  let sessionTitle = null;
-  if (route.view === 'session') {
-    sessionTitle =
-      openSummary(state)?.title ??
-      state.past.items.find((item) => item.id === route.id)?.title ??
-      null;
-  }
+  const sessionTitle =
+    openSessionId(state) === null
+      ? null
+      : (openSummary(state)?.title ?? openPast(state)?.title ?? null);
   return {
     attention: state.attention.length,
-    busy: state.sessions.filter(
-      (session) => session.status === 'running' || session.status === 'background',
-    ).length,
+    busy: workingCount(state),
     name: currentTheme(state).productName ?? state.info?.name ?? 'pitwall',
     sessionTitle,
   };

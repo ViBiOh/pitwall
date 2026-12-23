@@ -1,5 +1,5 @@
 import { HTTP_STATUS } from './constants.js';
-import { HttpError, payloadTooLarge } from './errors.js';
+import { invalidJson, payloadTooLarge, unsupportedMediaType } from './errors.js';
 
 /** @typedef {import('node:http').IncomingMessage} IncomingMessage */
 /** @typedef {import('node:http').ServerResponse} ServerResponse */
@@ -38,16 +38,15 @@ export function sendBytes(res, contentType, bytes) {
 /**
  * @param {ServerResponse} res
  * @param {number} status
- * @param {Record<string, string>} [headers]
  */
-export function sendEmpty(res, status, headers = {}) {
-  res.writeHead(status, headers);
+export function sendEmpty(res, status) {
+  res.writeHead(status);
   res.end();
 }
 
 /**
  * @param {ServerResponse} res
- * @param {HttpError} err
+ * @param {import('./errors.js').HttpError} err
  */
 export function sendError(res, err) {
   sendJson(res, err.status, { error: { code: err.code, message: err.message } }, err.headers);
@@ -65,7 +64,7 @@ function assertBodyAllowed(req, { limit }) {
     return;
   }
   if (!JSON_TYPE_RE.test(req.headers['content-type'] ?? '')) {
-    throw new HttpError('unsupported_media_type', 'Content-Type must be application/json');
+    throw unsupportedMediaType();
   }
   if (Number(length) > limit) {
     throw payloadTooLarge();
@@ -105,7 +104,7 @@ function readJson(req, { limit }) {
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       } catch {
-        reject(new HttpError('invalid_json', 'Request body is not valid JSON'));
+        reject(invalidJson());
       }
     }
 

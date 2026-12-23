@@ -40,6 +40,9 @@ export const REQUEST_TIMEOUT_MS = 120_000;
 export const INTEGER_RE = /^\d{1,9}$/;
 export const PORT_RE = /^\d{1,5}$/;
 export const MAX_PORT = 65_535;
+/** @param {string} text */
+export const isPortText = (text) =>
+  PORT_RE.test(text) && Number(text) >= 1 && Number(text) <= MAX_PORT;
 export const HTTP_STATUS = Object.freeze({
   OK: 200,
   CREATED: 201,
@@ -159,22 +162,25 @@ export const PERMISSION_HOOK_TIMEOUT_SECONDS = 3_600;
 // The Bash tool of Claude Code has the same default timeout
 export const SHELL_TIMEOUT_MS = 120_000;
 export const SHELL_KILL_GRACE_MS = 2_000;
-// pi finishes its pending work once its stdin closes, and is killed if it takes longer
-export const PI_EXIT_GRACE_MS = 5_000;
-// A select dialog of a pi extension with more options is cancelled, as no card could show them
-export const PI_DIALOG_MAX_OPTIONS = 50;
-export const PI_CUSTOM_MESSAGE_MAX_CHARS = 1_000;
-// A pi session file is read whole to list and show it, so a larger one is left out
-export const PI_SESSION_MAX_BYTES = 64 * 1024 * 1024;
-export const PI_TITLE_MAX_CHARS = 200;
-// Renaming a closed pi session starts pi for that one command
-export const PI_RENAME_TIMEOUT_MS = 30_000;
-export const PI_ARCHIVED_MAX = 10_000;
 // Harness ids live in the live session list and the URL of no route, so they stay short words
 export const HARNESS_ID_RE = /^[a-z]{1,16}$/;
 // The default harness, and the one of a live session list entry that names none
 export const CLAUDE_HARNESS = 'claude';
 export const PI_HARNESS = 'pi';
+
+// pi finishes its pending work once its stdin closes, and is killed if it takes longer
+export const PI_EXIT_GRACE_MS = 5_000;
+// A select dialog of a pi extension with more options is cancelled, as no card could show them
+export const PI_DIALOG_MAX_OPTIONS = 50;
+// The longest delay a Node timer takes, AbortSignal.timeout refusing more and any fraction
+export const TIMER_MAX_MS = 2 ** 31 - 1;
+export const PI_CUSTOM_MESSAGE_MAX_CHARS = 1_000;
+// A pi session file is read whole to list and show it, so a larger one is left out
+export const PI_SESSION_MAX_BYTES = 64 * 1024 * 1024;
+// Renaming a closed pi session starts pi for that one command
+export const PI_RENAME_TIMEOUT_MS = 30_000;
+export const PI_ARCHIVED_MAX = 10_000;
+
 // A background job that keeps the pipes open must not hold the result once the shell exited
 export const SHELL_DRAIN_MS = 250;
 // A group whose processes all ended frees its id for reuse, so it is forgotten soon after and a

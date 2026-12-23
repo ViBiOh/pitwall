@@ -28,7 +28,7 @@ export function createSettings({ prefs, getState, dispatch, showTheme }) {
 
   /** @param {string|null} raw */
   function applySidebarWidth(raw) {
-    dispatch({ type: 'sidebar/resized', value: parseSidebarWidth(raw) });
+    dispatch({ type: 'sidebarWidth/changed', value: parseSidebarWidth(raw) });
   }
 
   /** @type {Map<string, (raw: string|null) => void>} */

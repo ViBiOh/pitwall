@@ -34,13 +34,13 @@
 /**
  * @typedef {object} SessionSummary
  * @property {string} id                 SDK session UUID (also the URL id)
- * @property {string|null} sdkSessionId  from system/init; equals id unless the CLI forked
+ * @property {string|null} sdkSessionId  the id of the transcript the agent writes, from its first report; equals id unless the agent reports another one
  * @property {string} harness            id of the HarnessInfo the session runs on
  * @property {string} cwd                real path of the session directory, inside the server root
  * @property {string} title
  * @property {boolean} started          false until the first message or `!` command is sent; such a session has no transcript yet, is not resumed after a restart and is closed once no stream has followed it for UNSTARTED_IDLE_MS
  * @property {SessionStatus} status
- * @property {PermissionMode} permissionMode   mode actually in effect as Claude Code reports it
+ * @property {PermissionMode} permissionMode   mode actually in effect as the agent reports it
  * @property {string|null} model        the model the session started with, as ANTHROPIC_MODEL or the settings name it, else 'default'; then what system/init reported, then the ModelOption value last picked
  * @property {EffortLevel} effort  the level the session started with, defaultEffort; then what system/init reported when it does, then the level last picked
  * @property {string|null} gitBranch    branch of the session directory, a short commit id when detached, null outside a repository or before the first read
@@ -98,7 +98,7 @@
  * @property {string} id
  * @property {string} label              names the agent in the UI, e.g. "Claude Code"
  * @property {boolean} modes             its sessions take permission modes and ask for approvals
- * @property {boolean} fork              its sessions can be forked
+ * @property {boolean} fork              its sessions can be forked; decided by the history source of the harness
  * @property {boolean} compact           it takes the /compact command
  * @property {boolean} mcpToggle         its MCP servers can be enabled and disabled from the page
  * @property {string} resumeCommand      opens a session in a terminal once the session id is appended, e.g. "claude --resume"

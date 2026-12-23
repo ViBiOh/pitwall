@@ -272,7 +272,8 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
    */
   function onUser(msg) {
     const { content } = /** @type {{content?: unknown}} */ (msg.message ?? {});
-    const results = blocksOf(msg.message).filter((block) => block.type === 'tool_result');
+    const blocks = blocksOf(msg.message);
+    const results = blocks.filter((block) => block.type === 'tool_result');
     if (results.length > 0) {
       const structured = results.length === 1 ? msg.tool_use_result : undefined;
       const patch = /** @type {{structuredPatch?: unknown} | undefined} */ (structured)
@@ -289,9 +290,7 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
         }),
       );
     }
-    const files = blocksOf(msg.message)
-      .map(fileOfBlock)
-      .filter((file) => file !== null);
+    const files = blocks.map(fileOfBlock).filter((file) => file !== null);
     const typed = Array.isArray(content)
       ? content.filter((/** @type {ContentBlock | null} */ block) => fileOfBlock(block) === null)
       : content;

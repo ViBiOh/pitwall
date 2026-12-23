@@ -2,22 +2,29 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  agentCommand,
   agentLabel,
   canFork,
   cleanupCap,
   harnessOf,
   hasModal,
   isBusy,
+  isLiveId,
+  isTranscript,
   knownDirectories,
   listedSessions,
   newSessionCwd,
   offersHarnesses,
   offersCompact,
+  offersMcpToggle,
+  offersModes,
   openCwd,
   openOverlays,
+  openPast,
   openSessionId,
   openSummary,
   serverProjects,
+  shownHarness,
   shownTranscript,
   terminalCommand,
 } from '../../src/web/js/lib/selectors.js';
@@ -25,7 +32,7 @@ import { initialState } from '../../src/web/js/lib/state.js';
 import { emptyTranscript } from '../../src/web/js/lib/transcript.js';
 import { summary } from './helpers/wire-events.js';
 import { LIMITS } from './helpers/limits.js';
-import { CLAUDE_HARNESS, PI_HARNESS, serverInfo } from './helpers/server-info.js';
+import { serverInfo, twoHarnesses } from './helpers/server-info.js';
 
 /** @typedef {import('../../src/web/js/lib/state.js').AppState} AppState */
 
@@ -291,7 +298,7 @@ describe('openSessionId', () => {
 
 describe('harnesses', () => {
   const SESSION_ID = '0b7e1c2a-4d5e-4f60-8a71-92b3c4d5e6f7';
-  const both = serverInfo({ harnesses: [CLAUDE_HARNESS, PI_HARNESS] });
+  const both = twoHarnesses();
   const onPi = summary({ id: SESSION_ID, cwd: '/w/app', harness: 'pi' });
   const onClaude = summary({ id: SESSION_ID, cwd: '/w/app' });
   /**
@@ -350,6 +357,63 @@ describe('harnesses', () => {
   for (const [name, [given, session, want]] of Object.entries(labels)) {
     it(`names the agent of ${name}`, () => assert.equal(agentLabel(given, session), want));
   }
+
+  /** @type {Record<string, [AppState, import('../../src/protocol.js').SessionSummary|undefined, [boolean, boolean]]>} */
+  const capabilities = {
+    'a Claude Code session': [opened([onClaude]), onClaude, [true, true]],
+    'a pi session': [opened([onPi]), onPi, [false, false]],
+    'a past pi session': [opened([], listed('pi')), undefined, [false, false]],
+    'a past session of a harness not loaded yet': [opened([]), undefined, [true, true]],
+    'a harness the server does not list': [
+      opened([{ ...onPi, harness: 'other' }]),
+      { ...onPi, harness: 'other' },
+      [true, true],
+    ],
+  };
+  for (const [name, [given, session, [modes, toggle]]] of Object.entries(capabilities)) {
+    it(`offers modes and the MCP toggle for ${name}: ${modes}, ${toggle}`, () =>
+      assert.deepEqual(
+        [offersModes(given, session), offersMcpToggle(given, session)],
+        [modes, toggle],
+      ));
+  }
+
+  /** @type {Record<string, [AppState, import('../../src/protocol.js').SessionSummary|undefined, string|null]>} */
+  const chips = {
+    'a live session': [opened([onPi]), onPi, 'pi'],
+    'a past session of the list': [opened([], listed('claude')), undefined, 'Claude Code'],
+    'a past session not loaded yet': [opened([]), undefined, null],
+    'a harness the server does not list': [
+      opened([{ ...onPi, harness: 'other' }]),
+      { ...onPi, harness: 'other' },
+      'other',
+    ],
+    'a server with one harness': [state({ info: serverInfo() }), onClaude, null],
+  };
+  for (const [name, [given, session, want]] of Object.entries(chips)) {
+    it(`shows the harness chip of ${name}`, () => assert.equal(shownHarness(given, session), want));
+  }
+
+  it('gives the program that starts the agent in a terminal', () => {
+    assert.deepEqual(
+      [agentCommand(opened([onPi]), onPi), agentCommand(opened([onClaude]), onClaude)],
+      ['pi', 'claude'],
+    );
+    assert.equal(agentCommand(state({ info: null }), onPi), null);
+  });
+
+  it('tells a live session from a past one, and finds the past one on screen', () => {
+    assert.deepEqual(
+      [isLiveId(opened([onPi]), SESSION_ID), isLiveId(opened([]), SESSION_ID)],
+      [true, false],
+    );
+    assert.equal(openPast(opened([], listed('pi')))?.id, SESSION_ID);
+    assert.equal(openPast(opened([])), undefined);
+    assert.deepEqual(
+      [isTranscript(undefined), isTranscript({ error: 'x' }), isTranscript(emptyTranscript('a'))],
+      [false, false, true],
+    );
+  });
 
   it('asks for a harness only when the server offers several', () => {
     assert.equal(offersHarnesses(opened([])), true);

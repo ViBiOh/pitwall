@@ -9,7 +9,7 @@ import { copyButton } from './copy-button.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
 import { renderMd } from './md.js';
-import { renderToolCard } from './tool-card.js';
+import { renderToolCard, statusClass } from './tool-card.js';
 
 /** @typedef {import('../lib/transcript.js').Item} Item */
 /** @typedef {import('../lib/transcript.js').ShellItem} ShellItem */
@@ -89,7 +89,7 @@ function renderShell(item, live) {
       ? make(
           'div',
           { class: 'shell-meta' },
-          make('span', { class: 'tool-status status-running' }, icon('spinner', ICON_SMALL)),
+          make('span', { class: statusClass('running') }, icon('spinner', ICON_SMALL)),
           'Queued or running',
         )
       : make('div', { class: 'shell-meta' }, 'No result recorded');
@@ -100,7 +100,7 @@ function renderShell(item, live) {
       { class: 'shell-meta' },
       make(
         'span',
-        { class: `tool-status status-${failed ? 'error' : 'done'}` },
+        { class: statusClass(failed ? 'error' : 'done') },
         icon(failed ? 'x' : 'check', ICON_SMALL),
       ),
       labels.join(' · '),

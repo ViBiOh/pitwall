@@ -9,7 +9,6 @@ const RECOMMENDED_RE = /\s*\(recommended\)\s*$/i;
 const DEFAULT_VALUE = 'default';
 const DEFAULT_MARK = '★';
 
-// In order, from the lowest level
 /** @type {Record<EffortLevel, string>} */
 const EFFORT_LABELS = {
   off: 'Off',

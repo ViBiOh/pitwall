@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { readFile, unlink } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { writePrivateFileAtomic } from './atomic-file.js';
-import { isErrno } from './errors.js';
+import { isMissing } from './errors.js';
 import { statePaths } from './state-paths.js';
 
 const run = promisify(execFile);
@@ -78,7 +78,7 @@ async function readRecord(stateDir) {
   try {
     return { record: parseRecord(await readFile(statePaths(stateDir).pid, 'utf8')) };
   } catch (err) {
-    if (isErrno(err, 'ENOENT')) {
+    if (isMissing(err)) {
       return null;
     }
     throw err;
@@ -94,7 +94,7 @@ export async function removePidFile(stateDir, pid = process.pid) {
   const found = await readRecord(stateDir);
   if (found?.record?.pid === pid) {
     await unlink(statePaths(stateDir).pid).catch((err) => {
-      if (!isErrno(err, 'ENOENT')) {
+      if (!isMissing(err)) {
         throw err;
       }
     });

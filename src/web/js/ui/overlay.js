@@ -7,6 +7,47 @@ import { closeOnBackdrop, trapTab } from './trap.js';
 /** @typedef {import('../lib/state.js').Dialog} Dialog */
 
 /**
+ * @param {object} [options]
+ * @param {string} [options.className] a hook besides `error-text`
+ * @param {string} [options.text] shown from the start; the line is hidden without it
+ * @returns {HTMLElement} an alert that tells what went wrong
+ */
+export function errorLine({ className, text } = {}) {
+  return make(
+    'p',
+    {
+      class: className === undefined ? 'error-text' : `error-text ${className}`,
+      role: 'alert',
+      hidden: text === undefined,
+    },
+    text,
+  );
+}
+
+/**
+ * The error line of a form dialog and its Cancel and submit buttons, which the dialog places.
+ * @param {object} deps
+ * @param {string} deps.submitLabel
+ * @param {'primary'|'danger'} deps.submitVariant
+ * @returns {{error: HTMLElement, actions: HTMLElement, cancel: HTMLButtonElement, submit: HTMLButtonElement}}
+ */
+export function dialogFooter({ submitLabel, submitVariant }) {
+  const error = errorLine();
+  const cancel = /** @type {HTMLButtonElement} */ (
+    make('button', { type: 'button', class: 'secondary' }, 'Cancel')
+  );
+  const submit = /** @type {HTMLButtonElement} */ (
+    make('button', { type: 'submit', class: submitVariant }, submitLabel)
+  );
+  return {
+    error,
+    actions: make('div', { class: 'dialog-actions' }, cancel, submit),
+    cancel,
+    submit,
+  };
+}
+
+/**
  * @param {object} deps
  * @param {string} deps.id id of the heading, for `aria-labelledby`
  * @param {string} [deps.title] heading text, for a dialog that sets it later
@@ -75,7 +116,7 @@ export function createDialog({
   const panel = make(
     tag,
     {
-      class: className === undefined ? 'dialog' : `dialog ${className}`,
+      class: className === undefined ? 'dialog surface' : `dialog surface ${className}`,
       role,
       'aria-modal': 'true',
       'aria-labelledby': `${name}-heading`,

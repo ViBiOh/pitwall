@@ -6,6 +6,7 @@ import {
   isBusy,
   offersHarnesses,
   openOverlays,
+  openSessionId,
   openSubject,
   openSummary,
   sidebarOrder,
@@ -58,7 +59,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(cwd: string|null) => void} openCleanup  the project it starts with, null for every project
  * @property {() => void} closeDialog
  * @property {(sessionId: string, uuid: string, index: number, label: string) => void} openImage
- * @property {(sessionId: string, uuid: string, index: number) => Promise<Blob|string>} loadImage  the image, or why it could not be read
+ * @property {(sessionId: string, uuid: string, index: number) => Promise<import('../lib/attempt.js').Answer<Blob>>} loadImage  the image, or why it could not be read
  * @property {(body: CleanupBody) => Promise<{count: number}|{error: string}>} previewCleanup  a dry run
  * @property {(body: CleanupBody) => Promise<string|null>} runCleanup  the server's complaint, else null once done
  * @property {(sessionId: string) => void} openSession
@@ -88,7 +89,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(open: boolean) => void} setPicker
  * @property {(open: boolean) => void} setSwitcher
  * @property {(popover: import('../lib/state.js').Popover|null) => void} setPopover
- * @property {(sessionId: string) => Promise<import('../../../protocol.js').Skill[]|string>} loadSkills  the skills, also kept in the store, or why they could not be read
+ * @property {(sessionId: string) => Promise<import('../lib/attempt.js').Answer<import('../../../protocol.js').Skill[]>>} loadSkills  the skills, also kept in the store, or why they could not be read
  * @property {(sessionId: string) => void} startRename  opens the session with its title ready to edit
  * @property {(sessionId: string, title: string) => Promise<string|null>} renameSession  the server's complaint, else null once renamed
  * @property {() => void} endRename
@@ -117,8 +118,7 @@ export function createApp({ store, actions, root }) {
     onNew: openPicker,
     onOpen(sessionId) {
       actions.openSession(sessionId);
-      const { route } = store.getState();
-      if (route.view === 'session' && route.id === sessionId) {
+      if (openSessionId(store.getState()) === sessionId) {
         composer.focus();
       } else {
         composer.focusWhenReady();
@@ -139,6 +139,7 @@ export function createApp({ store, actions, root }) {
     onResizeEnd: actions.saveSidebarWidth,
   });
   const header = createHeader({
+    now: () => Date.now(),
     onMenu: () => actions.setDrawer(true),
     onMode: actions.setMode,
     onDraftMode: actions.setDraftMode,
@@ -432,7 +433,7 @@ export function createApp({ store, actions, root }) {
           pinned.trigger(command);
           break;
         case 'newSession':
-          // Only the new session dialog asks for the harness
+          // The picker is where a new session chooses its harness
           if (offersHarnesses(state)) {
             actions.setPicker(true);
             break;

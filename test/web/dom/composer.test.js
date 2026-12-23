@@ -5,7 +5,7 @@ import { event, summary } from '../helpers/wire-events.js';
 import { waitFor } from '../../helpers/wait.js';
 import { LIMITS } from '../helpers/limits.js';
 import { all, fakeEvent, focused, installDom, one, trackObjectUrls } from './dom.js';
-import { INFO, TWO_HARNESSES, run, sessionState, unstartedState } from './state.js';
+import { INFO, run, sessionState, unstartedState, withPi } from './state.js';
 
 /** @typedef {import('../../../src/web/js/lib/state.js').AppState} AppState */
 
@@ -43,7 +43,7 @@ let composer;
 let sliceSpy;
 /** @type {string[]} */
 let skillLoads;
-/** @type {import('../../../src/protocol.js').Skill[]|string} */
+/** @type {import('../../../src/web/js/lib/attempt.js').Answer<import('../../../src/protocol.js').Skill[]>} */
 let skillsAnswer;
 
 /** @param {AppState} state */
@@ -97,7 +97,7 @@ beforeEach(() => {
   drafts = [];
   accept = true;
   skillLoads = [];
-  skillsAnswer = [];
+  skillsAnswer = { ok: true, value: [] };
   composer = createComposer({
     onDraft: (key, text) => drafts.push([key, text]),
     onSend: async (text, attachments, { shell, target }) => {
@@ -246,11 +246,8 @@ describe('the agent of the session', () => {
     assert.match(stop().title, /^Stop Claude Code \(/);
     show(
       run(
-        [
-          { type: 'info/refreshed', info: TWO_HARNESSES },
-          { type: 'stream/sessions', sessions: [summary({ harness: 'pi' })] },
-        ],
-        sessionState(),
+        [{ type: 'stream/sessions', sessions: [summary({ harness: 'pi' })] }],
+        withPi(sessionState()),
       ),
     );
     assert.equal(textarea().placeholder, 'Message pi…');
@@ -681,7 +678,7 @@ describe('slash commands', () => {
   });
 
   it('says why the skills could not be read, and asks again on the next slash', async () => {
-    skillsAnswer = 'Session has failed; resume it';
+    skillsAnswer = { ok: false, message: 'Session has failed; resume it' };
     type('/');
     await waitFor(() => status().textContent === 'Session has failed; resume it', 'the reason');
     type('');

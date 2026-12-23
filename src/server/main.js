@@ -15,7 +15,7 @@ import { createHostOpener, hostBrowserCommand } from './host-browser.js';
 import { loadFavorites } from './favorites.js';
 import { listenOnPort, listenOnSocket } from './listen.js';
 import { ensurePrivateDir } from './private-fs.js';
-import { createLogger } from './log.js';
+import { createLogger, logFailure } from './log.js';
 import { openLogFile } from './log-file.js';
 import { readServerPid, removePidFile, writePidFile } from './pid-file.js';
 import { MANIFEST_PATH, manifestFile } from './manifest.js';
@@ -212,7 +212,7 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
       log,
     }),
     effort: await resolveDefaultEffort({ flag: effort, cwd: flags.cwd, agent: sdk, log }),
-    piPath: piPath ?? (await findExecutable('pi', env)),
+    piPath: piPath ?? findExecutable('pi', env),
     favorites: await loadFavorites({
       flags: projects,
       env,
@@ -227,7 +227,7 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
   const child = buildChildEnv(env, version, config.envDeny);
   const themed = await loadThemes(webRoot);
   if (child.stripped.length > 0) {
-    log.info(`not passing to Claude Code: ${child.stripped.join(', ')}`);
+    log.info(`not passing to the agent: ${child.stripped.join(', ')}`);
   }
   const app = createApp({
     config,
@@ -290,8 +290,7 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
     return stopping;
   };
   const onFatal = (/** @type {unknown} */ err) => {
-    log.error(`uncaught exception: ${scrub(errorMessage(err))}`);
-    log.debug(scrub(err instanceof Error ? (err.stack ?? '') : ''));
+    logFailure(log, scrub, 'uncaught exception', err);
     stopOnce()
       .catch((stopErr) => log.error(`shutdown failed: ${scrub(errorMessage(stopErr))}`))
       .finally(() => exit(1));

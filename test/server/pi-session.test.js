@@ -399,7 +399,8 @@ test('a dialog pi stops waiting for, or one an interrupt ends, is taken away', a
     id: 'ui-1',
     method: 'confirm',
     title: 'Quick?',
-    timeout: 20,
+    // A fraction, which AbortSignal.timeout refuses
+    timeout: 20.5,
   });
   await waitFor(() => proc.sent('extension_ui_response').length === 1, 'the timeout');
   assert.deepEqual(proc.sent('extension_ui_response')[0], {
@@ -596,8 +597,8 @@ test('a restored pi session that pi never answered starts again under its id', a
   );
   assert.deepEqual(ctx.fakePi.processes[0].args, ['--mode', 'rpc', '--session-id', sessionId]);
   assert.deepEqual(
-    [session.summary().title, session.summary().cwd, eventsOf(session).length],
-    ['Fix the tests', WORK_DIR, 0],
+    [session.summary().title, session.summary().cwd, eventsOf(session).map((event) => event.text)],
+    ['Fix the tests', WORK_DIR, ['Resumed session']],
   );
 });
 
@@ -773,7 +774,7 @@ test('a stop pi-subagents does not take is refused', async () => {
   const { session, proc } = await startPi({}, { prompt: { disposition: 'started' } });
   proc.emit(subagentsWidget([{ id: 'run-1', label: 'reviewer', state: 'running' }]));
   await waitFor(() => session.tasks.length === 1, 'the task');
-  await assert.rejects(session.stopTask('run-1'), /pi-subagents did not take the stop command/);
+  await assert.rejects(session.stopTask('run-1'), /pi did not run \/subagents-stop run-1/);
 });
 
 test('a custom message an extension displays is a notice, a hidden one is not', async () => {

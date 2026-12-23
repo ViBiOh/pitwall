@@ -322,7 +322,7 @@ describe('clean up dialog', () => {
     await open(null);
     confirm().click();
     await pause();
-    const error = one(dialog.el, '.dialog-error');
+    const error = one(dialog.el, '.error-text');
     assert.equal(error.hidden, false);
     assert.equal(error.textContent, 'Cannot reach the server');
     assert.equal(dialog.el.hidden, false);

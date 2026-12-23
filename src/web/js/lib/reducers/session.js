@@ -1,6 +1,7 @@
 import { SHOWN_SERVER_FIELDS } from '../mcp.js';
 import { unfoldAwaiting } from '../projects.js';
 import { sameRows } from '../rows.js';
+import { isLiveId } from '../selectors.js';
 import { dropSession, keepSessions, without } from '../state.js';
 import { SHOWN_TASK_FIELDS } from '../tasks.js';
 import { appendTrace } from '../trace.js';
@@ -65,7 +66,7 @@ export function reduceSession(state, action) {
       return withSessions(
         state,
         [action.session, ...state.sessions.filter((session) => session.id !== action.session.id)],
-        null,
+        state.quota,
       );
     case 'stream/reset':
       return {
@@ -121,7 +122,7 @@ export function reduceSession(state, action) {
     case 'mcp/loaded':
       return withServers(state, action.sessionId, action.servers);
     case 'skills/loaded':
-      return state.sessions.some((session) => session.id === action.sessionId)
+      return isLiveId(state, action.sessionId)
         ? { ...state, skills: { ...state.skills, [action.sessionId]: action.skills } }
         : state;
     case 'stream/models': {

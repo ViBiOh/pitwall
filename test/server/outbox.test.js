@@ -20,7 +20,7 @@ function setup() {
     runner: fake.createShell({ env: {}, cwd: '/tmp' }),
     append: (event) => events.push(event),
     deliver: (uuid, content) => delivered.push({ uuid, content }),
-    claudeIdle: () => state.idle,
+    agentIdle: () => state.idle,
     onChange: () => {
       state.changes += 1;
     },

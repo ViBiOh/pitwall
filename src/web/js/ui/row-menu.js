@@ -1,9 +1,11 @@
 import { ICON_MEDIUM, ICON_SMALL } from '../constants.js';
 import { revealInvisible } from '../lib/format.js';
 import { wrapIndex } from '../lib/listbox.js';
+import { isLiveId } from '../lib/selectors.js';
 import { iconButton } from './buttons.js';
 import { make, setChildren, setCss } from './dom.js';
 import { icon } from './icons.js';
+import { isPlainKey } from './keyboard.js';
 import { dismissOnOutside } from './trap.js';
 
 /** @typedef {import('../lib/state.js').AppState} AppState */
@@ -20,7 +22,7 @@ import { dismissOnOutside } from './trap.js';
  */
 export function createRowMenu({ frame, triggerOf, onRename, onClose, onArchive, onDelete }) {
   const menu = make('div', {
-    class: 'row-menu',
+    class: 'row-menu surface',
     role: 'menu',
     'aria-label': 'Session actions',
     hidden: true,
@@ -77,7 +79,7 @@ export function createRowMenu({ frame, triggerOf, onRename, onClose, onArchive, 
   }
 
   /**
-   * A live session can only be renamed or closed: archiving or deleting it would pull it from under Claude Code.
+   * A live session can only be renamed or closed: archiving or deleting it would pull it from under the agent.
    * @param {HTMLElement} trigger
    * @param {string} sessionId
    * @param {PastSession|null} item null for a live session
@@ -108,7 +110,7 @@ export function createRowMenu({ frame, triggerOf, onRename, onClose, onArchive, 
   }
 
   menu.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
+    if (isPlainKey(event, 'Escape')) {
       event.stopPropagation();
       closeMenu(true);
       return;
@@ -172,7 +174,7 @@ export function createRowMenu({ frame, triggerOf, onRename, onClose, onArchive, 
       const open = menuFor;
       const stillThere =
         open.archived === null
-          ? state.sessions.some((session) => session.id === open.id)
+          ? isLiveId(state, open.id)
           : state.past.items.some(
               (candidate) => candidate.id === open.id && candidate.archived === open.archived,
             );

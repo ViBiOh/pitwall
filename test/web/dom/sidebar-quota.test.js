@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {} from '../helpers/wire-events.js';
-import { all, one } from './dom.js';
+import { all, one, toneOf } from './dom.js';
 import {} from './state.js';
 import { setupSidebar, sidebar, stateOf } from './sidebar-harness.js';
 
@@ -26,7 +26,7 @@ describe('plan quota', () => {
       return [
         one(row, '.quota-label').textContent,
         Number(meter.value),
-        meter.dataset.level,
+        toneOf(meter),
         one(row, '.quota-percent').textContent,
         one(row, '.quota-left').textContent,
         all(row, '.icon-hourglass').length,

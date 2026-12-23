@@ -4,7 +4,7 @@ import { beforeEach, describe, it } from 'node:test';
 import { summary } from '../helpers/wire-events.js';
 import { settle } from '../../helpers/wait.js';
 import { fakeEvent, focused, one, pause } from './dom.js';
-import { INFO, TWO_HARNESSES, run, sessionState, unstartedState } from './state.js';
+import { INFO, run, sessionState, unstartedState, withPi } from './state.js';
 import { answerRename, calls, header, setupHeader } from './header-harness.js';
 
 /** @typedef {import('../../../src/web/js/lib/state.js').AppState} AppState */
@@ -223,9 +223,7 @@ describe('open in Claude Code', () => {
   });
 
   it('names the agent of the session and opens it with its own command', () => {
-    header.update(
-      run([{ type: 'info/refreshed', info: TWO_HARNESSES }], openSession({ harness: 'pi' }, true)),
-    );
+    header.update(withPi(openSession({ harness: 'pi' }, true)));
     const piButton = one(header.el, 'button[aria-label="Open in pi"]');
     assert.equal(piButton.hidden, false);
     assert.equal(one(popover(), '.popover-title').textContent, 'Open in pi');
@@ -279,10 +277,7 @@ describe('compact', () => {
     'autocompact on': { state: withContext({ autoCompact: true }), shown: false },
     'a failed session': { state: withContext({}, { status: 'failed' }), shown: false },
     'a harness without the compact command': {
-      state: run(
-        [{ type: 'info/refreshed', info: TWO_HARNESSES }],
-        withContext({}, { harness: 'pi' }),
-      ),
+      state: withPi(withContext({}, { harness: 'pi' })),
       shown: false,
     },
   };

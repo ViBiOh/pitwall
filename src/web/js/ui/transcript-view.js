@@ -4,7 +4,7 @@ import {
   TRANSCRIPT_RENDER_WINDOW,
   TRANSCRIPT_SHOW_EARLIER,
 } from '../constants.js';
-import { canFork, openCwd, openSummary, shownTranscript } from '../lib/selectors.js';
+import { canFork, openCwd, openSessionId, openSummary, shownTranscript } from '../lib/selectors.js';
 import { make, reconcile, resetReconcile, setChildren } from './dom.js';
 import { createHome } from './home.js';
 import { inBackground } from './tool-card.js';
@@ -322,10 +322,9 @@ export function createTranscriptView({ actions }) {
     if (switched) {
       opening = key.startsWith('live:');
     }
-    const replayDone =
-      opening && state.route.view === 'session' && state.replayed === state.route.id;
+    const sessionId = openSessionId(state) ?? '';
+    const replayDone = opening && sessionId !== '' && state.replayed === sessionId;
     const cwd = openCwd(state) ?? state.info?.defaultCwd ?? '';
-    const sessionId = state.route.view === 'session' ? state.route.id : '';
     const tasks = state.tasks[sessionId];
     if (
       !switched &&

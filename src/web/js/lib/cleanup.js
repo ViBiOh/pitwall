@@ -12,12 +12,8 @@ import { plural } from './format.js';
  */
 /** @typedef {{status: 'loading'}|{status: 'ready', count: number}|{status: 'error', message: string}} Preview */
 
-/** Text before, around and after the code span of the delete warning. */
-export const DELETE_WARNING = [
-  'This permanently removes the transcript from ~/.claude/projects. It also disappears from ',
-  'claude --resume',
-  ". This can't be undone.",
-];
+export const DELETE_WARNING =
+  "This permanently removes the transcript from the host, so the session can no longer be resumed in a terminal either. This can't be undone.";
 
 /**
  * @param {number} count

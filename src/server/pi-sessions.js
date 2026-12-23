@@ -1,34 +1,33 @@
 import { lstat, readdir, readFile, realpath, unlink } from 'node:fs/promises';
-import { isAbsolute, join, sep } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { writePrivateFileAtomic } from './atomic-file.js';
 import {
   PI_ARCHIVED_MAX,
   PI_HARNESS,
   PI_RENAME_TIMEOUT_MS,
   PI_SESSION_MAX_BYTES,
-  PI_TITLE_MAX_CHARS,
+  TITLE_MAX_CHARS,
   UUID_RE,
 } from './constants.js';
-import { DomainError, errorMessage, isErrno } from './errors.js';
+import { DomainError, errorMessage, isMissing } from './errors.js';
 import { piAgentDir } from './home.js';
-import { createPiNormalizer, entryUuid, piImages } from './pi-normalize.js';
+import { isInside } from './paths.js';
+import { plainText } from './pi-content.js';
+import { entryUuid, piHistoryOutputs, piImages } from './pi-normalize.js';
 import { createPiRpc } from './pi-rpc.js';
-import { isRecord } from './record.js';
+import { isRecord, textOf } from './record.js';
 import { readSmallFile } from './small-file.js';
 import { statePaths } from './state-paths.js';
 import { cleanText } from './text.js';
 
 /** @typedef {import('./harness.js').HistorySource} HistorySource */
 /** @typedef {import('./harness.js').SessionRow} SessionRow */
-/** @typedef {Record<string, unknown>} PiRecord */
+/** @typedef {import('./pi-rpc.js').PiRecord} PiRecord */
 /** @typedef {import('./pi-normalize.js').PiHistoryEntry} PiHistoryEntry */
 /** @typedef {{row: SessionRow, path: string}} Found */
 
 // pi names a session file <timestamp>_<session id>.jsonl, and pitwall reads the ones whose id is a UUID
 const FILE_RE = /^[^_]+_([0-9a-f-]{36})\.jsonl$/i;
-
-/** @param {unknown} value */
-const textOf = (value) => (typeof value === 'string' ? value : '');
 
 /** @param {unknown} value */
 function timeOf(value) {
@@ -72,15 +71,6 @@ function parseFile(text) {
   return { header: header?.type === 'session' ? header : null, entries };
 }
 
-/** @param {PiRecord} message */
-function promptOf(message) {
-  if (typeof message.content === 'string') {
-    return message.content;
-  }
-  const blocks = Array.isArray(message.content) ? message.content.filter(isRecord) : [];
-  return blocks.map((block) => (block.type === 'text' ? textOf(block.text) : '')).join(' ');
-}
-
 /**
  * The entries of the branch pi carries on: from the last entry of the file up to the root.
  * @param {PiRecord[]} entries
@@ -121,12 +111,11 @@ function expandHome(value, home) {
  * @param {string} deps.stateDir
  * @param {string} deps.piPath
  * @param {import('./pi-harness.js').SpawnPi} deps.spawnPi
- * @param {() => number} deps.now
  * @param {import('./log.js').Logger} deps.log
  * @param {ReadonlyMap<string, number>} deps.sentAt the time pi stamped on a message a live session sent with images, by the uuid of its user event
  * @returns {HistorySource}
  */
-export function createPiSessions({ env, home, stateDir, piPath, spawnPi, now, log, sentAt }) {
+export function createPiSessions({ env, home, stateDir, piPath, spawnPi, log, sentAt }) {
   /** @type {Promise<string> | null} */
   let sessionsDir = null;
   /** @type {Map<string, {mtimeMs: number, size: number, row: SessionRow | null}>} */
@@ -168,7 +157,7 @@ export function createPiSessions({ env, home, stateDir, piPath, spawnPi, now, lo
         return new Set(ids.filter((value) => typeof value === 'string' && UUID_RE.test(value)));
       },
       (err) => {
-        if (!isErrno(err, 'ENOENT')) {
+        if (!isMissing(err)) {
           log.warn(`ignoring ${archivedFile}: ${errorMessage(err)}`);
         }
         return new Set();
@@ -217,7 +206,7 @@ export function createPiSessions({ env, home, stateDir, piPath, spawnPi, now, lo
       if (message) {
         lastActivity = Math.max(lastActivity, timeOf(entry.timestamp) ?? 0);
         if (prompt === '' && message.role === 'user') {
-          prompt = promptOf(message);
+          prompt = plainText(message.content, ' ');
         }
       }
     }
@@ -226,7 +215,7 @@ export function createPiSessions({ env, home, stateDir, piPath, spawnPi, now, lo
       sessionId: textOf(header.id),
       harness: PI_HARNESS,
       cwd: textOf(header.cwd),
-      title: cleanText(name || prompt, PI_TITLE_MAX_CHARS),
+      title: cleanText(name || prompt, TITLE_MAX_CHARS),
       lastModified: lastActivity || createdAt || mtimeMs,
       createdAt,
       gitBranch: null,
@@ -300,8 +289,8 @@ export function createPiSessions({ env, home, stateDir, piPath, spawnPi, now, lo
     return found;
   }
 
-  /** @param {(ids: Set<string>) => void} change */
   // One change at a time, so that two concurrent changes never write over each other
+  /** @param {(ids: Set<string>) => void} change */
   function saveArchived(change) {
     const saved = saving.then(async () => {
       const ids = new Set(await loadArchived());
@@ -337,15 +326,6 @@ export function createPiSessions({ env, home, stateDir, piPath, spawnPi, now, lo
       { cwd, env },
     );
     const rpc = createPiRpc({ child, onStderr: () => {} });
-    void (async () => {
-      try {
-        for await (const _record of rpc.events) {
-          // Nothing pi sends besides the answer matters here
-        }
-      } catch {
-        // The answer reports the failure
-      }
-    })();
     /** @type {NodeJS.Timeout | undefined} */
     let timer;
     try {
@@ -380,6 +360,10 @@ export function createPiSessions({ env, home, stateDir, piPath, spawnPi, now, lo
 
     async read(sessionId, dir) {
       const { path } = await mustFind(sessionId, dir);
+      const stats = await lstat(path);
+      if (!stats.isFile() || stats.size > PI_SESSION_MAX_BYTES) {
+        throw new DomainError('not_found', 'No such session');
+      }
       const { entries } = parseFile(await readFile(path, 'utf8'));
       return currentBranch(entries).flatMap((entry) => {
         const entryId = textOf(entry.id);
@@ -397,10 +381,7 @@ export function createPiSessions({ env, home, stateDir, piPath, spawnPi, now, lo
       });
     },
 
-    outputs: (entries) =>
-      createPiNormalizer({ now, onIgnored: () => {} }).history(
-        /** @type {PiHistoryEntry[]} */ (entries),
-      ),
+    outputs: (entries) => piHistoryOutputs(/** @type {PiHistoryEntry[]} */ (entries)),
 
     image(entries, uuid, index) {
       const time = sentAt.get(uuid);
@@ -422,8 +403,7 @@ export function createPiSessions({ env, home, stateDir, piPath, spawnPi, now, lo
       const { path } = await mustFind(sessionId, dir);
       const base = await realpath(await findSessionsDir());
       const real = await realpath(path);
-      const stats = await lstat(path);
-      if (!stats.isFile() || !real.startsWith(`${base}${sep}`)) {
+      if (!isInside(base, real)) {
         throw new DomainError('not_found', 'No such session');
       }
       await unlink(path);
