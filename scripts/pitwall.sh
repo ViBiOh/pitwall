@@ -57,8 +57,8 @@ commands:
   url       print the login URL
   logs      print the end of the server log
   attach    attach to the tmux session (detach with Ctrl-b d)
-  doctor    check node, tmux, the install, the Claude Code sign in, the state directory and the
-            settings; one line per check, exit status 1 when one fails
+  doctor    check node, tmux, the install, the Claude Code sign in, the state directory, the
+            settings and pi (optional); one line per check, exit status 1 when one fails
   init      create .env from .env.example, every line commented out; an existing .env is kept
             (with --ask, then ask the questions of config when it created .env in a terminal)
   config    ask for ROOT, PROJECTS and whether the browser runs on this machine, and save the
@@ -1238,6 +1238,27 @@ doctor_server_config() {
   doctor_ok 'the server accepts these settings'
 }
 
+# pi is optional: without it every session runs on Claude Code, which is no failure. The server
+# takes --pi-path from ARGS, else the first pi on its PATH, which is this one.
+doctor_pi() {
+  local path version
+  path="$(args_value --pi-path)"
+  if [[ -n "$path" ]]; then
+    if [[ ! -f "$path" || ! -x "$path" ]]; then
+      doctor_bad "pi: --pi-path $path is not an executable file; fix: correct --pi-path in ARGS"
+      return 0
+    fi
+  elif ! path="$(command -v pi)"; then
+    doctor_ok 'pi: none on PATH, so sessions run on Claude Code only (optional: install pi, or give --pi-path in ARGS)'
+    return 0
+  fi
+  if ! version="$("$path" --version 2>/dev/null)"; then
+    doctor_note "pi $path: --version failed, so pi sessions may not start; run \`$path --version\` to see why"
+    return 0
+  fi
+  doctor_ok "pi ${version%%$'\n'*} $path"
+}
+
 # Every check runs, whatever the ones before found. Nothing here calls the model or prints a
 # secret: the sign in is judged by what exists, never by what it holds.
 cmd_doctor() {
@@ -1252,6 +1273,7 @@ cmd_doctor() {
   doctor_tmux_server
   doctor_env_file
   before="$DOCTOR_FAILURES"
+  doctor_pi
   doctor_directories
   # A setting already reported above would only be reported a second time by the server.
   if [[ "$DOCTOR_FAILURES" -eq "$before" ]]; then
@@ -1407,9 +1429,9 @@ is_one_of_flags() {
   return 1
 }
 
-# Prints the port ARGS gives with --port, or nothing.
-args_port() {
-  local word next=''
+# Prints the value ARGS gives to the flag $1, written --flag value or --flag=value, or nothing.
+args_value() {
+  local flag="$1" word next=''
   local -a words
   split_words words "$ARGS"
   for word in ${words[@]+"${words[@]}"}; do
@@ -1417,14 +1439,18 @@ args_port() {
       printf '%s' "$word"
       return 0
     fi
-    case "$word" in
-      --port) next=1 ;;
-      --port=*)
-        printf '%s' "${word#--port=}"
-        return 0
-        ;;
-    esac
+    if [[ "$word" == "$flag" ]]; then
+      next=1
+    elif [[ "$word" == "$flag="* ]]; then
+      printf '%s' "${word#"$flag="}"
+      return 0
+    fi
   done
+}
+
+# Prints the port ARGS gives with --port, or nothing.
+args_port() {
+  args_value --port
 }
 
 # Prints the words of ARGS without the flags given as arguments, written --flag=value or

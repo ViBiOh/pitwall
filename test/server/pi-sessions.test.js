@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir, symlink, utimes, writeFile } from 'node:fs/pr
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { statePaths } from '../../src/server/state-paths.js';
+import { entryUuid } from '../../src/server/pi-normalize.js';
 import { createPiSessions } from '../../src/server/pi-sessions.js';
 import { isDomainError } from '../helpers/errors.js';
 import { createFakePi, piSessionsDir, writePiSession } from '../helpers/fake-pi.js';
@@ -34,6 +35,7 @@ async function setup(t, env = {}) {
       spawnPi: fakePi.spawnPi,
       now: () => 0,
       log,
+      sentAt: new Map(),
     });
   return { home, project, stateDir, fakePi, warnings, create, sessions: create() };
 }
@@ -212,9 +214,12 @@ test('a transcript is the branch pi carries on, with its displayed custom messag
   });
   const messages = await sessions.read(ID_A, project);
   assert.deepEqual(messages, [
-    { role: 'user', content: 'first' },
-    { role: 'assistant', content: [{ type: 'text', text: 'kept' }], stopReason: 'stop' },
-    { role: 'custom', content: 'done', display: true },
+    { entryId: 'root0001', message: { role: 'user', content: 'first' } },
+    {
+      entryId: 'answ0002',
+      message: { role: 'assistant', content: [{ type: 'text', text: 'kept' }], stopReason: 'stop' },
+    },
+    { entryId: 'cust0001', message: { role: 'custom', content: 'done', display: true } },
   ]);
   assert.deepEqual(
     sessions
@@ -224,8 +229,47 @@ test('a transcript is the branch pi carries on, with its displayed custom messag
       ),
     ['first', 'kept', 'done'],
   );
-  assert.equal(sessions.image(messages, 'x', 0), undefined);
   await assert.rejects(sessions.read(ID_B, project), isDomainError('not_found'));
+});
+
+test('an image of a message is found again by the uuid its user event carries', async (t) => {
+  const { home, project, sessions } = await setup(t);
+  const png = { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' };
+  const gif = { type: 'image', data: 'R0lGODlh', mimeType: 'image/gif' };
+  await writePiSession(piSessionsDir(home), {
+    id: ID_A,
+    cwd: project,
+    entries: [
+      {
+        id: 'abcd0001',
+        message: {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'look' },
+            { type: 'image', data: 'AAAA', mimeType: 'image/bmp' },
+            png,
+            gif,
+          ],
+        },
+      },
+      { id: 'abcd0002', parentId: 'abcd0001', ...message('assistant', 'seen') },
+    ],
+  });
+  const entries = await sessions.read(ID_A, project);
+  const [user] = sessions.outputs(entries);
+  const uuid = /** @type {any} */ (user).event.uuid;
+  assert.equal(uuid, entryUuid('abcd0001'));
+  /** @type {Record<string, [string, number, unknown]>} */
+  const cases = {
+    'the first image the page lists': [uuid, 0, { mediaType: 'image/png', data: png.data }],
+    'the second one': [uuid, 1, { mediaType: 'image/gif', data: gif.data }],
+    'an index past the images': [uuid, 2, undefined],
+    'an assistant message': [entryUuid('abcd0002'), 0, undefined],
+    'an unknown uuid': ['00000000-0000-4000-8000-000000000000', 0, undefined],
+  };
+  for (const [name, [wanted, index, want]] of Object.entries(cases)) {
+    assert.deepEqual(sessions.image(entries, wanted, index), want, name);
+  }
 });
 
 test('pitwall keeps the archived pi sessions, and forgets the ones that are gone', async (t) => {

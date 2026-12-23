@@ -12,6 +12,7 @@ import {
   RECENT_PROJECTS_CACHE_MS,
 } from '../../src/server/constants.js';
 import { isDomainError } from '../helpers/errors.js';
+import { entryUuid } from '../../src/server/pi-normalize.js';
 import { piSessionsDir, writePiSession } from '../helpers/fake-pi.js';
 import { setupManager } from '../helpers/manager.js';
 import { makeFileTmpDir, makeTmpDir } from '../helpers/tmp.js';
@@ -762,7 +763,18 @@ test('the sessions of every harness are listed as one, and each acts through its
     id: piId,
     cwd: project,
     timestamp: new Date(NOW - 2_000_000).toISOString(),
-    entries: [{ message: { role: 'user', content: 'from pi' } }],
+    entries: [
+      {
+        id: 'abcd0001',
+        message: {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'from pi' },
+            { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' },
+          ],
+        },
+      },
+    ],
   });
   const first = await history.listPast({ offset: 0, limit: 2, exclude: new Set() });
   const second = await history.listPast({
@@ -784,6 +796,11 @@ test('the sessions of every harness are listed as one, and each acts through its
     await history.getPast(piId)
   );
   assert.deepEqual([past.harness, past.cwd, past.title], ['pi', project, 'from pi']);
+  const image = await history.loadImage(past, entryUuid('abcd0001'), 0);
+  assert.deepEqual(
+    [image?.mediaType, image?.bytes.toString('base64')],
+    ['image/png', 'iVBORw0KGgo='],
+  );
   await assert.rejects(
     history.fork({ harness: 'pi', id: piId, cwd: project }, 'u1'),
     isDomainError('bad_request'),

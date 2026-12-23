@@ -11,7 +11,7 @@ import {
 } from './constants.js';
 import { DomainError, errorMessage, isErrno } from './errors.js';
 import { piAgentDir } from './home.js';
-import { createPiNormalizer } from './pi-normalize.js';
+import { createPiNormalizer, entryUuid, piImages } from './pi-normalize.js';
 import { createPiRpc } from './pi-rpc.js';
 import { isRecord } from './record.js';
 import { readSmallFile } from './small-file.js';
@@ -21,6 +21,7 @@ import { cleanText } from './text.js';
 /** @typedef {import('./harness.js').HistorySource} HistorySource */
 /** @typedef {import('./harness.js').SessionRow} SessionRow */
 /** @typedef {Record<string, unknown>} PiRecord */
+/** @typedef {import('./pi-normalize.js').PiHistoryEntry} PiHistoryEntry */
 /** @typedef {{row: SessionRow, path: string}} Found */
 
 // pi names a session file <timestamp>_<session id>.jsonl, and pitwall reads the ones whose id is a UUID
@@ -122,9 +123,10 @@ function expandHome(value, home) {
  * @param {import('./pi-harness.js').SpawnPi} deps.spawnPi
  * @param {() => number} deps.now
  * @param {import('./log.js').Logger} deps.log
+ * @param {ReadonlyMap<string, number>} deps.sentAt the time pi stamped on a message a live session sent with images, by the uuid of its user event
  * @returns {HistorySource}
  */
-export function createPiSessions({ env, home, stateDir, piPath, spawnPi, now, log }) {
+export function createPiSessions({ env, home, stateDir, piPath, spawnPi, now, log, sentAt }) {
   /** @type {Promise<string> | null} */
   let sessionsDir = null;
   /** @type {Map<string, {mtimeMs: number, size: number, row: SessionRow | null}>} */
@@ -380,19 +382,36 @@ export function createPiSessions({ env, home, stateDir, piPath, spawnPi, now, lo
       const { path } = await mustFind(sessionId, dir);
       const { entries } = parseFile(await readFile(path, 'utf8'));
       return currentBranch(entries).flatMap((entry) => {
+        const entryId = textOf(entry.id);
         if (entry.type === 'message' && isRecord(entry.message)) {
-          return [entry.message];
+          return [{ entryId, message: entry.message }];
         }
         return entry.type === 'custom_message'
-          ? [{ role: 'custom', content: entry.content, display: entry.display }]
+          ? [
+              {
+                entryId,
+                message: { role: 'custom', content: entry.content, display: entry.display },
+              },
+            ]
           : [];
       });
     },
 
-    outputs: (messages) => createPiNormalizer({ now, onIgnored: () => {} }).history(messages),
+    outputs: (entries) =>
+      createPiNormalizer({ now, onIgnored: () => {} }).history(
+        /** @type {PiHistoryEntry[]} */ (entries),
+      ),
 
-    // pi keeps no id on the images of a message that the page could ask for again
-    image: () => undefined,
+    image(entries, uuid, index) {
+      const time = sentAt.get(uuid);
+      const found = /** @type {PiHistoryEntry[]} */ (entries).find(
+        ({ entryId, message }) =>
+          isRecord(message) &&
+          message.role === 'user' &&
+          (entryUuid(entryId) === uuid || (time !== undefined && message.timestamp === time)),
+      );
+      return found ? piImages(/** @type {PiRecord} */ (found.message).content)[index] : undefined;
+    },
 
     async archive(sessionId, dir, archive) {
       await mustFind(sessionId, dir);

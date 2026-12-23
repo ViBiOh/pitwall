@@ -53,6 +53,9 @@ const LOCAL_DIR = join(HOME_DIR, '.local');
 const SCRATCH = join(WORK, 'scratch');
 const CLAUDE_BIN = join(WORK, 'claude-bin');
 const DARWIN_BIN = join(WORK, 'darwin-bin');
+const PI_BIN = join(WORK, 'pi-bin');
+const BROKEN_PI_BIN = join(WORK, 'broken-pi-bin');
+const PLAIN_PI = join(WORK, 'pi-plain');
 const STUB_NODE = join(WORK, 'node-stub.sh');
 const LOGS = {
   nodeLog: join(WORK, 'node.log'),
@@ -77,11 +80,22 @@ const BANNER = [
 
 if (!skip) {
   await Promise.all(
-    [join(CHECKOUT, 'scripts'), TOOLS, TMUX_DIR, HOME_DIR, NARROW_ROOT, CLAUDE_BIN, DARWIN_BIN].map(
-      (dir) => mkdir(dir, { recursive: true }),
-    ),
+    [
+      join(CHECKOUT, 'scripts'),
+      TOOLS,
+      TMUX_DIR,
+      HOME_DIR,
+      NARROW_ROOT,
+      CLAUDE_BIN,
+      DARWIN_BIN,
+      PI_BIN,
+      BROKEN_PI_BIN,
+    ].map((dir) => mkdir(dir, { recursive: true })),
   );
   await writeFile(join(CLAUDE_BIN, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  await writeFile(join(PI_BIN, 'pi'), '#!/bin/sh\necho 1.11.0\n', { mode: 0o755 });
+  await writeFile(join(BROKEN_PI_BIN, 'pi'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  await writeFile(PLAIN_PI, '#!/bin/sh\necho 1.11.0\n', { mode: 0o644 });
   await writeFile(join(DARWIN_BIN, 'uname'), '#!/bin/sh\necho Darwin\n', { mode: 0o755 });
   await writeFile(
     join(DARWIN_BIN, 'security'),
@@ -2316,6 +2330,7 @@ const DOCTOR_LINES = {
   socket: `✓ socket path is ${socketBytes(STATE_DIR)} of ${SOCKET_LIMIT} bytes`,
   server: '✓ tmux server pw-pitwall is not running',
   envFile: '✓ .env is not there, the defaults apply',
+  pi: '✓ pi: none on PATH, so sessions run on Claude Code only (optional: install pi, or give --pi-path in ARGS)',
   root: `✓ ROOT ${NARROW_ROOT}`,
   dir: `✓ DIR ${NARROW_ROOT}`,
   projects: '✓ PROJECTS 0 directories',
@@ -2323,7 +2338,7 @@ const DOCTOR_LINES = {
 };
 
 // The server is only asked about settings that nothing above has already refused.
-const CONFIG_BLOCKERS = ['node', 'session', 'root', 'dir', 'projects'];
+const CONFIG_BLOCKERS = ['node', 'session', 'pi', 'root', 'dir', 'projects'];
 
 /** @typedef {Record<string, string | string[] | null>} DoctorChanges */
 
@@ -2412,6 +2427,24 @@ const DOCTOR_CASES = {
     dependencies: { binary: null },
     lines: {
       binary: `✗ Claude Code binary: no @anthropic-ai/claude-agent-sdk package for ${PLATFORM} with a binary in node_modules; fix: npm ci (not with --omit=optional)`,
+    },
+  },
+  'pi on the PATH': { path: [PI_BIN], lines: { pi: `✓ pi 1.11.0 ${join(PI_BIN, 'pi')}` } },
+  'pi given with --pi-path in ARGS, which wins over the PATH': {
+    env: { ARGS: `--url-port 33045 --pi-path ${join(PI_BIN, 'pi')}` },
+    path: [BROKEN_PI_BIN],
+    lines: { pi: `✓ pi 1.11.0 ${join(PI_BIN, 'pi')}` },
+  },
+  'a --pi-path that is not an executable file': {
+    env: { ARGS: `--pi-path=${PLAIN_PI}` },
+    lines: {
+      pi: `✗ pi: --pi-path ${PLAIN_PI} is not an executable file; fix: correct --pi-path in ARGS`,
+    },
+  },
+  'a pi that fails to print its version': {
+    path: [BROKEN_PI_BIN],
+    lines: {
+      pi: `! pi ${join(BROKEN_PI_BIN, 'pi')}: --version failed, so pi sessions may not start; run \`${join(BROKEN_PI_BIN, 'pi')} --version\` to see why`,
     },
   },
   'a package for another system': {

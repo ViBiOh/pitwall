@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createPiNormalizer } from '../../src/server/pi-normalize.js';
+import { createPiNormalizer, entryUuid } from '../../src/server/pi-normalize.js';
 import { shellContent } from '../../src/server/shell-tags.js';
 
 const UUID_RE = /^[0-9a-f-]{36}$/;
@@ -296,31 +296,37 @@ test('notices, levels and ignored records', () => {
 test('the history of a restored session shows what was sent, said and run', () => {
   const { normalizer } = setup();
   const shell = shellContent('ls', { stdout: 'a\n', stderr: '' });
-  const outputs = stable(
-    normalizer.history([
-      { role: 'system', content: 'You are pi' },
-      { role: 'user', content: 'fix it' },
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text: 'look' },
-          { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' },
-          { type: 'image', data: 'AAAA', mimeType: 'image/bmp' },
-        ],
-      },
-      { role: 'user', content: shell.map((block) => block.text).join('\n\n') },
-      { role: 'user', content: [] },
-      assistant([{ type: 'text', text: 'done' }]),
-      { role: 'toolResult', toolCallId: 'call_1', content: 'ok', isError: true },
-      { role: 'bashExecution', command: 'ls' },
-      'not a message',
-    ]),
+  const messages = [
+    { role: 'system', content: 'You are pi' },
+    { role: 'user', content: 'fix it' },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'look' },
+        { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' },
+        { type: 'image', data: 'AAAA', mimeType: 'image/bmp' },
+      ],
+    },
+    { role: 'user', content: shell.map((block) => block.text).join('\n\n') },
+    { role: 'user', content: [] },
+    assistant([{ type: 'text', text: 'done' }]),
+    { role: 'toolResult', toolCallId: 'call_1', content: 'ok', isError: true },
+    { role: 'bashExecution', command: 'ls' },
+    'not a message',
+  ];
+  const raw = normalizer.history(
+    messages.map((message, i) => ({ entryId: `0000000${i}`, message })),
   );
+  const outputs = stable(raw);
   assert.deepEqual(
     outputs.map((/** @type {any} */ output) => output.event.type),
     ['user', 'user', 'shell', 'shell_result', 'text', 'tool_result'],
   );
   assert.deepEqual(outputs[0].event, { type: 'user', uuid: 'uuid', text: 'fix it' });
+  assert.deepEqual(
+    raw.slice(0, 2).map((/** @type {any} */ output) => output.event.uuid),
+    [entryUuid('00000001'), entryUuid('00000002')],
+  );
   assert.deepEqual(outputs[1].event.images, [{ mediaType: 'image/png', bytes: 8 }]);
   assert.deepEqual(
     [outputs[2].event.command, outputs[3].event.stdout, outputs[3].event.uuid],

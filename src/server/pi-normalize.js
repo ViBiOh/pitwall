@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { PI_CUSTOM_MESSAGE_MAX_CHARS } from './constants.js';
 import { imageMeta, isImageMediaType } from './images.js';
 import { isRecord } from './record.js';
@@ -9,6 +9,7 @@ import { cleanText } from './text.js';
 /** @typedef {import('./normalize.js').Output} Output */
 /** @typedef {import('./event-log.js').EventInput} EventInput */
 /** @typedef {Record<string, unknown>} PiRecord */
+/** @typedef {{entryId: string, message: unknown}} PiHistoryEntry  a message of a session file and the id of its entry */
 
 /**
  * pi names its built in tools in lower case and with its own arguments; the ones whose arguments
@@ -59,16 +60,27 @@ function joinText(content) {
     .join('\n\n');
 }
 
-/** @param {unknown} content */
-function imagesOf(content) {
+/**
+ * @param {unknown} content
+ * @returns {{mediaType: import('../protocol.js').ImageMediaType, data: string}[]} the images of a
+ * message, in the order the page numbers them
+ */
+export function piImages(content) {
   return blocksOf(content)
     .filter((block) => block.type === 'image' && isImageMediaType(block.mimeType))
-    .map((block) =>
-      imageMeta({
-        mediaType: /** @type {import('../protocol.js').ImageMediaType} */ (block.mimeType),
-        data: textOf(block.data),
-      }),
-    );
+    .map((block) => ({
+      mediaType: /** @type {import('../protocol.js').ImageMediaType} */ (block.mimeType),
+      data: textOf(block.data),
+    }));
+}
+
+/**
+ * An entry always gets the same UUID, so the page can ask again for an image of its message.
+ * @param {string} entryId
+ */
+export function entryUuid(entryId) {
+  const hex = createHash('sha256').update(entryId).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
 /** @param {unknown} usage */
@@ -152,14 +164,14 @@ export function createPiNormalizer({ now, onIgnored }) {
   }
 
   /**
-   * A message the session sent, read back from the session file of a restored session.
+   * A message the session sent, read back from its session file.
    * @param {PiRecord} message
+   * @param {string} uuid
    * @returns {Output[]}
    */
-  function userEvents(message) {
+  function userEvents(message, uuid) {
     const text = joinText(message.content);
-    const images = imagesOf(message.content);
-    const uuid = randomUUID();
+    const images = piImages(message.content).map(imageMeta);
     const shell = images.length === 0 ? parseShellText(text) : null;
     if (shell?.command) {
       return [
@@ -313,10 +325,14 @@ export function createPiNormalizer({ now, onIgnored }) {
      * @param {unknown[]} messages
      * @returns {Output[]}
      */
-    history(messages) {
-      return messages.filter(isRecord).flatMap((message) => {
+    /** @param {PiHistoryEntry[]} entries */
+    history(entries) {
+      return entries.flatMap(({ entryId, message }) => {
+        if (!isRecord(message)) {
+          return [];
+        }
         if (message.role === 'user') {
-          return userEvents(message);
+          return userEvents(message, entryUuid(entryId));
         }
         if (message.role === 'assistant') {
           startMessage();

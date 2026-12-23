@@ -39,6 +39,8 @@ const NO_MCP = {
 // The dialogs an extension opens wait for an answer
 const DIALOGS = new Set(['select', 'confirm', 'input', 'editor']);
 const NOTIFY_LEVELS = /** @type {const} */ ({ info: 'info', warning: 'warn', error: 'error' });
+// pi runs its own /compact only in its terminal UI, so pitwall turns it into the RPC command
+const COMPACT_RE = /^\/compact(?:\s+(.*))?$/s;
 
 /** @param {unknown} value */
 const textOf = (value) => (typeof value === 'string' ? value : '');
@@ -148,6 +150,20 @@ function toPrompt(content) {
 }
 
 /**
+ * @param {unknown} content a string or a list of Messages API content blocks
+ * @returns {PiRecord | null} the compact command the message asks for, null for any other message
+ */
+function compactCommand(content) {
+  const { message, images } = toPrompt(content);
+  const match = images ? null : COMPACT_RE.exec(message.trim());
+  if (!match) {
+    return null;
+  }
+  const instructions = (match[1] ?? '').trim();
+  return { type: 'compact', ...(instructions !== '' && { customInstructions: instructions }) };
+}
+
+/**
  * Runs each live session on its own pi process in RPC mode. pi keeps the session file under the
  * id of the session, so a restart opens the same file again.
  * @param {object} deps
@@ -171,17 +187,30 @@ export function createPiHarness({
   log: serverLog,
   spawnPi = (command, args, options) => spawn(command, args, { ...options, stdio: 'pipe' }),
 }) {
+  // The page asks for an image of a live message by the uuid pitwall gave it, which pi never sees,
+  // so each one is tied to the time pi stamps on the message it saves
+  /** @type {Map<string, number>} */
+  const sentAt = new Map();
   return {
     info: {
       id: PI_HARNESS,
       label: 'pi',
       modes: false,
       fork: false,
-      compact: false,
+      compact: true,
       resumeCommand: 'pi --session',
     },
 
-    history: createPiSessions({ env, home, stateDir, piPath, spawnPi, now, log: serverLog }),
+    history: createPiSessions({
+      env,
+      home,
+      stateDir,
+      piPath,
+      spawnPi,
+      now,
+      log: serverLog,
+      sentAt,
+    }),
     opensUnwritten: true,
 
     connect({ sessionId, cwd, broker, trace, scrub, log }) {
@@ -203,8 +232,46 @@ export function createPiHarness({
       /** @type {string[]} */
       let queuedSends = [];
       let running = false;
+      let promptsInFlight = 0;
+      let compacting = false;
+      // pi refuses a prompt while it compacts, so pitwall keeps them until it is done
+      /** @type {{uuid: string, content: unknown}[]} */
+      let heldWhileCompacting = [];
+      // Sends with images that pi has not echoed yet, oldest first
+      /** @type {{uuid: string, text: string, images: number}[]} */
+      let unechoed = [];
+      /** @type {string[]} */
+      const tied = [];
       const mcp = createMcpPanel({ query: NO_MCP, secrets, now });
       const tasks = createPiTaskTracker({ now });
+
+      /** @param {string[]} uuids */
+      const forgetSends = (uuids) => {
+        unechoed = unechoed.filter((sent) => !uuids.includes(sent.uuid));
+      };
+
+      /**
+       * pi may add hints after the text of a message whose images it resized, and an extension may
+       * add messages of its own, so a send is found by its text and its number of images.
+       * @param {PiRecord} message a user message pi accepted
+       */
+      function tieImages(message) {
+        const blocks = Array.isArray(message.content) ? message.content.filter(isRecord) : [];
+        const images = blocks.filter((block) => block.type === 'image').length;
+        const text = blocks.find((block) => block.type === 'text')?.text;
+        if (images === 0 || typeof text !== 'string' || typeof message.timestamp !== 'number') {
+          return;
+        }
+        const index = unechoed.findIndex(
+          (sent) =>
+            sent.images === images && (text === sent.text || text.startsWith(`${sent.text}\n\n`)),
+        );
+        if (index !== -1) {
+          const [sent] = unechoed.splice(index, 1);
+          sentAt.set(sent.uuid, message.timestamp);
+          tied.push(sent.uuid);
+        }
+      }
 
       /** @param {Output[]} outputs */
       const emit = (outputs) => {
@@ -316,6 +383,12 @@ export function createPiHarness({
             } else if (record.type === 'agent_settled') {
               running = false;
               queuedSends = [];
+            } else if (
+              record.type === 'message_end' &&
+              isRecord(record.message) &&
+              record.message.role === 'user'
+            ) {
+              tieImages(record.message);
             }
             reads.push(() => read(record));
           }
@@ -341,24 +414,33 @@ export function createPiHarness({
         }
       }
 
-      void pump();
-      void start();
-
-      return {
-        messages: reads.iterable,
-
-        deliver(uuid, content) {
-          rpc.request({ type: 'prompt', ...toPrompt(content), streamingBehavior: 'followUp' }).then(
+      /**
+       * @param {string} uuid
+       * @param {unknown} content
+       */
+      function sendPrompt(uuid, content) {
+        const prompt = toPrompt(content);
+        if (prompt.images) {
+          unechoed.push({ uuid, text: prompt.message, images: prompt.images.length });
+        }
+        promptsInFlight += 1;
+        rpc
+          .request({ type: 'prompt', ...prompt, streamingBehavior: 'followUp' })
+          .then(
             (data) => {
               const disposition = isRecord(data) ? data.disposition : null;
               if (disposition === 'queued') {
                 queuedSends.push(uuid);
-              } else if (disposition === 'handled' && !running) {
+              } else if (disposition === 'handled') {
+                forgetSends([uuid]);
                 // A command an extension handled starts no run, so no settle will come
-                emit([{ kind: 'state', state: 'idle' }]);
+                if (!running) {
+                  emit([{ kind: 'state', state: 'idle' }]);
+                }
               }
             },
             (err) => {
+              forgetSends([uuid]);
               failed('prompt refused', err);
               emit([
                 {
@@ -372,20 +454,80 @@ export function createPiHarness({
                 ...(running ? [] : [/** @type {Output} */ ({ kind: 'state', state: 'idle' })]),
               ]);
             },
-          );
+          )
+          .finally(() => {
+            promptsInFlight -= 1;
+          });
+      }
+
+      /**
+       * pi aborts its run to compact, so a compaction asked for during a run is refused rather
+       * than cutting the run short. A failed compaction is reported by its compaction_end.
+       * @param {PiRecord} command
+       */
+      function compact(command) {
+        if (running || promptsInFlight > 0) {
+          emit([
+            {
+              kind: 'event',
+              event: {
+                type: 'notice',
+                level: 'warn',
+                text: 'pi compacts only between runs: send /compact again once this run ends',
+              },
+            },
+          ]);
+          return;
+        }
+        compacting = true;
+        rpc
+          .request(command)
+          .catch((err) => failed('compact failed', err))
+          .finally(() => {
+            compacting = false;
+            const held = heldWhileCompacting;
+            heldWhileCompacting = [];
+            if (held.length === 0) {
+              emit([{ kind: 'state', state: 'idle' }]);
+            }
+            for (const { uuid, content } of held) {
+              sendPrompt(uuid, content);
+            }
+          });
+      }
+
+      void pump();
+      void start();
+
+      return {
+        messages: reads.iterable,
+
+        deliver(uuid, content) {
+          if (compacting) {
+            heldWhileCompacting.push({ uuid, content });
+            return;
+          }
+          const command = compactCommand(content);
+          if (command) {
+            compact(command);
+          } else {
+            sendPrompt(uuid, content);
+          }
         },
 
         // pi runs what it queued once aborted, so the queue goes first
         async interrupt() {
           /** @type {string[]} */
-          let dropped = [];
+          let dropped = heldWhileCompacting.map(({ uuid }) => uuid);
+          heldWhileCompacting = [];
           try {
             const cleared = /** @type {PiRecord} */ (await rpc.request({ type: 'clear_queue' }));
             const count =
               (Array.isArray(cleared.steering) ? cleared.steering.length : 0) +
               (Array.isArray(cleared.followUp) ? cleared.followUp.length : 0);
-            dropped = count === 0 ? [] : queuedSends.slice(-count);
+            dropped = [...dropped, ...(count === 0 ? [] : queuedSends.slice(-count))];
             queuedSends = [];
+            forgetSends(dropped);
           } catch (err) {
             // The run is still stopped; what stays queued runs after it, as sent
             failed('clear_queue refused', err);
@@ -422,7 +564,10 @@ export function createPiHarness({
         models: async () => toModelOptions(await rpc.request({ type: 'get_available_models' })),
 
         async contextUsage() {
-          const stats = await rpc.request({ type: 'get_session_stats' });
+          const [stats, state] = await Promise.all([
+            rpc.request({ type: 'get_session_stats' }),
+            rpc.request({ type: 'get_state' }),
+          ]);
           const usage = isRecord(stats) && isRecord(stats.contextUsage) ? stats.contextUsage : {};
           const { tokens, contextWindow, percent } = usage;
           if (
@@ -436,7 +581,7 @@ export function createPiHarness({
             percentage: Math.round(percent),
             totalTokens: tokens,
             maxTokens: contextWindow,
-            autoCompact: true,
+            autoCompact: !isRecord(state) || state.autoCompactionEnabled !== false,
           };
         },
 
@@ -460,6 +605,9 @@ export function createPiHarness({
         close() {
           rpc.close();
           mcp.close();
+          for (const uuid of tied) {
+            sentAt.delete(uuid);
+          }
         },
       };
     },

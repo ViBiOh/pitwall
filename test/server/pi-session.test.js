@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isDomainError } from '../helpers/errors.js';
-import { piSessionsDir, writePiSession } from '../helpers/fake-pi.js';
+import { PI_MODELS, piSessionsDir, writePiSession } from '../helpers/fake-pi.js';
 import { ROOT_DIR, WORK_DIR, setupManager } from '../helpers/manager.js';
 import { eventsOf } from '../helpers/session-events.js';
 import { settle, waitFor } from '../helpers/wait.js';
@@ -167,6 +167,95 @@ test('a prompt an extension command handles starts no run', async () => {
   const { session } = await startPi({}, { prompt: { disposition: 'handled' } });
   session.send('/todo');
   await waitFor(() => session.summary().status === 'idle', 'idle');
+});
+
+test('/compact is the compact command of pi, and messages sent meanwhile wait for it', async () => {
+  const { session, proc } = await startPi({}, { compact: 'hold' });
+  session.send('/compact  keep the test names ');
+  const command = await proc.nextCommand('compact');
+  assert.deepEqual(
+    { ...command, id: undefined },
+    { type: 'compact', customInstructions: 'keep the test names', id: undefined },
+  );
+  session.send('next');
+  proc.emit({ type: 'compaction_start', reason: 'manual' });
+  await waitFor(
+    () => eventsOf(session).some((event) => event.text === 'Compacting the conversation'),
+    'the start notice',
+  );
+  assert.deepEqual([proc.sent('prompt').length, session.summary().status], [0, 'running']);
+
+  proc.emit(
+    { type: 'compaction_end', reason: 'manual', aborted: false },
+    { id: command.id, type: 'response', command: 'compact', success: true, data: {} },
+  );
+  await waitFor(() => proc.sent('prompt').length === 1, 'the held prompt');
+  assert.equal(proc.sent('prompt')[0].message, 'next');
+  runTurn(proc);
+  await waitFor(() => session.summary().status === 'idle', 'idle');
+  assert.ok(eventsOf(session).some((event) => event.text === 'Conversation compacted'));
+});
+
+test('a compaction alone ends idle, and pi failing it is its own notice', async () => {
+  const { session, proc } = await startPi({}, { compact: new Error('Nothing to compact') });
+  session.send('/compact');
+  await waitFor(() => proc.sent('compact').length === 1, 'the compact command');
+  proc.emit({ type: 'compaction_end', reason: 'manual', errorMessage: 'Nothing to compact' });
+  await waitFor(() => session.summary().status === 'idle', 'idle');
+  assert.deepEqual(
+    eventsOf(session)
+      .filter((event) => event.type === 'notice')
+      .map((event) => event.text),
+    ['Compaction failed: Nothing to compact'],
+  );
+  assert.deepEqual(
+    { ...proc.sent('compact')[0], id: undefined },
+    { type: 'compact', id: undefined },
+  );
+});
+
+test('/compact during a run is refused instead of aborting the run', async () => {
+  const { session, proc } = await startPi();
+  session.send('work');
+  await waitFor(() => proc.sent('prompt').length === 1, 'the prompt');
+  proc.emit({ type: 'agent_start' });
+  await settle();
+  session.send('/compact');
+  await waitFor(
+    () =>
+      eventsOf(session).some(
+        (event) =>
+          event.text === 'pi compacts only between runs: send /compact again once this run ends',
+      ),
+    'the refusal',
+  );
+  assert.equal(proc.sent('compact').length, 0);
+  runTurn(proc);
+  await waitFor(() => session.summary().status === 'idle', 'idle');
+});
+
+test('an interrupt during a compaction aborts it and drops the messages held for it', async () => {
+  const { session, proc } = await startPi({}, { compact: 'hold' });
+  session.send('/compact');
+  const command = await proc.nextCommand('compact');
+  session.send('held');
+  await session.interrupt();
+  assert.equal(proc.sent('abort').length, 1);
+  proc.emit(
+    { type: 'compaction_end', reason: 'manual', aborted: true },
+    { id: command.id, type: 'response', command: 'compact', success: false, error: 'aborted' },
+  );
+  await waitFor(() => session.summary().status === 'idle', 'idle');
+  assert.equal(proc.sent('prompt').length, 0);
+});
+
+test('the context offers to compact when pi does not compact on its own', async () => {
+  const { session } = await startPi(
+    {},
+    { get_state: { model: PI_MODELS[0], thinkingLevel: 'medium', autoCompactionEnabled: false } },
+  );
+  await waitFor(() => session.summary().context !== null, 'the context');
+  assert.equal(session.summary().context?.autoCompact, false);
 });
 
 test('an interrupt clears the queue of pi, then aborts, and drops the sends it held', async () => {
@@ -488,6 +577,45 @@ test('a failed pi session that pi never wrote cannot be renamed', async () => {
   await waitFor(() => session.failed, 'the failure');
   await assert.rejects(session.rename('later'), isDomainError('not_found'));
   assert.equal(fakePi.processes.length, 1);
+});
+
+test('an image sent in a live pi session opens from the message pi saved', async () => {
+  const { session, proc, history, manager } = await startPi();
+  session.send('look', [{ mediaType: 'image/png', data: PNG }]);
+  session.send('other', [{ mediaType: 'image/png', data: PNG }]);
+  await waitFor(() => proc.sent('prompt').length === 2, 'the prompts');
+  const image = { type: 'image', data: PNG, mimeType: 'image/png' };
+  // pi adds a hint to the text of a message whose image it resized
+  const saved = {
+    role: 'user',
+    content: [{ type: 'text', text: 'look\n\n[resized]' }, image],
+    timestamp: 1_798_026_349_541,
+  };
+  const fromExtension = {
+    role: 'user',
+    content: [{ type: 'text', text: 'x' }, image],
+    timestamp: 7,
+  };
+  proc.emit(
+    { type: 'agent_start' },
+    { type: 'message_end', message: fromExtension },
+    { type: 'message_end', message: saved },
+  );
+  await settle();
+  await writePiSession(piSessionsDir(ROOT_DIR), {
+    id: session.id,
+    cwd: WORK_DIR,
+    entries: [{ message: fromExtension }, { message: saved }],
+  });
+  const [look, other] = eventsOf(session)
+    .filter((event) => event.type === 'user')
+    .map((event) => /** @type {string} */ (event.uuid));
+  const transcript = { harness: 'pi', id: session.id, cwd: WORK_DIR };
+  assert.equal((await history.loadImage(transcript, look, 0))?.bytes.toString('base64'), PNG);
+  assert.equal(await history.loadImage(transcript, other, 0), null);
+
+  manager.close(session.id);
+  assert.equal(await history.loadImage(transcript, look, 0), null);
 });
 
 test('a pi that cannot start fails the session with the spawn error', async () => {
