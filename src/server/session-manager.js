@@ -13,7 +13,7 @@ import { LiveSession } from './session.js';
 import { createShellRunner } from './shell.js';
 import { shortId } from './text.js';
 
-/** @typedef {import('./sdk.js').Agent} Agent */
+/** @typedef {import('./harness.js').Harness} Harness */
 /** @typedef {import('./log.js').Logger} Logger */
 /** @typedef {import('../protocol.js').SessionSummary} SessionSummary */
 /** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
@@ -23,15 +23,14 @@ import { shortId } from './text.js';
 
 /**
  * @param {object} deps
- * @param {Agent} deps.agent
- * @param {{cwd: string, home: string, stateRoot: string, configDir: string, socketPath: string | null, allowBypass: boolean, claudePath: string | null, permissionMode: PermissionMode, effort: EffortLevel}} deps.config
+ * @param {Harness} deps.harness
+ * @param {{cwd: string, permissionMode: PermissionMode, effort: EffortLevel}} deps.config
  * @param {Record<string, string | undefined>} deps.env
  * @param {ReturnType<typeof import('./history.js').createHistory>} deps.history
  * @param {ReturnType<typeof import('./project-root.js').createProjectRoot>} deps.root
  * @param {string[]} deps.secrets values the session trace must never show
  * @param {Logger} deps.log
  * @param {() => number} [deps.now]
- * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens MCP sign in pages on the host
  * @param {(cwd: string) => Promise<string | null>} [deps.readBranch]
  * @param {import('./shell.js').CreateShellRunner} [deps.createShell] runs the `!` commands of a session
  * @param {(entries: import('./live-list.js').LiveEntry[]) => void} [deps.onLive] told of the sessions to resume after a restart
@@ -39,7 +38,7 @@ import { shortId } from './text.js';
  * @param {number} [deps.unstartedIdleMs] how long a session nothing was sent to lives without a stream following it
  */
 export function createSessionManager({
-  agent,
+  harness,
   config,
   env,
   history,
@@ -47,7 +46,6 @@ export function createSessionManager({
   secrets,
   log,
   now = Date.now,
-  openUrl = null,
   readBranch = readGitBranch,
   createShell = createShellRunner,
   onLive = () => {},
@@ -273,16 +271,14 @@ export function createSessionManager({
       const sessionId = resume ?? randomUUID();
       const session = new LiveSession({
         sessionId,
-        agent,
+        harness,
         cwd: sessionCwd,
-        config,
         env,
         secrets,
         log,
         now,
         onChange: changed,
         quota,
-        openUrl,
         permissionMode: permissionMode ?? config.permissionMode,
         resume: resume !== undefined,
         readBranch,

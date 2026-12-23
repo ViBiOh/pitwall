@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { createClaudeHarness } from '../../src/server/claude-harness.js';
 import { createHistory } from '../../src/server/history.js';
 import { createProjectRoot } from '../../src/server/project-root.js';
 import { createSessionManager } from '../../src/server/session-manager.js';
@@ -62,7 +63,13 @@ export function setupManager({
   const root = createProjectRoot(rootDir);
   const history = createHistory({ agent: fake.agent, root, now });
   const manager = createSessionManager({
-    agent: fake.agent,
+    harness: createClaudeHarness({
+      agent: fake.agent,
+      config: fullConfig,
+      env,
+      secrets: [SECRET],
+      now,
+    }),
     config: fullConfig,
     env,
     history,

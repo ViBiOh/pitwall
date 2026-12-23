@@ -1,0 +1,51 @@
+/** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
+/** @typedef {import('../protocol.js').EffortLevel} EffortLevel */
+/** @typedef {import('../protocol.js').ModelOption} ModelOption */
+/** @typedef {import('../protocol.js').ContextUsage} ContextUsage */
+/** @typedef {import('../protocol.js').Skill} Skill */
+/** @typedef {import('./normalize.js').Output} Output */
+
+/**
+ * What a harness needs to start the agent of one live session.
+ * @typedef {object} ConnectParams
+ * @property {string} sessionId
+ * @property {boolean} resume the agent carries on the transcript named by sessionId
+ * @property {string} cwd
+ * @property {PermissionMode} permissionMode
+ * @property {EffortLevel} effort
+ * @property {ReturnType<typeof import('./permission-broker.js').createPermissionBroker>} broker
+ * @property {ReturnType<typeof import('./trace.js').createTrace>} trace
+ * @property {(text: string) => string} scrub
+ * @property {import('./log.js').Logger} log
+ */
+
+/**
+ * The running agent of one live session.
+ * @typedef {object} Connection
+ * @property {AsyncIterable<() => Output[]>} messages ends when the agent exits; each item reads one message of the agent, so a message that fails to read is the only one lost
+ * @property {(uuid: string, content: unknown) => void} deliver content is a list of Messages API content blocks
+ * @property {() => Promise<string[]>} interrupt stops the running turn and drops what the agent queued; resolves to the uuids of the dropped messages
+ * @property {(taskId: string) => Promise<void>} stopTask
+ * @property {(mode: PermissionMode) => Promise<string | undefined>} setMode resolves to the mode the agent reports in effect, when it reports one
+ * @property {(model: string) => Promise<void>} setModel
+ * @property {(effort: EffortLevel) => Promise<void>} setEffort
+ * @property {() => Promise<ModelOption[]>} models
+ * @property {() => Promise<ContextUsage | null>} contextUsage
+ * @property {() => Promise<string | null>} startModel the model the agent starts on, read before the agent reports one
+ * @property {() => Promise<Skill[]>} skills
+ * @property {boolean} canRename the running agent takes a new title, which it would otherwise write back over a renamed transcript
+ * @property {(title: string, transcriptId: string) => Promise<void>} rename
+ * @property {() => Promise<Record<string, unknown> | null>} readUsage the plan usage of the account, null when the agent has none
+ * @property {ReturnType<typeof import('./mcp.js').createMcpPanel>} mcp
+ * @property {() => void} close
+ */
+
+/**
+ * One kind of agent that live sessions run on.
+ * @typedef {object} Harness
+ * @property {string} label names the agent in messages
+ * @property {(params: ConnectParams) => Connection} connect
+ * @property {(transcriptId: string, title: string, cwd: string) => Promise<void>} renameTranscript renames a session whose agent is not running
+ */
+
+export {};

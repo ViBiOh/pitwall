@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { RANDOM_ID_BYTES } from './constants.js';
+import { createClaudeHarness } from './claude-harness.js';
 import { createCleanup } from './cleanup.js';
 import { claudeConfigDir } from './home.js';
 import { createHistory } from './history.js';
@@ -45,7 +46,7 @@ export function createServices({
   const history = createHistory({ agent, root, now });
   const live = createLiveList({ stateDir: config.stateDir, log });
   const manager = createSessionManager({
-    agent,
+    harness: createClaudeHarness({ agent, config, env, secrets, now, openUrl }),
     config,
     env,
     history,
@@ -53,7 +54,6 @@ export function createServices({
     secrets,
     log,
     now,
-    openUrl,
     createShell,
     onLive: (entries) => live.save(entries),
     restoreSettleMs,

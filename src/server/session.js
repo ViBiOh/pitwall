@@ -10,22 +10,17 @@ import {
 import { DomainError, errorMessage } from './errors.js';
 import { EventLog } from './event-log.js';
 import { attachmentMeta } from './attachments.js';
-import { createInputQueue } from './input-queue.js';
 import { createListeners } from './listeners.js';
-import { createMcpPanel } from './mcp.js';
-import { createNormalizer } from './normalize.js';
 import { createOutbox } from './outbox.js';
 import { createPermissionBroker } from './permission-broker.js';
 import { createScrubber } from './scrub.js';
 import { createSessionBranch } from './session-branch.js';
 import { createSessionModels } from './session-models.js';
-import { buildQueryOptions } from './session-options.js';
 import { createSessionTurns } from './session-turns.js';
-import { toSkills } from './skills.js';
 import { shortId } from './text.js';
 import { createTrace } from './trace.js';
 
-/** @typedef {import('./sdk.js').Agent} Agent */
+/** @typedef {import('./harness.js').Harness} Harness */
 /** @typedef {import('./log.js').Logger} Logger */
 /** @typedef {import('./normalize.js').Output} Output */
 /** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
@@ -45,8 +40,6 @@ export class LiveSession {
   #log;
   #now;
   #onChange;
-  #input = createInputQueue();
-  #normalizer;
   /** @type {import('./listeners.js').Listeners<[ProgressData]>} */
   #progressListeners = createListeners();
   /** @type {import('./listeners.js').Listeners<[]>} */
@@ -60,8 +53,8 @@ export class LiveSession {
   #models;
   #branch;
   #scrub;
-  #agent;
-  #query;
+  #harness;
+  #connection;
   #title;
   #titled;
   #failed = false;
@@ -84,16 +77,14 @@ export class LiveSession {
   /**
    * @param {object} deps
    * @param {string} deps.sessionId
-   * @param {Agent} deps.agent
+   * @param {Harness} deps.harness
    * @param {string} deps.cwd
-   * @param {{home: string, stateRoot: string, configDir: string, socketPath: string | null, allowBypass: boolean, claudePath: string | null}} deps.config
    * @param {Record<string, string | undefined>} deps.env
    * @param {string[]} deps.secrets never shown in the trace
    * @param {Logger} deps.log
    * @param {() => number} deps.now
    * @param {() => void} deps.onChange
    * @param {Pick<import('./quota.js').Quota, 'refresh'>} deps.quota the plan limits of the account, which every session reads
-   * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens an MCP sign in page on the host
    * @param {PermissionMode} deps.permissionMode
    * @param {boolean} deps.resume
    * @param {(cwd: string) => Promise<string | null>} deps.readBranch
@@ -103,22 +94,20 @@ export class LiveSession {
    * @param {string | null} deps.prompt
    * @param {Attachment[]} deps.attachments
    * @param {boolean} [deps.shell] the prompt is a `!` command
-   * @param {string | null} [deps.model] picked once Claude Code offers it, as after a restart
+   * @param {string | null} [deps.model] picked once the agent offers it, as after a restart
    * @param {EffortLevel} deps.effort
-   * @param {number | null} [deps.costUsd] spent before a restart, shown until the first result: a resumed Claude Code carries on from the total its transcript saved
+   * @param {number | null} [deps.costUsd] spent before a restart, shown until the first result: a resumed agent carries on from the total its transcript saved
    */
   constructor({
     sessionId,
-    agent,
+    harness,
     cwd,
-    config,
     env,
     secrets,
     log,
     now,
     onChange,
     quota,
-    openUrl = null,
     permissionMode,
     resume,
     readBranch,
@@ -134,14 +123,9 @@ export class LiveSession {
   }) {
     this.id = sessionId;
     this.cwd = cwd;
-    this.#agent = agent;
+    this.#harness = harness;
     this.trace = createTrace({ now, secrets });
     this.#scrub = createScrubber(secrets);
-    this.#normalizer = createNormalizer({
-      mode: 'live',
-      now,
-      onIgnored: (what) => log.debug(`session ${shortId(sessionId)} ignored ${what}`),
-    });
     this.#outbox = createOutbox({
       runner: createShell({ env, cwd, scrub: this.#scrub }),
       append: (event) => this.#log.append(event),
@@ -180,28 +164,20 @@ export class LiveSession {
       trace: (title, detail) => this.trace.add('tool', title, detail),
       now,
     });
-    this.#query = agent.query({
-      prompt: this.#input.iterable,
-      options: buildQueryOptions({
-        sessionId,
-        resume,
-        cwd,
-        env,
-        config,
-        permissionMode,
-        effort,
-        broker: this.broker,
-        stderr: (data) => {
-          this.trace.add('stderr', 'stderr', data.trimEnd());
-          log.debug(`claude[${shortId(sessionId)}] ${this.#scrub(data.trimEnd())}`);
-        },
-      }),
+    this.#connection = harness.connect({
+      sessionId,
+      resume,
+      cwd,
+      permissionMode,
+      effort,
+      broker: this.broker,
+      trace: this.trace,
+      scrub: this.#scrub,
+      log,
     });
     this.#models = createSessionModels({
-      query: this.#query,
-      agent,
-      cwd,
-      env,
+      source: this.#connection,
+      label: harness.label,
       wantedModel: model,
       effort,
       halted: () => this.#closing || this.#failed,
@@ -215,7 +191,7 @@ export class LiveSession {
       closing: () => this.#closing,
       onChange: () => this.#onChange(),
     });
-    this.mcp = createMcpPanel({ query: this.#query, secrets, now, openUrl });
+    this.mcp = this.#connection.mcp;
     for (const event of prefill?.events ?? []) {
       this.#log.append(event);
     }
@@ -229,7 +205,7 @@ export class LiveSession {
         this.send(prompt ?? '', attachments, { shell });
       }
     } catch (err) {
-      // The manager never gets this object, so nobody else could close Claude Code
+      // The manager never gets this object, so nobody else could close the agent
       this.close();
       throw err;
     }
@@ -263,7 +239,7 @@ export class LiveSession {
     }
   }
 
-  /** @returns {string} the id of the transcript file Claude Code writes */
+  /** @returns {string} the id of the transcript file the agent writes */
   get transcriptId() {
     return this.#sdkSessionId ?? this.id;
   }
@@ -332,7 +308,7 @@ export class LiveSession {
 
   /**
    * A `!` command waits for everything sent before it, and whatever is sent after it waits for
-   * its output, which goes to Claude as one message once the command ends.
+   * its output, which goes to the agent as one message once the command ends.
    * @param {string} text the command itself when shell is set
    * @param {Attachment[]} [attachments]
    * @param {{shell?: boolean}} [options]
@@ -372,7 +348,7 @@ export class LiveSession {
 
   /**
    * A hard stop: the running command is killed, and nothing queued runs, neither what the server
-   * holds nor what Claude Code has queued. Claude Code is asked to stop only when it works: an
+   * holds nor what the agent has queued. The agent is asked to stop only when it works: an
    * interrupt it never needed would label a later, unrelated failure as interrupted.
    */
   async interrupt() {
@@ -387,8 +363,7 @@ export class LiveSession {
       this.#turns.requestInterrupt();
       this.broker.cancelAll();
       try {
-        const receipt = await this.#query.interrupt({ cancelQueued: true });
-        cancelled = receipt?.cancelled ?? [];
+        cancelled = await this.#connection.interrupt();
         dropped += cancelled.length;
       } catch (err) {
         this.#turns.interruptRefused();
@@ -415,7 +390,7 @@ export class LiveSession {
   }
 
   /**
-   * Claude Code reports the task as stopped, which takes it off the list.
+   * The agent reports the task as stopped, which takes it off the list.
    * @param {string} taskId
    */
   async stopTask(taskId) {
@@ -423,7 +398,7 @@ export class LiveSession {
     if (!this.#tasks.some((task) => task.taskId === taskId)) {
       throw new DomainError('not_found', 'No such background task');
     }
-    await this.#query.stopTask(taskId);
+    await this.#connection.stopTask(taskId);
   }
 
   /**
@@ -432,10 +407,10 @@ export class LiveSession {
    */
   async setMode(mode) {
     this.assertLive();
-    const result = await this.#orReject('mode_rejected', 'permission mode', () =>
-      this.#query.setPermissionMode(mode),
+    const reported = await this.#orReject('mode_rejected', 'permission mode', () =>
+      this.#connection.setMode(mode),
     );
-    this.#mode = asPermissionMode(result?.mode) ?? mode;
+    this.#mode = asPermissionMode(reported) ?? mode;
     // An approval was given for the previous mode
     this.broker.forgetApprovals();
     this.#onChange();
@@ -443,16 +418,16 @@ export class LiveSession {
   }
 
   /**
-   * A running Claude Code holds the title in memory, so it is told directly; the transcript file
-   * is renamed only when no running Claude Code can take the request.
+   * A running agent holds the title in memory, so it is told directly; the transcript file is
+   * renamed only when no running agent can take the request.
    * @param {string} title
    */
   async rename(title) {
     this.#assertOpen();
-    if (!this.#failed && this.#query.canRename) {
-      await this.#query.rename(title, this.transcriptId);
+    if (!this.#failed && this.#connection.canRename) {
+      await this.#connection.rename(title, this.transcriptId);
     } else {
-      await this.#agent.renameSession(this.transcriptId, title, { dir: this.cwd });
+      await this.#harness.renameTranscript(this.transcriptId, title, this.cwd);
     }
     this.#title = title;
     this.#titled = true;
@@ -473,17 +448,17 @@ export class LiveSession {
   /** @returns {Promise<Skill[]>} */
   async skills() {
     this.assertLive();
-    return toSkills(await this.#query.supportedCommands());
+    return this.#connection.skills();
   }
 
   /**
-   * @param {string} model a value of the models Claude Code offers
+   * @param {string} model a value of the models the agent offers
    * @returns {Promise<string>}
    */
   async setModel(model) {
     this.assertLive();
     this.#models.assertOffered(model);
-    await this.#orReject('model_rejected', 'model', () => this.#query.setModel(model));
+    await this.#orReject('model_rejected', 'model', () => this.#connection.setModel(model));
     this.#models.modelSwitched(model);
     return model;
   }
@@ -495,9 +470,7 @@ export class LiveSession {
   async setEffort(effort) {
     this.assertLive();
     this.#models.assertEffortTaken(effort);
-    await this.#orReject('effort_rejected', 'effort', () =>
-      this.#query.applyFlagSettings({ effortLevel: effort }),
-    );
+    await this.#orReject('effort_rejected', 'effort', () => this.#connection.setEffort(effort));
     this.#models.effortSet(effort);
     return effort;
   }
@@ -509,9 +482,7 @@ export class LiveSession {
     this.#closing = true;
     this.#outbox.close();
     this.broker.cancelAll();
-    this.#input.close();
-    this.#query.close();
-    this.mcp.close();
+    this.#connection.close();
     this.#goneListeners.emit();
   }
 
@@ -534,13 +505,7 @@ export class LiveSession {
    */
   #deliver(uuid, content) {
     this.#turns.deliver(uuid);
-    this.#input.push({
-      type: 'user',
-      message: { role: 'user', content },
-      parent_tool_use_id: null,
-      origin: { kind: 'human' },
-      uuid,
-    });
+    this.#connection.deliver(uuid, content);
   }
 
   /** @param {BackgroundTask[]} tasks */
@@ -558,10 +523,9 @@ export class LiveSession {
   /** @param {Logger} log */
   async #pump(log) {
     try {
-      for await (const message of this.#query) {
+      for await (const read of this.#connection.messages) {
         try {
-          this.trace.addMessage(message);
-          for (const output of this.#normalizer.push(message)) {
+          for (const output of read()) {
             this.#apply(output);
           }
         } catch (err) {
@@ -572,7 +536,7 @@ export class LiveSession {
           this.#traceFailure('message handling failed', err);
         }
       }
-      this.#fail('Claude Code exited unexpectedly');
+      this.#fail(`${this.#harness.label} exited unexpectedly`);
     } catch (err) {
       if (this.#closing) {
         return;
@@ -621,7 +585,7 @@ export class LiveSession {
         void this.#models.measureContext();
         this.#refreshQuota();
         void this.#branch.refresh();
-        // A result without a queued count leaves Claude Code idle as well
+        // A result without a queued count leaves the agent idle as well
         this.#outbox.drain();
         break;
       case 'working':
@@ -655,7 +619,7 @@ export class LiveSession {
       return null;
     }
     try {
-      return await this.#query.readUsage({ skipBehaviors: true });
+      return await this.#connection.readUsage();
     } catch (err) {
       this.#traceFailure('plan usage failed', err);
       return null;
@@ -674,7 +638,7 @@ export class LiveSession {
       return await change();
     } catch (err) {
       this.#traceFailure(`${what} change failed`, err);
-      throw new DomainError(code, `Claude Code refused that ${what}`);
+      throw new DomainError(code, `${this.#harness.label} refused that ${what}`);
     }
   }
 
@@ -698,8 +662,7 @@ export class LiveSession {
     this.#outbox.fail();
     this.#log.append({ type: 'notice', level: 'error', text: message });
     this.broker.cancelAll();
-    this.#query.close();
-    this.mcp.close();
+    this.#connection.close();
     if (this.#tasks.length > 0) {
       this.#setTasks([]);
     }
