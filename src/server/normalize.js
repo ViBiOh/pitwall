@@ -364,6 +364,19 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
   }
 
   /**
+   * Auto mode flags a turn that answered when it refused a call it could not check, and the
+   * result then holds that answer, not an error
+   * @param {ResultMessage} msg
+   */
+  function answeredDespiteUnchecked(msg) {
+    return (
+      msg.subtype === 'success' &&
+      msg.terminal_reason === 'completed' &&
+      msg.permission_denials.some((denial) => denial.auto_mode_unchecked !== undefined)
+    );
+  }
+
+  /**
    * @param {ResultMessage} msg
    * @returns {Output[]}
    */
@@ -371,7 +384,7 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
     blockQueues.clear();
     currentMessageId = '';
     const costUsd = typeof msg.total_cost_usd === 'number' ? msg.total_cost_usd : null;
-    const passed = msg.subtype === 'success' && !msg.is_error;
+    const passed = msg.subtype === 'success' && (!msg.is_error || answeredDespiteUnchecked(msg));
     return [
       { kind: 'turn', ok: passed, queuedTurnCount: msg.queued_turn_count ?? null, costUsd },
       asEvent({

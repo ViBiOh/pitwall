@@ -35,6 +35,16 @@ let release;
 const stage = () => one(viewer.el, '.image-stage');
 const closeButton = () => one(viewer.el, 'button');
 
+/**
+ * @param {any} node
+ * @param {Record<string, number>} sizes the layout the browser would give it
+ */
+function measure(node, sizes) {
+  for (const [name, value] of Object.entries(sizes)) {
+    Object.defineProperty(node, name, { value, configurable: true });
+  }
+}
+
 beforeEach(() => {
   installDom();
   urls = trackObjectUrls();
@@ -115,6 +125,49 @@ describe('image viewer', () => {
     assert.equal(error.getAttribute('role'), 'alert');
     assert.equal(error.textContent, 'This image is no longer in the transcript.');
     assert.deepEqual(urls.created, []);
+  });
+
+  it('shows the image at its actual size around the clicked point, then fits it again', async () => {
+    viewer.update(DIALOG);
+    await pause();
+    const zoom = one(stage(), 'button.image-zoom');
+    const img = one(zoom, 'img');
+    measure(img, { clientWidth: 200, clientHeight: 100, naturalWidth: 2000, naturalHeight: 1000 });
+    measure(stage(), { clientWidth: 500, clientHeight: 300 });
+    const shown = () => [zoom.getAttribute('aria-pressed'), zoom.title];
+    assert.deepEqual(shown(), ['false', 'Show at actual size']);
+
+    img.dispatchEvent(fakeEvent('click', { offsetX: 50, offsetY: 25 }));
+    assert.deepEqual(shown(), ['true', 'Fit to the window']);
+    assert.deepEqual([stage().scrollLeft, stage().scrollTop], [250, 100]);
+
+    zoom.dispatchEvent(fakeEvent('click'));
+    assert.deepEqual(shown(), ['false', 'Show at actual size']);
+  });
+
+  it('centres the actual size on the middle of the image for a key press', async () => {
+    viewer.update(DIALOG);
+    await pause();
+    const zoom = one(stage(), 'button.image-zoom');
+    measure(one(zoom, 'img'), {
+      clientWidth: 200,
+      clientHeight: 100,
+      naturalWidth: 2000,
+      naturalHeight: 1000,
+    });
+    measure(stage(), { clientWidth: 500, clientHeight: 300 });
+    zoom.dispatchEvent(fakeEvent('click'));
+    assert.deepEqual([stage().scrollLeft, stage().scrollTop], [750, 350]);
+  });
+
+  it('opens the next image fitted', async () => {
+    viewer.update(DIALOG);
+    await pause();
+    one(stage(), 'button.image-zoom').dispatchEvent(fakeEvent('click'));
+    viewer.update(null);
+    viewer.update(DIALOG);
+    await pause();
+    assert.equal(one(stage(), 'button.image-zoom').getAttribute('aria-pressed'), 'false');
   });
 
   it('frees the image on close', async () => {

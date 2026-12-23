@@ -3,6 +3,9 @@ import { make, setChildren } from './dom.js';
 import { createTicket } from '../lib/ticket.js';
 import { createDialog, errorLine } from './overlay.js';
 
+const FIT_TITLE = 'Show at actual size';
+const ACTUAL_TITLE = 'Fit to the window';
+
 /** @typedef {import('../lib/state.js').Dialog} Dialog */
 /** @typedef {Extract<Dialog, {kind: 'image'}>} ImageDialog */
 
@@ -57,7 +60,41 @@ export function createImageViewer({ onClose, onLoad, fallbackFocus }) {
       return;
     }
     objectUrl = URL.createObjectURL(loaded.value);
-    setChildren(stage, make('img', { class: 'image-full', src: objectUrl, alt: dialog.label }));
+    const img = /** @type {HTMLImageElement} */ (
+      make('img', { class: 'image-full', src: objectUrl, alt: dialog.label })
+    );
+    const zoom = make(
+      'button',
+      {
+        type: 'button',
+        class: 'image-zoom',
+        'aria-label': 'Actual size',
+        'aria-pressed': 'false',
+        title: FIT_TITLE,
+        on: { click: (event) => toggleSize(/** @type {MouseEvent} */ (event), zoom, img) },
+      },
+      img,
+    );
+    setChildren(stage, zoom);
+  }
+
+  /**
+   * @param {MouseEvent} event
+   * @param {HTMLElement} zoom
+   * @param {HTMLImageElement} img
+   */
+  function toggleSize(event, zoom, img) {
+    const actual = zoom.getAttribute('aria-pressed') !== 'true';
+    // A click aims at a point of the image, Enter or Space at its middle
+    const aimed = event.target === img && img.clientWidth > 0 && img.clientHeight > 0;
+    const across = aimed ? event.offsetX / img.clientWidth : 0.5;
+    const down = aimed ? event.offsetY / img.clientHeight : 0.5;
+    zoom.setAttribute('aria-pressed', String(actual));
+    zoom.title = actual ? ACTUAL_TITLE : FIT_TITLE;
+    if (actual) {
+      stage.scrollLeft = across * img.naturalWidth - stage.clientWidth / 2;
+      stage.scrollTop = down * img.naturalHeight - stage.clientHeight / 2;
+    }
   }
 
   return {

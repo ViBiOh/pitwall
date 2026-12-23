@@ -104,7 +104,7 @@ export function toolResult({
   });
 }
 
-/** @param {{subtype?: string, costUsd?: number, queued?: number, errors?: string[], isError?: boolean, text?: string}} [options] */
+/** @param {{subtype?: string, costUsd?: number, queued?: number, errors?: string[], isError?: boolean, text?: string, terminalReason?: string, denials?: object[]}} [options] */
 export function result({
   subtype = 'success',
   costUsd = 0.01,
@@ -112,6 +112,8 @@ export function result({
   errors,
   isError = false,
   text,
+  terminalReason,
+  denials = [],
 } = {}) {
   return asMessage({
     type: 'result',
@@ -122,6 +124,8 @@ export function result({
     duration_ms: 1200,
     num_turns: 1,
     total_cost_usd: costUsd,
+    permission_denials: denials,
+    ...(terminalReason !== undefined && { terminal_reason: terminalReason }),
     ...(queued !== undefined && { queued_turn_count: queued }),
     ...(errors && { errors }),
     ...(text !== undefined && { result: text }),

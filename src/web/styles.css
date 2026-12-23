@@ -2464,6 +2464,36 @@ button.attachment-chip:hover {
   border-radius: var(--radius-sm);
 }
 
+.image-zoom {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: zoom-in;
+}
+
+/* At actual size the image scrolls inside the stage, so it starts at the left edge: a centred
+   grid would push its left part out of reach */
+.image-stage:has(> .image-zoom[aria-pressed='true']) {
+  display: block;
+  max-height: 75vh;
+  overflow: auto;
+}
+
+.image-zoom[aria-pressed='true'] {
+  max-width: none;
+  cursor: zoom-out;
+}
+
+.image-zoom[aria-pressed='true'] .image-full {
+  max-width: none;
+  max-height: none;
+}
+
 /* Dialogs */
 .overlay {
   position: fixed;
@@ -2517,6 +2547,10 @@ button.attachment-chip:hover {
 
 .image-viewer {
   width: min(1100px, 100%);
+}
+
+.image-viewer:has(.image-zoom[aria-pressed='true']) {
+  width: 100%;
 }
 
 /* Picker */

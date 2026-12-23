@@ -30,6 +30,13 @@ function run(messages, mode = 'live') {
  */
 const events = (outputs) => outputs.flatMap((out) => (out.kind === 'event' ? [out.event] : []));
 
+const UNCHECKED_DENIAL = {
+  tool_name: 'Bash',
+  tool_use_id: 'toolu_1',
+  tool_input: { command: 'rm -rf build' },
+  auto_mode_unchecked: 'no_verdict',
+};
+
 test('deltas and finals match by FIFO across two text blocks of one message', () => {
   const outputs = run([
     ...streamText({ messageId: 'm1', index: 0, chunks: ['Hel', 'lo'] }),
@@ -241,6 +248,15 @@ test('failed results are not ok and keep their errors', () => {
       result({ isError: true, text: 'Credit balance is too low' }),
       ['Credit balance is too low'],
     ],
+    'an API error after a call auto mode could not check': [
+      result({
+        isError: true,
+        text: 'API Error: 529 overloaded',
+        terminalReason: 'api_error',
+        denials: [UNCHECKED_DENIAL],
+      }),
+      ['API Error: 529 overloaded'],
+    ],
   };
   for (const [name, [message, errors]] of Object.entries(cases)) {
     const outputs = run([message]);
@@ -250,6 +266,19 @@ test('failed results are not ok and keep their errors', () => {
     assert.deepEqual(event.errors, errors, name);
   }
   assert.equal(/** @type {any} */ (run([result()])[0]).queuedTurnCount, null);
+});
+
+test('a turn that answered after auto mode refused a call it could not check is ok', () => {
+  const outputs = run([
+    result({
+      isError: true,
+      text: 'Here is the summary you asked for.',
+      terminalReason: 'completed',
+      denials: [UNCHECKED_DENIAL],
+    }),
+  ]);
+  const [event] = events(outputs);
+  assert.deepEqual([/** @type {any} */ (outputs[0]).ok, event.ok, event.errors], [true, true, []]);
 });
 
 test('assistant error codes map to notices', () => {
