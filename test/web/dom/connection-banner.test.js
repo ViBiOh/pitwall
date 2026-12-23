@@ -33,7 +33,7 @@ describe('connection banner', () => {
     const banner = createConnectionBanner({ onRetry: () => {}, onReload: () => reloads++ });
     const outdated = run(
       [
-        { type: 'info/loaded', info: INFO, preferredMode: null },
+        { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
         { type: 'stream/hello', bootId: 'b', protocol: 1, version: 'newer' },
       ],
       sessionState(),

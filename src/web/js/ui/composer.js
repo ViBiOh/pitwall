@@ -8,7 +8,13 @@ import {
   steerMenu,
 } from '../lib/commands.js';
 import { promptHistory, recallFromKey } from '../lib/recall.js';
-import { isBusy, openOverlays, openSummary, shownTranscript } from '../lib/selectors.js';
+import {
+  agentLabel,
+  isBusy,
+  openOverlays,
+  openSummary,
+  shownTranscript,
+} from '../lib/selectors.js';
 import { createAttachmentTray } from './attachment-tray.js';
 import { iconButton } from './buttons.js';
 import { createCommandMenu } from './command-menu.js';
@@ -23,16 +29,19 @@ import { installAttachmentInput } from './attachment-input.js';
 /** @typedef {import('../../../protocol.js').Skill} Skill */
 /** @typedef {import('../lib/transcript.js').Transcript} Transcript */
 
+const FAILED_NOTICE = 'This session failed. Resume it to continue.';
+
 /**
  * @param {boolean} failed
  * @param {boolean} isHistory
+ * @param {string} agent what the UI calls the agent of the session
  * @returns {string}
  */
-function placeholderOf(failed, isHistory) {
+function placeholderOf(failed, isHistory, agent) {
   if (failed) {
-    return 'This session failed. Resume it to continue.';
+    return FAILED_NOTICE;
   }
-  return isHistory ? 'Continue this session…' : 'Message Claude…';
+  return isHistory ? 'Continue this session…' : `Message ${agent}…`;
 }
 
 /**
@@ -82,7 +91,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       class: 'secondary',
       hidden: true,
       'aria-label': 'Stop',
-      ...withShortcut('Stop Claude', KEYS.escape),
+      ...withShortcut('Stop', KEYS.escape),
     },
     icon('stop', ICON_SMALL),
     'Stop',
@@ -104,7 +113,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     {
       class: 'shell-badge',
       hidden: true,
-      title: 'Runs on the host as you, without asking, and Claude answers its output',
+      title: 'Runs on the host as you, without asking, and the agent answers its output',
     },
     icon('terminal', ICON_SMALL),
     'Shell command',
@@ -138,6 +147,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
   /** @type {Set<string>} */
   let liveSessions = new Set();
   let sending = false;
+  let shownAgent = '';
   let attachable = false;
   let composedRecently = false;
   let wantsFocus = false;
@@ -444,7 +454,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     /** @param {string} command left to be checked and sent, never sent from here */
     writeShellCommand(command) {
       if (textarea.disabled) {
-        onNotice(placeholderOf(true, false));
+        onNotice(FAILED_NOTICE);
         return;
       }
       recall = null;
@@ -503,7 +513,13 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
       const hasOverlay = (/** @type {string[]} */ ...names) =>
         overlays.some((name) => names.includes(name));
       attachable = !failed && !hasOverlay('help', 'picker', 'switcher');
-      textarea.placeholder = placeholderOf(failed, isHistory);
+      const agent = agentLabel(state, summary);
+      textarea.placeholder = placeholderOf(failed, isHistory, agent);
+      if (agent !== shownAgent) {
+        shownAgent = agent;
+        stop.title = withShortcut(`Stop ${agent}`, KEYS.escape).title;
+        shellBadge.title = `Runs on the host as you, without asking, and ${agent} answers its output`;
+      }
 
       stop.hidden = !isBusy(summary);
 

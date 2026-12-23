@@ -7,9 +7,9 @@ const PASTE = IS_APPLE ? '⌘V' : 'Ctrl+V';
 
 /** @type {[string, string][]} */
 const SHORTCUTS = [
-  [KEYS.send.label, 'Send message (queued while Claude is working)'],
+  [KEYS.send.label, 'Send message (queued while the agent is working)'],
   ['Shift+Enter', 'New line'],
-  [KEYS.escape.label, 'Interrupt Claude, or close this panel'],
+  [KEYS.escape.label, 'Interrupt the agent, or close this panel'],
   [ALLOW_KEYS, 'Allow once, while a request waits'],
   [`${ALT}S`, 'Allow for this session, while a request waits'],
   [`${ALT}D`, 'Deny, while a request waits'],
@@ -26,7 +26,10 @@ const SHORTCUTS = [
   [KEYS.activity.label, 'Show or hide the activity panel (in the message box: when it is empty)'],
   [`${ALT}↑ / ${ALT}↓`, 'Previous or next session'],
   [IS_APPLE ? '⌘K / ⌥K' : `${ALT}K`, 'Go to any session by title or project'],
-  [CLOSE_KEYS, 'Close the session on screen, in the installed app (asks first while Claude works)'],
+  [
+    CLOSE_KEYS,
+    'Close the session on screen, in the installed app (asks first while the agent works)',
+  ],
   [
     DELETE_KEYS,
     'Delete the session on screen, closing it if live, in the installed app (asks first)',

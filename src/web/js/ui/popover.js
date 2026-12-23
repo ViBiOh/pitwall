@@ -11,6 +11,7 @@ import { make } from './dom.js';
  * @param {() => HTMLElement} [deps.focusTarget] what takes the focus on opening, the panel by default
  */
 export function createPopover({ title, label = title, className, children, focusTarget }) {
+  const heading = make('h2', { class: 'popover-title' }, title);
   const root = make(
     'div',
     {
@@ -20,11 +21,21 @@ export function createPopover({ title, label = title, className, children, focus
       tabindex: -1,
       hidden: true,
     },
-    make('h2', { class: 'popover-title' }, title),
+    heading,
     children,
   );
   return {
     el: root,
+    /**
+     * Sets the heading, which is also the accessible name.
+     * @param {string} text
+     */
+    retitle(text) {
+      if (heading.textContent !== text) {
+        heading.textContent = text;
+        root.setAttribute('aria-label', text);
+      }
+    },
     /**
      * @param {boolean} open
      * @param {(opened: boolean) => void} draw called while open, with whether it just opened

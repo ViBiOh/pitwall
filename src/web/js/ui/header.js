@@ -19,7 +19,9 @@ import { projectLabels, projectName } from '../lib/projects.js';
 import { backgroundLabel, queuedLabel } from '../lib/tasks.js';
 import { currentTheme, productName } from '../lib/theme.js';
 import {
+  agentLabel,
   contextUsage,
+  harnessOf,
   isBusy,
   isLive,
   knownDirectories,
@@ -70,6 +72,7 @@ function picksOf(state, live) {
  * @param {() => void} deps.onMenu
  * @param {(id: string, mode: PermissionMode) => Promise<{permissionMode: PermissionMode}|null>} deps.onMode resolves the mode in effect, null on failure
  * @param {(mode: PermissionMode) => void} deps.onDraftMode
+ * @param {(id: string, harness: string) => Promise<string|null>} deps.onHarness resolves the harness in effect, null on failure
  * @param {(id: string, model: string) => Promise<{model: string}|null>} deps.onModel resolves the model in effect, null on failure
  * @param {(id: string, effort: EffortLevel) => Promise<{effort: EffortLevel}|null>} deps.onEffort resolves the level in effect, null on failure
  * @param {(id: string) => void} deps.onResume
@@ -88,6 +91,7 @@ export function createHeader({
   onMenu,
   onMode,
   onDraftMode,
+  onHarness,
   onModel,
   onEffort,
   onResume,
@@ -188,7 +192,7 @@ export function createHeader({
   });
   const terminal = iconButton({
     icon: 'terminal',
-    label: 'Open in Claude Code',
+    label: 'Open in a terminal',
     attributes: { 'aria-haspopup': 'dialog', 'aria-expanded': 'false', hidden: true },
   });
   const terminalPopover = createTerminalPopover();
@@ -214,6 +218,11 @@ export function createHeader({
       onDraftMode(mode);
       return { mode };
     },
+  });
+  const harnessSelect = createChoiceSelect({
+    name: 'Harness',
+    className: 'harness-select',
+    onChange: (harness) => onHarness(sessionId, harness),
   });
   const modelSelect = createChoiceSelect({
     name: 'Model',
@@ -250,6 +259,7 @@ export function createHeader({
     backgroundPill,
     mcpButton,
     make('span', { class: 'spacer' }),
+    withIcon('harness', harnessSelect.el),
     withIcon('model', modelSelect.el),
     withIcon('effort', effortSelect.el),
     withIcon('mode', modeSelect.el),
@@ -377,10 +387,13 @@ export function createHeader({
       const terminalShown = popoverShown(state, 'terminal');
       setShown('terminal', terminalShown);
       terminal.hidden = command === '';
-      terminalPopover.update({ open: terminalShown, command, live });
+      const terminalTitle = `Open in ${agentLabel(state, summary)}`;
+      terminal.setAttribute('aria-label', terminalTitle);
+      terminal.title = terminalTitle;
+      terminalPopover.update({ open: terminalShown, command, live, title: terminalTitle });
 
       const usage = contextUsage(state);
-      const offerCompact = offersCompact(usage);
+      const offerCompact = offersCompact(state);
       const compactShown = popoverShown(state, 'compact');
       setShown('compact', compactShown);
       compactButton.hidden = !offerCompact;
@@ -422,8 +435,24 @@ export function createHeader({
 
       const failed = summary?.status === 'failed';
       const liveMode = summary && live ? summary.permissionMode : undefined;
-      modeSelect.el.hidden = route.view === 'home' || failed;
+      const harness = live ? harnessOf(state, summary) : null;
+      modeSelect.el.hidden = route.view === 'home' || failed || harness?.modes === false;
       modeSelect.update(state.info?.permissionModes ?? [], liveMode ?? state.draftMode);
+      const harnesses = state.info?.harnesses ?? [];
+      harnessSelect.el.hidden = summary === undefined || !live || harnesses.length < 2;
+      if (summary !== undefined && live && harnesses.length > 1) {
+        harnessSelect.el.disabled = summary.started;
+        harnessSelect.update(
+          harnesses.map((offered) => ({
+            value: offered.id,
+            label: offered.label,
+            title: summary.started
+              ? `Runs on ${offered.label}: the harness is picked before the first message`
+              : `Harness: ${offered.label}`,
+          })),
+          summary.harness,
+        );
+      }
       const { models, model, effort } = picksOf(state, live);
       modelSelect.el.hidden = models.length === 0 || model === null;
       const efforts =

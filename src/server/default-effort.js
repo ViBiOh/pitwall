@@ -1,4 +1,4 @@
-import { DEFAULT_EFFORT, SETTING_SOURCES, asEffort } from './constants.js';
+import { DEFAULT_EFFORT, SETTING_SOURCES, asClaudeEffort } from './constants.js';
 import { resolveDefaultSetting } from './default-setting.js';
 
 /** @typedef {import('../protocol.js').EffortLevel} EffortLevel */
@@ -23,7 +23,7 @@ export async function resolveDefaultEffort({ flag, cwd, agent, log }) {
     read: async () =>
       (await agent.resolveSettings({ cwd, settingSources: [...SETTING_SOURCES] })).effective
         .effortLevel,
-    parse: asEffort,
+    parse: asClaudeEffort,
     fallback: DEFAULT_EFFORT,
     setting: 'effortLevel',
     label: 'effort',

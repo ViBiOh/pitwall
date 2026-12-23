@@ -4,7 +4,7 @@ import {
   TRANSCRIPT_RENDER_WINDOW,
   TRANSCRIPT_SHOW_EARLIER,
 } from '../constants.js';
-import { openCwd, openSummary, shownTranscript } from '../lib/selectors.js';
+import { canFork, openCwd, openSummary, shownTranscript } from '../lib/selectors.js';
 import { make, reconcile, resetReconcile, setChildren } from './dom.js';
 import { createHome } from './home.js';
 import { inBackground } from './tool-card.js';
@@ -365,8 +365,8 @@ export function createTranscriptView({ actions }) {
       liveTasks,
       /** @type {(uuid: string, index: number, label: string) => void} */
       openImage: (uuid, index, label) => actions.openImage(sessionId, uuid, index, label),
-      /** @type {(uuid: string) => Promise<void>} */
-      fork: (uuid) => actions.fork(sessionId, uuid),
+      /** @type {((uuid: string) => Promise<void>) | null} */
+      fork: canFork(state, summary) ? (uuid) => actions.fork(sessionId, uuid) : null,
       writeShellCommand: actions.writeShellCommand,
     };
     divider.hidden = !transcript.trimmed;

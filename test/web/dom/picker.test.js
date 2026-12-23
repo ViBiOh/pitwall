@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
 import { all, fakeEvent, focused, installDom, one, pause } from './dom.js';
-import { INFO, run } from './state.js';
+import { INFO, TWO_HARNESSES, run } from './state.js';
 
 installDom();
 const { createPicker } = await import('../../../src/web/js/ui/picker.js');
@@ -20,7 +20,7 @@ let complaint;
 
 const state = () =>
   run([
-    { type: 'info/loaded', info: INFO, preferredMode: null },
+    { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
     { type: 'ui/open', name: 'picker', open: true },
   ]);
 const input = () => one(picker.el, '#picker-path');
@@ -138,6 +138,19 @@ describe('project picker', () => {
     select.value = 'plan';
     select.dispatchEvent(fakeEvent('change'));
     assert.deepEqual(modes, ['plan']);
+  });
+
+  it('asks no permission mode when the next session runs on a harness without modes', () => {
+    const field = () => /** @type {any} */ (one(picker.el, 'select')).parentNode.parentNode;
+    assert.deepEqual([field().hidden, one(picker.el, '.picker-hint').hidden], [false, false]);
+    picker.update(
+      run([
+        { type: 'info/loaded', info: TWO_HARNESSES, preferredMode: null, preferredHarness: 'pi' },
+        { type: 'ui/open', name: 'picker', open: true },
+      ]),
+      true,
+    );
+    assert.deepEqual([field().hidden, one(picker.el, '.picker-hint').hidden], [true, true]);
   });
 
   it('shows the mode icon of the header in front of the mode select', () => {

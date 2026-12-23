@@ -1,7 +1,7 @@
 import { reducer } from '../../../src/web/js/lib/store.js';
 import { initialState } from '../../../src/web/js/lib/state.js';
 import { event, permissionRequest, summary } from '../helpers/wire-events.js';
-import { serverInfo } from '../helpers/server-info.js';
+import { CLAUDE_HARNESS, PI_HARNESS, serverInfo } from '../helpers/server-info.js';
 
 /** @typedef {import('../../../src/web/js/lib/state.js').AppState} AppState */
 /** @typedef {import('../../../src/protocol.js').PermissionRequest} PermissionRequest */
@@ -36,6 +36,9 @@ export const INFO = serverInfo({
   ],
 });
 
+/** The server info when pi is found next to Claude Code */
+export const TWO_HARNESSES = { ...INFO, harnesses: [CLAUDE_HARNESS, PI_HARNESS] };
+
 /**
  * @param {import('../../../src/web/js/lib/state.js').Action[]} actions
  * @param {AppState} [start]
@@ -51,7 +54,7 @@ export function run(actions, start = initialState) {
  */
 export function pendingState(requests) {
   return run([
-    { type: 'info/loaded', info: INFO, preferredMode: null },
+    { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
     { type: 'stream/sessions', sessions: [summary({ pending: requests.length })] },
     { type: 'route/changed', value: { view: 'session', id: 's1' } },
     {
@@ -82,7 +85,7 @@ export function listState({
   extra = [],
 }) {
   return run([
-    { type: 'info/loaded', info: INFO, preferredMode: null },
+    { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
     { type: 'stream/sessions', sessions },
     ...extra,
     {
@@ -104,7 +107,7 @@ export function listState({
 export function sessionState(extra = []) {
   return run(
     [
-      { type: 'info/loaded', info: INFO, preferredMode: null },
+      { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
       { type: 'stream/sessions', sessions: [summary()] },
       { type: 'route/changed', value: { view: 'session', id: 's1' } },
       ...extra,
@@ -119,7 +122,7 @@ export function sessionState(extra = []) {
  */
 export function unstartedState(extra = []) {
   return run([
-    { type: 'info/loaded', info: INFO, preferredMode: null },
+    { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
     {
       type: 'stream/sessions',
       sessions: [

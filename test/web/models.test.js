@@ -100,6 +100,15 @@ test('the model choices mark the default and show the alias of the reported mode
   }
 });
 
+/** @type {import('../../src/protocol.js').ModelOption} */
+const PI_MODEL = {
+  value: 'openai/gpt-6',
+  resolved: 'gpt-6',
+  name: 'GPT-6',
+  description: 'openai',
+  efforts: ['off', 'minimal', 'low', 'high'],
+};
+
 test('the effort choices are the levels of the shown model', () => {
   const LOW = { value: 'low', label: 'Low', title: 'Effort: low' };
   const HIGH = { value: 'high', label: 'High', title: 'Effort: high' };
@@ -134,6 +143,34 @@ test('the effort choices are the levels of the shown model', () => {
       model: 'claude-other',
       effort: 'medium',
       wanted: { choices: [], value: 'medium' },
+    },
+    'a pi model with its thinking levels, off first': {
+      models: [PI_MODEL],
+      model: 'openai/gpt-6',
+      effort: 'minimal',
+      wanted: {
+        choices: [
+          { value: 'off', label: 'Off', title: 'Effort: off' },
+          { value: 'minimal', label: 'Minimal', title: 'Effort: minimal' },
+          LOW,
+          HIGH,
+        ],
+        value: 'minimal',
+      },
+    },
+    'a pi level the model does not take, lowered to the one below': {
+      models: [PI_MODEL],
+      model: 'openai/gpt-6',
+      effort: 'medium',
+      wanted: {
+        choices: [
+          { value: 'off', label: 'Off', title: 'Effort: off' },
+          { value: 'minimal', label: 'Minimal', title: 'Effort: minimal' },
+          LOW,
+          HIGH,
+        ],
+        value: 'low',
+      },
     },
   };
   for (const [name, { models, model, effort, wanted }] of Object.entries(cases)) {

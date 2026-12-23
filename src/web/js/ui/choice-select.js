@@ -69,7 +69,7 @@ export function createChoiceSelect({ name, className, onChange }) {
 /**
  * The icon says what a select picks, so its options can be bare values. It is a mask over
  * `--icon-<name>`, which a theme may point at an SVG of its own.
- * @param {'model'|'effort'|'mode'} name
+ * @param {'harness'|'model'|'effort'|'mode'} name
  * @param {HTMLSelectElement} select hidden on its own, which hides the icon with it
  * @returns {HTMLElement}
  */

@@ -6,6 +6,7 @@ import { createCleanup } from './cleanup.js';
 import { claudeConfigDir } from './home.js';
 import { createHistory } from './history.js';
 import { createLiveList } from './live-list.js';
+import { createPiHarness } from './pi-harness.js';
 import { createProjectRoot } from './project-root.js';
 import { createRoutes } from './routes.js';
 import { createRouter } from './router.js';
@@ -45,8 +46,12 @@ export function createServices({
   const root = createProjectRoot(config.root);
   const history = createHistory({ agent, root, now });
   const live = createLiveList({ stateDir: config.stateDir, log });
+  const harnesses = [
+    createClaudeHarness({ agent, config, env, secrets, now, openUrl }),
+    ...(config.piPath ? [createPiHarness({ piPath: config.piPath, env, secrets, now })] : []),
+  ];
   const manager = createSessionManager({
-    harness: createClaudeHarness({ agent, config, env, secrets, now, openUrl }),
+    harnesses,
     config,
     env,
     history,
@@ -74,7 +79,16 @@ export function createServices({
     bootId: randomBytes(RANDOM_ID_BYTES).toString('hex'),
   });
   const router = createRouter(
-    createRoutes({ config, version, manager, history, cleanup, stream, themes }),
+    createRoutes({
+      config,
+      version,
+      manager,
+      history,
+      cleanup,
+      stream,
+      themes,
+      harnesses: harnesses.map((harness) => harness.info),
+    }),
   );
   return { live, manager, stream, router };
 }

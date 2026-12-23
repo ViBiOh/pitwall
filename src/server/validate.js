@@ -267,12 +267,26 @@ function readShell(raw, textField) {
 }
 
 /**
+ * @param {unknown} value
+ * @param {string[]} harnesses ids of the harnesses of this server
+ * @returns {string}
+ */
+function readHarness(value, harnesses) {
+  if (typeof value !== 'string' || !harnesses.includes(value)) {
+    throw badRequest('"harness" is not a harness of this server');
+  }
+  return value;
+}
+
+/**
  * @param {unknown} body
  * @param {PermissionMode[]} modes
+ * @param {string[]} harnesses ids of the harnesses of this server
  * @returns {CreateSessionBody}
  */
-export function parseCreateSession(body, modes) {
+export function parseCreateSession(body, modes, harnesses) {
   const raw = readObject(body ?? {}, [
+    'harness',
     'permissionMode',
     'resume',
     'prompt',
@@ -284,11 +298,15 @@ export function parseCreateSession(body, modes) {
   if (raw.resume !== undefined && raw.cwd !== undefined) {
     throw badRequest('"cwd" cannot be combined with "resume": a resumed session keeps its own');
   }
+  if (raw.resume !== undefined && raw.harness !== undefined) {
+    throw badRequest('"harness" cannot be combined with "resume": a resumed session keeps its own');
+  }
   const shell = readShell(raw, 'prompt');
   const images = raw.images === undefined ? [] : readImages(raw.images);
   const files = raw.files === undefined ? [] : readFiles(raw.files);
   const attached = images.length + files.length > 0;
   return {
+    ...(raw.harness !== undefined && { harness: readHarness(raw.harness, harnesses) }),
     ...(raw.permissionMode !== undefined && {
       permissionMode: readMode(raw.permissionMode, modes),
     }),

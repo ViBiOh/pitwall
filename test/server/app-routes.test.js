@@ -130,6 +130,16 @@ test('routes: info and session lifecycle', async (t) => {
     defaultCwd: config.cwd,
     favorites: [],
     projects: [],
+    harnesses: [
+      {
+        id: 'claude',
+        label: 'Claude Code',
+        modes: true,
+        history: true,
+        compact: true,
+        resumeCommand: 'claude --resume',
+      },
+    ],
     permissionModes: config.permissionModes,
     defaultPermissionMode: 'default',
     defaultEffort: 'medium',
@@ -687,7 +697,16 @@ test('restart: the live sessions are resumed with their mode and effort, unless 
   await app.close();
   const file = statePaths(config.stateDir).liveList;
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [
-    { id: sessionId, permissionMode: 'plan', model: null, effort: 'medium', costUsd: null },
+    {
+      id: sessionId,
+      harness: 'claude',
+      cwd: config.cwd,
+      title: 'kept',
+      permissionMode: 'plan',
+      model: null,
+      effort: 'medium',
+      costUsd: null,
+    },
   ]);
 
   await writeFile(
@@ -725,7 +744,16 @@ test('restart: the live sessions are resumed with their mode and effort, unless 
   assert.equal(queries[1].options.permissionMode, 'plan');
   assert.equal(queries[1].options.effort, 'high');
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [
-    { id: sessionId, permissionMode: 'plan', model: null, effort: 'high', costUsd: null },
+    {
+      id: sessionId,
+      harness: 'claude',
+      cwd: config.cwd,
+      title: 'kept',
+      permissionMode: 'plan',
+      model: null,
+      effort: 'high',
+      costUsd: null,
+    },
   ]);
 
   assert.deepEqual(await restart(false), []);

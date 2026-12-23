@@ -5,7 +5,7 @@ import { initialState, KEPT_ON_RESET } from '../../src/web/js/lib/state.js';
 import { createStore, reducer } from '../../src/web/js/lib/store.js';
 import { run } from './dom/state.js';
 import { event, resetCounter, summary, task } from './helpers/wire-events.js';
-import { serverInfo } from './helpers/server-info.js';
+import { CLAUDE_HARNESS, PI_HARNESS, serverInfo } from './helpers/server-info.js';
 
 /**
  * @param {string} sessionId
@@ -32,7 +32,10 @@ describe('store reducer', () => {
     const login = run([{ type: 'boot/login', error: 'nope' }]);
     assert.deepEqual([login.boot, login.loginError], ['login', 'nope']);
     const ready = run(
-      [{ type: 'info/loaded', info, preferredMode: null }, { type: 'boot/ready' }],
+      [
+        { type: 'info/loaded', info, preferredMode: null, preferredHarness: null },
+        { type: 'boot/ready' },
+      ],
       login,
     );
     assert.deepEqual([ready.boot, ready.loginError, ready.draftMode], ['ready', null, 'plan']);
@@ -392,7 +395,7 @@ describe('store reducer', () => {
     for (const [name, [protocol, version, outdated]] of Object.entries(cases)) {
       it(`${outdated ? 'flags' : 'accepts'} ${name}`, () => {
         const next = run([
-          { type: 'info/loaded', info, preferredMode: null },
+          { type: 'info/loaded', info, preferredMode: null, preferredHarness: null },
           { type: 'stream/hello', bootId: 'b1', protocol, version },
         ]);
         assert.equal(next.outdated, outdated);
@@ -401,7 +404,7 @@ describe('store reducer', () => {
 
     it('judges the version of the page, not what a later refresh reports', () => {
       const next = run([
-        { type: 'info/loaded', info, preferredMode: null },
+        { type: 'info/loaded', info, preferredMode: null, preferredHarness: null },
         { type: 'info/refreshed', info: { ...info, version: '0.2.0' } },
         { type: 'stream/hello', bootId: 'b1', protocol: 1, version: '0.2.0' },
       ]);
@@ -417,7 +420,7 @@ describe('store reducer', () => {
   describe('sign out', () => {
     it('forgets everything but the server name, the drafts, the theme, the folded projects and the sidebar width', () => {
       const before = run([
-        { type: 'info/loaded', info, preferredMode: null },
+        { type: 'info/loaded', info, preferredMode: null, preferredHarness: null },
         { type: 'name/restored', value: 'devbox' },
         { type: 'stream/sessions', sessions: [summary()] },
         { type: 'draft/changed', key: 's1', text: 'hello' },
@@ -625,14 +628,16 @@ describe('store reducer', () => {
     };
     for (const [name, [preferred, want]] of Object.entries(cases)) {
       it(name, () => {
-        const next = run([{ type: 'info/loaded', info, preferredMode: preferred }]);
+        const next = run([
+          { type: 'info/loaded', info, preferredMode: preferred, preferredHarness: null },
+        ]);
         assert.equal(next.draftMode, want);
       });
     }
 
     it('leaves the mode of new sessions alone when a live session changes mode', () => {
       const next = run([
-        { type: 'info/loaded', info, preferredMode: 'plan' },
+        { type: 'info/loaded', info, preferredMode: 'plan', preferredHarness: null },
         { type: 'stream/sessions', sessions: [summary({ permissionMode: 'bypassPermissions' })] },
       ]);
       assert.equal(next.draftMode, 'plan');
@@ -640,12 +645,55 @@ describe('store reducer', () => {
 
     it('keeps the chosen mode when the info is refreshed', () => {
       const chosen = run([
-        { type: 'info/loaded', info, preferredMode: null },
+        { type: 'info/loaded', info, preferredMode: null, preferredHarness: null },
         { type: 'mode/changed', value: 'default' },
         { type: 'info/refreshed', info: { ...info, projects: ['/work/new'] } },
       ]);
       assert.deepEqual([chosen.draftMode, chosen.info?.projects], ['default', ['/work/new']]);
     });
+  });
+
+  describe('harness preference', () => {
+    const twoHarnesses = { ...info, harnesses: [CLAUDE_HARNESS, PI_HARNESS] };
+    /** @type {Record<string, [import('../../src/protocol.js').ServerInfo, string|null, string|null]>} */
+    const cases = {
+      'no preference uses the first harness': [twoHarnesses, null, 'claude'],
+      'a remembered harness wins': [twoHarnesses, 'pi', 'pi'],
+      'a harness the server does not offer falls back': [info, 'pi', 'claude'],
+      'a server without harnesses leaves it unset': [{ ...info, harnesses: [] }, 'pi', null],
+    };
+    for (const [name, [offered, preferred, want]] of Object.entries(cases)) {
+      it(name, () => {
+        const next = run([
+          { type: 'info/loaded', info: offered, preferredMode: null, preferredHarness: preferred },
+        ]);
+        assert.equal(next.draftHarness, want);
+      });
+    }
+
+    it('takes the harness picked for the next sessions', () => {
+      const next = run([
+        { type: 'info/loaded', info: twoHarnesses, preferredMode: null, preferredHarness: null },
+        { type: 'harness/changed', value: 'pi' },
+      ]);
+      assert.equal(next.draftHarness, 'pi');
+    });
+
+    /** @type {Record<string, [import('../../src/protocol.js').ServerInfo, string|null]>} */
+    const refreshed = {
+      'keeps a harness still offered': [twoHarnesses, 'pi'],
+      'falls back when the harness is gone': [info, 'claude'],
+      'leaves it unset without harnesses': [{ ...info, harnesses: [] }, null],
+    };
+    for (const [name, [offered, want]] of Object.entries(refreshed)) {
+      it(`a refreshed info ${name}`, () => {
+        const next = run([
+          { type: 'info/loaded', info: twoHarnesses, preferredMode: null, preferredHarness: 'pi' },
+          { type: 'info/refreshed', info: offered },
+        ]);
+        assert.deepEqual([next.draftHarness, next.info], [want, offered]);
+      });
+    }
   });
 
   describe('directories', () => {
@@ -919,7 +967,7 @@ describe('store reducer', () => {
     });
 
     /** @type {import('../../src/web/js/lib/state.js').Action} */
-    const loaded = { type: 'info/loaded', info, preferredMode: null };
+    const loaded = { type: 'info/loaded', info, preferredMode: null, preferredHarness: null };
 
     it('appends entries of the followed session', () => {
       const next = run([loaded, traced('s1', [1, 2]), traced('s1', [3])]);
@@ -960,7 +1008,7 @@ describe('store reducer', () => {
     it('keeps as many entries as the server announced', () => {
       const small = { ...info, limits: { ...info.limits, traceMaxEntries: 3 } };
       const next = run([
-        { type: 'info/loaded', info: small, preferredMode: null },
+        { type: 'info/loaded', info: small, preferredMode: null, preferredHarness: null },
         traced('s1', [1, 2, 3, 4, 5]),
       ]);
       assert.deepEqual(

@@ -41,9 +41,10 @@ const LIMITS = {
  * @param {string} deps.version
  * @param {import('../protocol.js').ThemeInfo[]} deps.themes
  * @param {ReturnType<typeof import('./history.js').createHistory>} deps.history
+ * @param {import('../protocol.js').HarnessInfo[]} deps.harnesses
  * @returns {() => Promise<import('../protocol.js').ServerInfo>}
  */
-export function createServerInfo({ config, version, themes, history }) {
+export function createServerInfo({ config, version, themes, history, harnesses }) {
   const favoritePaths = new Set(config.favorites.map((favorite) => favorite.path));
   const fixed = {
     version,
@@ -54,6 +55,7 @@ export function createServerInfo({ config, version, themes, history }) {
     root: config.root,
     defaultCwd: config.cwd,
     favorites: config.favorites,
+    harnesses,
     permissionModes: config.permissionModes,
     defaultPermissionMode: config.permissionMode,
     defaultEffort: config.effort,

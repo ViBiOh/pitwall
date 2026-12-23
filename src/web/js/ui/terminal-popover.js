@@ -10,7 +10,7 @@ export function createTerminalPopover() {
   const code = make('code');
   const note = make('p', { class: 'popover-note muted' });
   const popover = createPopover({
-    title: 'Open in Claude Code',
+    title: 'Open in a terminal',
     className: 'terminal-popover',
     children: [
       make(
@@ -30,8 +30,10 @@ export function createTerminalPopover() {
      * @param {boolean} view.open
      * @param {string} view.command
      * @param {boolean} view.live
+     * @param {string} view.title names the agent the command opens
      */
-    update({ open, command: nextCommand, live }) {
+    update({ open, command: nextCommand, live, title }) {
+      popover.retitle(title);
       popover.toggle(open, (opened) => {
         if (!opened && nextCommand === command && live === shownLive) {
           return;

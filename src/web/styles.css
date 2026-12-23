@@ -87,6 +87,7 @@
   --shadow-2: 0 8px 24px rgb(16 17 19 / 0.1);
   --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
   /* What the header selects pick; a theme may point them at SVG files of its own, drawn as masks in the text colour */
+  --icon-harness: url('/icons/harness.svg');
   --icon-model: url('/icons/model.svg');
   --icon-effort: url('/icons/effort.svg');
   --icon-mode: url('/icons/mode.svg');
@@ -1173,6 +1174,10 @@ textarea:disabled {
   background-color: currentColor;
   mask: var(--choice-icon) center / contain no-repeat;
   pointer-events: none;
+}
+
+.choice-icon-harness {
+  --choice-icon: var(--icon-harness);
 }
 
 .choice-icon-model {

@@ -1,10 +1,10 @@
-import { realpathSync, statSync } from 'node:fs';
+import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
+  CLAUDE_EFFORT_LEVELS,
   DEFAULT_URL_PORT,
-  EFFORT_LEVELS,
   ENV_NAME_RE,
   INSTANCES_DIR_NAME,
   INSTANCE_NAME_RE,
@@ -14,7 +14,7 @@ import {
   PERMISSION_MODES,
   PORT_RE,
   UNPRINTABLE_RE,
-  asEffort,
+  asClaudeEffort,
   asPermissionMode,
 } from './constants.js';
 import { appConfigDir, appStateDir, homeDir } from './home.js';
@@ -43,6 +43,7 @@ export const USAGE = `Usage: pitwall [options]
   --location <where>       local or remote, the icon next to the server name and on the app (default: remote when started over SSH)
   --no-restore             start without resuming the sessions that were live when the server last stopped
   --claude-path <path>     Claude Code executable (default: SDK bundled binary)
+  --pi-path <path>         pi executable, which makes pi available next to Claude Code (default: pi on the PATH, when there is one)
   --debug                  log Claude Code stderr
   -h, --help   -v, --version
 `;
@@ -72,6 +73,7 @@ export const USAGE = `Usage: pitwall [options]
  * @property {boolean} restore           the sessions live at the last stop are resumed on start
  * @property {string[]} envDeny           variables left out of the environment of Claude Code, besides the ones that are always stripped
  * @property {string | null} claudePath
+ * @property {string | null} piPath       explicit --pi-path only
  * @property {boolean} debug
  */
 /**
@@ -101,6 +103,7 @@ const OPTIONS = /** @type {const} */ ({
   'no-restore': { type: 'boolean' },
   'env-deny': { type: 'string', multiple: true },
   'claude-path': { type: 'string' },
+  'pi-path': { type: 'string' },
   debug: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
@@ -149,6 +152,27 @@ function realDirectory(dir, flag) {
     throw new NoUsageError(`${flag} ${dir} is not a directory`);
   }
   return real;
+}
+
+/**
+ * Checked at start, since the harness selector offers pi as soon as a path is given.
+ * @param {string | undefined} path
+ * @returns {string | null}
+ */
+function executableFile(path) {
+  if (path === undefined) {
+    return null;
+  }
+  const absolute = resolve(path);
+  try {
+    accessSync(absolute, constants.X_OK);
+    if (statSync(absolute).isFile()) {
+      return absolute;
+    }
+  } catch {
+    // Reported below
+  }
+  throw new NoUsageError(`--pi-path ${path} is not an executable file`);
 }
 
 /**
@@ -282,9 +306,9 @@ function buildConfig(values, env) {
     throw new Error('--permission-mode bypassPermissions requires --allow-bypass');
   }
   const rawEffort = values.effort;
-  const effort = asEffort(rawEffort) ?? null;
+  const effort = asClaudeEffort(rawEffort) ?? null;
   if (rawEffort !== undefined && effort === null) {
-    throw new Error(`--effort must be one of ${EFFORT_LEVELS.join(', ')}`);
+    throw new Error(`--effort must be one of ${CLAUDE_EFFORT_LEVELS.join(', ')}`);
   }
   const root = realDirectory(values.root ?? homeDir(env), '--root');
   const host = printable(hostname());
@@ -312,6 +336,7 @@ function buildConfig(values, env) {
     restore: !values['no-restore'],
     envDeny: parseEnvDeny(values['env-deny']),
     claudePath: values['claude-path'] ?? null,
+    piPath: executableFile(values['pi-path']),
     debug: !!values.debug,
   };
 }

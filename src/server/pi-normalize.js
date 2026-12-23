@@ -1,0 +1,309 @@
+import { randomUUID } from 'node:crypto';
+import { imageMeta, isImageMediaType } from './images.js';
+import { isRecord } from './record.js';
+import { blankShellResult } from './shell-result.js';
+import { parseShellText } from './shell-tags.js';
+
+/** @typedef {import('./normalize.js').Output} Output */
+/** @typedef {import('./event-log.js').EventInput} EventInput */
+/** @typedef {Record<string, unknown>} PiRecord */
+
+/**
+ * pi names its built in tools in lower case and with its own arguments; the ones whose arguments
+ * map onto a card of the page show as that card.
+ * @type {Record<string, (args: Record<string, unknown>) => {name: string, input: Record<string, unknown>}>}
+ */
+const TOOL_CARDS = {
+  bash: ({ command, timeout }) => ({ name: 'Bash', input: { command, timeout } }),
+  read: ({ path, offset, limit }) => ({ name: 'Read', input: { file_path: path, offset, limit } }),
+  write: ({ path, content }) => ({ name: 'Write', input: { file_path: path, content } }),
+  edit: ({ path, edits }) => ({
+    name: 'MultiEdit',
+    input: {
+      file_path: path,
+      edits: (Array.isArray(edits) ? edits : []).filter(isRecord).map((edit) => ({
+        old_string: edit.oldText,
+        new_string: edit.newText,
+      })),
+    },
+  }),
+};
+
+/** @param {EventInput} event */
+const asEvent = (event) => /** @type {Output} */ ({ kind: 'event', event });
+
+/**
+ * @param {'info' | 'warn' | 'error'} level
+ * @param {string} text
+ */
+const notice = (level, text) => asEvent({ type: 'notice', level, text });
+
+/** @param {unknown} value */
+const textOf = (value) => (typeof value === 'string' ? value : '');
+
+/** @param {unknown} content a message content, text or a list of blocks */
+function blocksOf(content) {
+  if (typeof content === 'string') {
+    return [{ type: 'text', text: content }];
+  }
+  return Array.isArray(content) ? content.filter(isRecord) : [];
+}
+
+/** @param {unknown} content */
+function joinText(content) {
+  return blocksOf(content)
+    .filter((block) => block.type === 'text')
+    .map((block) => textOf(block.text))
+    .join('\n\n');
+}
+
+/** @param {unknown} content */
+function imagesOf(content) {
+  return blocksOf(content)
+    .filter((block) => block.type === 'image' && isImageMediaType(block.mimeType))
+    .map((block) =>
+      imageMeta({
+        mediaType: /** @type {import('../protocol.js').ImageMediaType} */ (block.mimeType),
+        data: textOf(block.data),
+      }),
+    );
+}
+
+/** @param {unknown} usage */
+function costOf(usage) {
+  const total = isRecord(usage) && isRecord(usage.cost) ? usage.cost.total : null;
+  return typeof total === 'number' && Number.isFinite(total) && total >= 0 ? total : 0;
+}
+
+/**
+ * Turns the events of one pi process in RPC mode into what a live session applies. pi runs every
+ * message queued during a run inside that run, then settles.
+ * @param {object} deps
+ * @param {() => number} deps.now
+ * @param {(what: string) => void} deps.onIgnored
+ */
+export function createPiNormalizer({ now, onIgnored }) {
+  let messageCount = 0;
+  let blockPrefix = '';
+  let messageUuid = '';
+  let runStartedAt = 0;
+  let turnCount = 0;
+  let queued = 0;
+  let costUsd = 0;
+  /** @type {string | null} */
+  let stopReason = null;
+  /** @type {string | null} */
+  let errorMessage = null;
+
+  function startMessage() {
+    messageCount += 1;
+    blockPrefix = `pi${messageCount}`;
+    messageUuid = randomUUID();
+  }
+
+  /**
+   * @param {PiRecord} message
+   * @returns {Output[]}
+   */
+  function assistantEvents(message) {
+    /** @type {Output[]} */
+    const out = [];
+    blocksOf(message.content).forEach((block, index) => {
+      const blockId = `${blockPrefix}:${index}`;
+      const base = { blockId, parentToolUseId: null, uuid: messageUuid };
+      if (block.type === 'text' && textOf(block.text) !== '') {
+        out.push(asEvent({ type: 'text', ...base, text: textOf(block.text) }));
+      } else if (block.type === 'thinking' && textOf(block.thinking) !== '') {
+        out.push(asEvent({ type: 'thinking', ...base, text: textOf(block.thinking) }));
+      } else if (block.type === 'toolCall' && typeof block.id === 'string') {
+        const args = isRecord(block.arguments) ? block.arguments : {};
+        const name = textOf(block.name);
+        const card = TOOL_CARDS[name]?.(args) ?? { name, input: args };
+        out.push(
+          asEvent({
+            type: 'tool_use',
+            toolUseId: block.id,
+            parentToolUseId: null,
+            uuid: messageUuid,
+            ...card,
+          }),
+        );
+      }
+    });
+    if (message.stopReason === 'error') {
+      out.push(notice('error', textOf(message.errorMessage) || 'The model answered with an error'));
+    }
+    return out;
+  }
+
+  /** @param {PiRecord} message */
+  function toolResultEvent(message) {
+    return asEvent({
+      type: 'tool_result',
+      toolUseId: textOf(message.toolCallId),
+      uuid: randomUUID(),
+      isError: message.isError === true,
+      text: joinText(message.content),
+      patch: null,
+      backgroundTaskId: null,
+    });
+  }
+
+  /**
+   * A message the session sent, read back from the session file of a restored session.
+   * @param {PiRecord} message
+   * @returns {Output[]}
+   */
+  function userEvents(message) {
+    const text = joinText(message.content);
+    const images = imagesOf(message.content);
+    const uuid = randomUUID();
+    const shell = images.length === 0 ? parseShellText(text) : null;
+    if (shell?.command) {
+      return [
+        asEvent({ type: 'shell', uuid, command: shell.command }),
+        ...(shell.output
+          ? [asEvent({ type: 'shell_result', uuid, ...blankShellResult(shell.output) })]
+          : []),
+      ];
+    }
+    if (text === '' && images.length === 0) {
+      return [];
+    }
+    return [asEvent({ type: 'user', uuid, text, ...(images.length > 0 && { images }) })];
+  }
+
+  /**
+   * @param {PiRecord} message
+   * @returns {Output[]}
+   */
+  function messageEnd(message) {
+    if (message.role === 'assistant') {
+      costUsd += costOf(message.usage);
+      stopReason = textOf(message.stopReason);
+      errorMessage = textOf(message.errorMessage) || null;
+      return assistantEvents(message);
+    }
+    if (message.role === 'toolResult') {
+      return [toolResultEvent(message)];
+    }
+    // The session logs what it sends itself
+    return [];
+  }
+
+  /** @returns {Output[]} */
+  function agentEnd() {
+    const passed = stopReason !== 'error' && stopReason !== 'aborted';
+    return [
+      { kind: 'turn', ok: passed, queuedTurnCount: queued, costUsd },
+      asEvent({
+        type: 'turn_end',
+        ok: passed,
+        subtype: passed ? 'success' : (stopReason ?? 'error'),
+        durationMs: Math.max(0, now() - runStartedAt),
+        costUsd,
+        numTurns: turnCount,
+        errors: errorMessage === null ? [] : [errorMessage],
+      }),
+    ];
+  }
+
+  return {
+    /**
+     * @param {PiRecord} record an event of the RPC stream
+     * @returns {Output[]}
+     */
+    push(record) {
+      const message = isRecord(record.message) ? record.message : null;
+      switch (record.type) {
+        case 'agent_start':
+          runStartedAt = now();
+          turnCount = 0;
+          stopReason = null;
+          errorMessage = null;
+          return [{ kind: 'state', state: 'running' }];
+        case 'turn_end':
+          turnCount += 1;
+          return [];
+        case 'message_start':
+          if (message?.role === 'assistant') {
+            startMessage();
+          }
+          return [];
+        case 'message_update': {
+          const update = isRecord(record.assistantMessageEvent) ? record.assistantMessageEvent : {};
+          if (update.type !== 'text_delta' || textOf(update.delta) === '') {
+            return [];
+          }
+          return [
+            asEvent({
+              type: 'text_delta',
+              blockId: `${blockPrefix}:${update.contentIndex}`,
+              parentToolUseId: null,
+              text: textOf(update.delta),
+            }),
+          ];
+        }
+        case 'message_end':
+          return message ? messageEnd(message) : [];
+        case 'agent_end':
+          return record.willRetry === true ? [] : agentEnd();
+        case 'agent_settled':
+          return [{ kind: 'state', state: 'idle' }];
+        case 'queue_update':
+          queued =
+            (Array.isArray(record.steering) ? record.steering.length : 0) +
+            (Array.isArray(record.followUp) ? record.followUp.length : 0);
+          return [];
+        case 'thinking_level_changed':
+          return [{ kind: 'meta', effort: textOf(record.level) }];
+        case 'auto_retry_start':
+          return [
+            notice(
+              'warn',
+              `Retrying (attempt ${record.attempt} of ${record.maxAttempts}): ${textOf(record.errorMessage)}`,
+            ),
+          ];
+        case 'auto_retry_end':
+          return record.success === true
+            ? []
+            : [notice('error', textOf(record.finalError) || 'The retries failed')];
+        case 'compaction_start':
+          return [notice('info', 'Compacting the conversation')];
+        case 'compaction_end':
+          if (typeof record.errorMessage === 'string') {
+            return [notice('warn', `Compaction failed: ${record.errorMessage}`)];
+          }
+          return record.aborted === true ? [] : [notice('info', 'Conversation compacted')];
+        case 'extension_error':
+          return [notice('warn', `A pi extension failed: ${textOf(record.error)}`)];
+        default:
+          onIgnored(textOf(record.type) || 'a record without a type');
+          return [];
+      }
+    },
+
+    /**
+     * The transcript of a restored session, from get_messages.
+     * @param {unknown[]} messages
+     * @returns {Output[]}
+     */
+    history(messages) {
+      return messages.filter(isRecord).flatMap((message) => {
+        if (message.role === 'user') {
+          return userEvents(message);
+        }
+        if (message.role === 'assistant') {
+          startMessage();
+          return assistantEvents(message);
+        }
+        return message.role === 'toolResult' ? [toolResultEvent(message)] : [];
+      });
+    },
+
+    /** @param {number} total what the session file says was spent, which turns add to */
+    startCost(total) {
+      costUsd = total;
+    },
+  };
+}

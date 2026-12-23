@@ -15,7 +15,7 @@ import { renderToolCard } from './tool-card.js';
 /** @typedef {import('../lib/transcript.js').ShellItem} ShellItem */
 /** @typedef {import('../lib/transcript.js').TextItem} TextItem */
 /** @typedef {import('../lib/transcript.js').ShellResult} ShellResult */
-/** @typedef {{cwd: string, live: boolean, items: Record<string, Item>, liveTasks: ReadonlySet<string>, openImage: (uuid: string, index: number, label: string) => void, fork: (uuid: string) => Promise<void>, writeShellCommand: (command: string) => void}} RenderContext */
+/** @typedef {{cwd: string, live: boolean, items: Record<string, Item>, liveTasks: ReadonlySet<string>, openImage: (uuid: string, index: number, label: string) => void, fork: ((uuid: string) => Promise<void>) | null, writeShellCommand: (command: string) => void}} RenderContext */
 
 /**
  * @param {string} text
@@ -133,13 +133,13 @@ function renderShell(item, live) {
  * Copy for every settled answer; fork only for one of the main conversation that the transcript
  * already holds, which is the point the copy is cut at.
  * @param {TextItem} item
- * @param {(uuid: string) => Promise<void>} fork
+ * @param {((uuid: string) => Promise<void>) | null} fork null when the session cannot be forked
  * @returns {HTMLElement}
  */
 function answerActions(item, fork) {
   const copy = copyButton(item.text, 'Copy as Markdown');
   const { uuid } = item;
-  if (uuid === null || item.parentToolUseId !== null) {
+  if (fork === null || uuid === null || item.parentToolUseId !== null) {
     return make('div', { class: 'msg-actions' }, copy);
   }
   const forkButton = iconButton({

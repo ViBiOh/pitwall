@@ -1,4 +1,4 @@
-import { SETTING_SOURCES } from './constants.js';
+import { CLAUDE_HARNESS, SETTING_SOURCES, asClaudeEffort } from './constants.js';
 import { createInputQueue } from './input-queue.js';
 import { createMcpPanel } from './mcp.js';
 import { toContextUsage, toModelOptions } from './models.js';
@@ -22,7 +22,14 @@ import { shortId } from './text.js';
  */
 export function createClaudeHarness({ agent, config, env, secrets, now, openUrl = null }) {
   return {
-    label: 'Claude Code',
+    info: {
+      id: CLAUDE_HARNESS,
+      label: 'Claude Code',
+      modes: true,
+      history: true,
+      compact: true,
+      resumeCommand: 'claude --resume',
+    },
 
     connect({ sessionId, resume, cwd, permissionMode, effort, broker, trace, scrub, log }) {
       const input = createInputQueue();
@@ -83,7 +90,13 @@ export function createClaudeHarness({ agent, config, env, secrets, now, openUrl 
 
         setModel: (model) => query.setModel(model),
 
-        setEffort: (level) => query.applyFlagSettings({ effortLevel: level }),
+        async setEffort(level) {
+          const effortLevel = asClaudeEffort(level);
+          if (effortLevel === undefined) {
+            throw new Error(`Claude Code has no ${level} effort`);
+          }
+          await query.applyFlagSettings({ effortLevel });
+        },
 
         models: async () => toModelOptions(await query.supportedModels()),
 

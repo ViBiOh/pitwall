@@ -177,7 +177,7 @@ export class LiveSession {
     });
     this.#models = createSessionModels({
       source: this.#connection,
-      label: harness.label,
+      label: harness.info.label,
       wantedModel: model,
       effort,
       halted: () => this.#closing || this.#failed,
@@ -195,7 +195,8 @@ export class LiveSession {
     for (const event of prefill?.events ?? []) {
       this.#log.append(event);
     }
-    if (resume) {
+    // A harness without history brings the transcript of a resume, and this notice after it
+    if (prefill) {
       this.#log.append({ type: 'notice', level: 'info', text: 'Resumed session' });
     }
     this.#models.start();
@@ -253,6 +254,7 @@ export class LiveSession {
     return {
       id: this.id,
       sdkSessionId: this.#sdkSessionId,
+      harness: this.#harness.info.id,
       cwd: this.cwd,
       title: this.#title,
       started: this.#started,
@@ -438,6 +440,9 @@ export class LiveSession {
   liveEntry() {
     return {
       id: this.#sdkSessionId ?? this.id,
+      harness: this.#harness.info.id,
+      cwd: this.cwd,
+      title: this.#title,
       permissionMode: this.#mode,
       model: this.#models.liveModel(),
       effort: this.#models.effort,
@@ -536,7 +541,7 @@ export class LiveSession {
           this.#traceFailure('message handling failed', err);
         }
       }
-      this.#fail(`${this.#harness.label} exited unexpectedly`);
+      this.#fail(`${this.#harness.info.label} exited unexpectedly`);
     } catch (err) {
       if (this.#closing) {
         return;
@@ -638,7 +643,7 @@ export class LiveSession {
       return await change();
     } catch (err) {
       this.#traceFailure(`${what} change failed`, err);
-      throw new DomainError(code, `${this.#harness.label} refused that ${what}`);
+      throw new DomainError(code, `${this.#harness.info.label} refused that ${what}`);
     }
   }
 

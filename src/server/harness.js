@@ -43,7 +43,7 @@
 /**
  * One kind of agent that live sessions run on.
  * @typedef {object} Harness
- * @property {string} label names the agent in messages
+ * @property {import('../protocol.js').HarnessInfo} info its label names the agent in messages
  * @property {(params: ConnectParams) => Connection} connect
  * @property {(transcriptId: string, title: string, cwd: string) => Promise<void>} renameTranscript renames a session whose agent is not running
  */

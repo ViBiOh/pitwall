@@ -56,6 +56,7 @@ export function summary(overrides = {}) {
   return {
     id: 's1',
     sdkSessionId: null,
+    harness: 'claude',
     cwd: '/work',
     title: 'Fix the bug',
     started: true,

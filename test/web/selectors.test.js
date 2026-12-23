@@ -2,24 +2,30 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  agentLabel,
+  canFork,
   cleanupCap,
+  harnessOf,
   hasModal,
   isBusy,
   knownDirectories,
   listedSessions,
   newSessionCwd,
+  nextHarness,
+  offersCompact,
   openCwd,
   openOverlays,
   openSessionId,
   openSummary,
   serverProjects,
   shownTranscript,
+  terminalCommand,
 } from '../../src/web/js/lib/selectors.js';
 import { initialState } from '../../src/web/js/lib/state.js';
 import { emptyTranscript } from '../../src/web/js/lib/transcript.js';
 import { summary } from './helpers/wire-events.js';
 import { LIMITS } from './helpers/limits.js';
-import { serverInfo } from './helpers/server-info.js';
+import { CLAUDE_HARNESS, PI_HARNESS, serverInfo } from './helpers/server-info.js';
 
 /** @typedef {import('../../src/web/js/lib/state.js').AppState} AppState */
 
@@ -280,4 +286,69 @@ describe('openSessionId', () => {
   for (const [name, [route, want]] of Object.entries(cases)) {
     it(name, () => assert.equal(openSessionId(state({ route })), want));
   }
+});
+
+describe('harnesses', () => {
+  const SESSION_ID = '0b7e1c2a-4d5e-4f60-8a71-92b3c4d5e6f7';
+  const both = serverInfo({ harnesses: [CLAUDE_HARNESS, PI_HARNESS] });
+  const onPi = summary({ id: SESSION_ID, cwd: '/w/app', harness: 'pi' });
+  const onClaude = summary({ id: SESSION_ID, cwd: '/w/app' });
+  /**
+   * @param {import('../../src/protocol.js').SessionSummary[]} sessions
+   * @param {Partial<AppState>} [overrides]
+   * @returns {AppState}
+   */
+  const opened = (sessions, overrides = {}) =>
+    state({
+      info: both,
+      sessions,
+      route: { view: 'session', id: SESSION_ID },
+      ...overrides,
+    });
+
+  it('finds the harness of a live session, and the one of the history for a past session', () => {
+    const live = opened([onPi]);
+    assert.equal(harnessOf(live, onPi)?.id, 'pi');
+    assert.equal(harnessOf(live, undefined)?.id, 'claude');
+    assert.equal(harnessOf(state({ info: null }), onPi), null);
+  });
+
+  /** @type {Record<string, [AppState, import('../../src/protocol.js').SessionSummary|undefined, string]>} */
+  const labels = {
+    'a pi session': [opened([onPi]), onPi, 'pi'],
+    'a Claude Code session': [opened([onClaude]), onClaude, 'Claude Code'],
+    'a past session': [opened([]), undefined, 'Claude Code'],
+    'before the server info': [state({ info: null }), onPi, 'the agent'],
+  };
+  for (const [name, [given, session, want]] of Object.entries(labels)) {
+    it(`names the agent of ${name}`, () => assert.equal(agentLabel(given, session), want));
+  }
+
+  it('gives the harness the next session starts on', () => {
+    assert.equal(nextHarness(opened([], { draftHarness: 'pi' }))?.id, 'pi');
+    assert.equal(nextHarness(opened([], { draftHarness: 'gone' })), null);
+  });
+
+  /** @type {Record<string, [AppState, string]>} */
+  const commands = {
+    'a pi session': [opened([onPi]), `cd '/w/app' && pi --session ${SESSION_ID}`],
+    'a Claude Code session': [opened([onClaude]), `cd '/w/app' && claude --resume ${SESSION_ID}`],
+    'a session nothing was sent to': [opened([{ ...onPi, started: false }]), ''],
+  };
+  for (const [name, [given, want]] of Object.entries(commands)) {
+    it(`gives the terminal command of ${name}`, () => assert.equal(terminalCommand(given), want));
+  }
+
+  it('offers to compact only a session whose harness takes the command', () => {
+    const context = { percentage: 95, totalTokens: 190, maxTokens: 200, autoCompact: false };
+    assert.equal(offersCompact(opened([{ ...onClaude, context }])), true);
+    assert.equal(offersCompact(opened([{ ...onPi, context }])), false);
+  });
+
+  it('forks a past session and a live one only when its harness keeps the history', () => {
+    const given = opened([onPi]);
+    assert.equal(canFork(given, onPi), false);
+    assert.equal(canFork(given, onClaude), true);
+    assert.equal(canFork(given, undefined), true);
+  });
 });

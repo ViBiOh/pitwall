@@ -23,7 +23,7 @@ import { shortId } from './text.js';
 
 /**
  * @param {object} deps
- * @param {Harness} deps.harness
+ * @param {Harness[]} deps.harnesses the first one is the default
  * @param {{cwd: string, permissionMode: PermissionMode, effort: EffortLevel}} deps.config
  * @param {Record<string, string | undefined>} deps.env
  * @param {ReturnType<typeof import('./history.js').createHistory>} deps.history
@@ -38,7 +38,7 @@ import { shortId } from './text.js';
  * @param {number} [deps.unstartedIdleMs] how long a session nothing was sent to lives without a stream following it
  */
 export function createSessionManager({
-  harness,
+  harnesses,
   config,
   env,
   history,
@@ -71,6 +71,19 @@ export function createSessionManager({
   /** @type {(() => void) | null} ends the wait of a restore early */
   let wakeRestore = null;
   const quota = createQuota({ onChange: notify });
+  const byId = new Map(harnesses.map((harness) => [harness.info.id, harness]));
+
+  /**
+   * @param {string | undefined} harnessId
+   * @returns {Harness}
+   */
+  function harnessOf(harnessId) {
+    const harness = harnessId === undefined ? harnesses[0] : byId.get(harnessId);
+    if (!harness) {
+      throw new DomainError('bad_request', `No harness "${harnessId}" on this server`);
+    }
+    return harness;
+  }
 
   /** @param {number} delay */
   function waitRestore(delay) {
@@ -225,8 +238,9 @@ export function createSessionManager({
     changed();
   }
 
-  /** @param {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  model is picked once Claude Code offers it, costUsd was spent before a restart, shown until the first turn ends; shell makes the prompt a `!` command */
+  /** @param {{harness?: string, permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, title?: string | null, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  model is picked once the agent offers it, costUsd was spent before a restart, shown until the first turn ends; shell makes the prompt a `!` command; a resume of a harness without history takes cwd and title from the request, since the server does not read its transcripts */
   async function create({
+    harness: harnessId,
     permissionMode,
     resume,
     prompt,
@@ -234,19 +248,21 @@ export function createSessionManager({
     files = [],
     shell = false,
     cwd,
+    title: requestTitle = null,
     model = null,
     effort = null,
     costUsd = null,
   }) {
     // Refused before any history or directory read; the same checks run again after them
     assertOpen();
+    const harness = harnessOf(harnessId);
     assertStartable(resume);
     const release = resume ? claim(resume) : () => {};
     try {
-      let title = null;
+      let title = requestTitle;
       let prefill = null;
       let sessionCwd = null;
-      if (resume) {
+      if (resume && harness.info.history) {
         const past = await history.requirePast(resume);
         title = past.title;
         sessionCwd = past.cwd;
@@ -383,7 +399,7 @@ export function createSessionManager({
     async restore(entries, permissionModes) {
       let restored = 0;
       let waited = false;
-      for (const { id, permissionMode, model, effort, costUsd } of entries) {
+      for (const { id, harness, cwd, title, permissionMode, model, effort, costUsd } of entries) {
         if (restored === 1 && !waited) {
           waited = true;
           await waitRestore(restoreSettleMs);
@@ -396,6 +412,9 @@ export function createSessionManager({
         try {
           await create({
             resume: id,
+            harness,
+            ...(cwd !== null && { cwd }),
+            title,
             permissionMode: permissionModes.includes(permissionMode) ? permissionMode : undefined,
             model,
             effort,

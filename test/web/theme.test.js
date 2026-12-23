@@ -13,7 +13,12 @@ import { INFO, run } from './dom/state.js';
 
 /** @typedef {import('../../src/web/js/lib/state.js').Action} Action */
 
-const loaded = /** @type {Action} */ ({ type: 'info/loaded', info: INFO, preferredMode: null });
+const loaded = /** @type {Action} */ ({
+  type: 'info/loaded',
+  info: INFO,
+  preferredMode: null,
+  preferredHarness: null,
+});
 
 describe('theme', () => {
   it('offers Default first, then the themes of the server', () => {

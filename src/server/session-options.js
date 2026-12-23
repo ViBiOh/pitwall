@@ -1,4 +1,4 @@
-import { PERMISSION_HOOK_TIMEOUT_SECONDS, SETTING_SOURCES } from './constants.js';
+import { PERMISSION_HOOK_TIMEOUT_SECONDS, SETTING_SOURCES, asClaudeEffort } from './constants.js';
 import { buildDenyRules, buildSandboxDenyRead } from './deny-rules.js';
 
 /**
@@ -35,7 +35,7 @@ export function buildQueryOptions({
     includeHookEvents: true,
     agentProgressSummaries: true,
     permissionMode,
-    effort,
+    effort: asClaudeEffort(effort),
     disallowedTools: buildDenyRules(config),
     sandbox: { filesystem: { denyRead: buildSandboxDenyRead(config) } },
     allowDangerouslySkipPermissions: config.allowBypass,

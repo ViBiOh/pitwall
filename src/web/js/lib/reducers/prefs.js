@@ -27,6 +27,8 @@ export function reducePrefs(state, action) {
     }
     case 'mode/changed':
       return { ...state, draftMode: action.value };
+    case 'harness/changed':
+      return { ...state, draftHarness: action.value };
     case 'cwd/changed':
       return { ...state, lastCwd: action.value };
     case 'notify/changed':

@@ -1,4 +1,5 @@
 import { diffSummaries } from './attention.js';
+import { agentLabel } from './selectors.js';
 
 /** @typedef {import('./state.js').AppState} AppState */
 /** @typedef {import('./state.js').Action} Action */
@@ -159,7 +160,7 @@ export function createFeed({
     const state = getState();
     const previous = state.snapshot === 'seen' ? state.sessions : null;
     const openId = openSessionId();
-    const found = diffSummaries(previous, sessions);
+    const found = diffSummaries(previous, sessions, (session) => agentLabel(state, session));
     dispatch({ type: 'stream/sessions', sessions, quota });
     const hidden = isHidden();
     /** @type {string[]} */

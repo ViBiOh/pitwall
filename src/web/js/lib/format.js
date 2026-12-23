@@ -292,13 +292,14 @@ const COMPACT_COUNT = new Intl.NumberFormat('en', {
  * closes the quoting, adds an escaped quote and opens it again.
  * @param {string} cwd absolute real path of the session directory
  * @param {string} sessionId
+ * @param {string} command the resume command of the harness, which takes the session id last
  * @returns {string|null} null when the id is not a session id, so nothing else reaches the shell
  */
-export function resumeCommand(cwd, sessionId) {
+export function resumeCommand(cwd, sessionId, command) {
   if (!UUID_RE.test(sessionId) || !cwd.startsWith('/')) {
     return null;
   }
-  return `cd '${cwd.replaceAll("'", "'\\''")}' && claude --resume ${sessionId}`;
+  return `cd '${cwd.replaceAll("'", "'\\''")}' && ${command} ${sessionId}`;
 }
 
 /**

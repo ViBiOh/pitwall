@@ -27,6 +27,7 @@ import { loadToken, resolveToken } from './token.js';
 import { loadVersion } from './version.js';
 import { errorMessage } from './errors.js';
 import { statePaths } from './state-paths.js';
+import { findExecutable } from './executable.js';
 
 /** @typedef {import('./config.js').Config} Config */
 
@@ -198,7 +199,7 @@ async function run(flags, version, { env, stdout, stderr, signals, exit, webRoot
  * @param {Omit<Deps, 'stderr'> & {log: import('./log.js').Logger}} deps
  */
 async function serve(flags, version, { env, stdout, signals, exit, webRoot, log, agent }) {
-  const { projects, permissionMode, effort, ...rest } = flags;
+  const { projects, permissionMode, effort, piPath, ...rest } = flags;
   const sdk = agent ?? (await import('./sdk.js')).createSdkAgent();
   /** @type {AppConfig} */
   const config = {
@@ -211,6 +212,7 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
       log,
     }),
     effort: await resolveDefaultEffort({ flag: effort, cwd: flags.cwd, agent: sdk, log }),
+    piPath: piPath ?? (await findExecutable('pi', env)),
     favorites: await loadFavorites({
       flags: projects,
       env,

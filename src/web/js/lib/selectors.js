@@ -5,6 +5,8 @@ import { groupByProject, knownProjects, startDirectory } from './projects.js';
 
 /** @typedef {import('./state.js').AppState} AppState */
 /** @typedef {import('../../../protocol.js').McpServerView} McpServerView */
+/** @typedef {import('../../../protocol.js').HarnessInfo} HarnessInfo */
+/** @typedef {import('../../../protocol.js').SessionSummary} SessionSummary */
 /** @typedef {'dialog'|'activity'|'picker'|'switcher'|'help'|import('./state.js').Popover|'drawer'} Overlay */
 
 const MODAL_OVERLAYS = new Set(['dialog', 'picker', 'switcher', 'help']);
@@ -56,11 +58,57 @@ export function contextUsage(state) {
 }
 
 /**
- * @param {import('../../../protocol.js').ContextUsage|null} usage
- * @returns {boolean} the context is filling up and the session cannot compact itself
+ * @param {AppState} state
+ * @returns {boolean} the context of the session on screen is filling up, the session cannot compact
+ * itself, and its harness takes the compact command
  */
-export function offersCompact(usage) {
-  return usage !== null && !usage.autoCompact && usage.percentage >= METER_WARN_PERCENT;
+export function offersCompact(state) {
+  const usage = contextUsage(state);
+  return (
+    usage !== null &&
+    !usage.autoCompact &&
+    usage.percentage >= METER_WARN_PERCENT &&
+    harnessOf(state, openSummary(state))?.compact !== false
+  );
+}
+
+/**
+ * @param {AppState} state
+ * @param {SessionSummary|undefined} summary undefined for a past session, which is one of the harness that keeps the history
+ * @returns {HarnessInfo|null} null before the server info arrives
+ */
+export function harnessOf(state, summary) {
+  const harnesses = state.info?.harnesses ?? [];
+  if (summary === undefined) {
+    return harnesses.find((harness) => harness.history) ?? null;
+  }
+  return harnesses.find((harness) => harness.id === summary.harness) ?? null;
+}
+
+/**
+ * @param {AppState} state
+ * @param {SessionSummary|undefined} summary
+ * @returns {string} what the UI calls the agent the session runs on
+ */
+export function agentLabel(state, summary) {
+  return harnessOf(state, summary)?.label ?? 'the agent';
+}
+
+/**
+ * @param {AppState} state
+ * @returns {HarnessInfo|null} the harness the next new session runs on
+ */
+export function nextHarness(state) {
+  return state.info?.harnesses.find((harness) => harness.id === state.draftHarness) ?? null;
+}
+
+/**
+ * @param {AppState} state
+ * @param {SessionSummary|undefined} summary undefined for a past session
+ * @returns {boolean} a copy of the session can be cut at one of its messages
+ */
+export function canFork(state, summary) {
+  return harnessOf(state, summary)?.history !== false;
 }
 
 /**
@@ -74,10 +122,11 @@ export function terminalCommand(state) {
   }
   const cwd = openCwd(state);
   const summary = openSummary(state);
-  if (cwd === null || summary?.started === false) {
+  const harness = harnessOf(state, summary);
+  if (cwd === null || summary?.started === false || harness === null) {
     return '';
   }
-  return resumeCommand(cwd, summary?.sdkSessionId ?? route.id) ?? '';
+  return resumeCommand(cwd, summary?.sdkSessionId ?? route.id, harness.resumeCommand) ?? '';
 }
 
 /**
@@ -103,7 +152,7 @@ export function popoverAvailable(state, name) {
     case 'terminal':
       return terminalCommand(state) !== '';
     case 'compact':
-      return offersCompact(contextUsage(state));
+      return offersCompact(state);
   }
 }
 

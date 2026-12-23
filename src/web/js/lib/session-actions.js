@@ -35,9 +35,25 @@ function promptOf(text, attachments, shell) {
  * @param {() => AppState} deps.getState
  * @param {(session: SessionSummary) => void} deps.adopt a session this client created
  * @param {(hash: string) => void} deps.navigate
+ * @param {(harness: string) => void} deps.rememberHarness stores the harness new sessions start on
  * @param {(err: unknown) => void} deps.fail
  */
-export function createSessionActions({ api, getState, adopt, navigate, fail }) {
+export function createSessionActions({ api, getState, adopt, navigate, rememberHarness, fail }) {
+  /**
+   * @param {string} cwd
+   * @param {string|null} harness null leaves the choice to the server
+   * @returns {Promise<SessionSummary>}
+   */
+  async function startIn(cwd, harness) {
+    const { session } = await api.createSession({
+      ...modeOf(getState()),
+      ...(harness === null ? {} : { harness }),
+      cwd,
+    });
+    adopt(session);
+    return session;
+  }
+
   return {
     /**
      * @param {string} text
@@ -83,8 +99,26 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
      * @throws {unknown} what the server answered when it refused
      */
     async start(cwd) {
-      const { session } = await api.createSession({ ...modeOf(getState()), cwd });
-      adopt(session);
+      await startIn(cwd, getState().draftHarness);
+    },
+    /**
+     * A harness is picked before the first message: a new session starts in the same directory on
+     * it, and opening that one leaves the other, which closes it and carries its text over.
+     * @param {string} sessionId a session nothing was sent to
+     * @param {string} harness
+     * @returns {Promise<string|null>} the harness now in effect, null when the switch failed
+     */
+    async switchHarness(sessionId, harness) {
+      const current = getState().sessions.find((session) => session.id === sessionId);
+      if (current === undefined || current.started) {
+        return current?.harness ?? null;
+      }
+      const session = await attempt(() => startIn(current.cwd, harness), fail, null);
+      if (session === null) {
+        return null;
+      }
+      rememberHarness(harness);
+      return session.harness;
     },
     /**
      * @param {string} sessionId

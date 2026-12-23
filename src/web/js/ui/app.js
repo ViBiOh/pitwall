@@ -1,5 +1,6 @@
 import { TICK_MS } from '../constants.js';
 import {
+  agentLabel,
   cleanupCap,
   hasModal,
   isBusy,
@@ -69,6 +70,7 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(sessionId: string, taskId: string) => Promise<boolean>} stopTask  false when it failed, already told
  * @property {(sessionId: string, mode: PermissionMode) => Promise<{permissionMode: PermissionMode}|null>} setMode  the mode now in effect, null when the change failed
  * @property {(mode: PermissionMode) => void} setDraftMode
+ * @property {(sessionId: string, harness: string) => Promise<string|null>} setHarness  starts the unstarted session over on that harness; the harness now in effect, null when the switch failed
  * @property {(sessionId: string, model: string) => Promise<{model: string}|null>} setModel  the model now in effect, null when the change failed
  * @property {(sessionId: string, effort: EffortLevel) => Promise<{effort: EffortLevel}|null>} setEffort  the level now in effect, null when the change failed
  * @property {(sessionId: string, requestId: string, body: DecisionBody) => Promise<boolean>} decide
@@ -140,6 +142,7 @@ export function createApp({ store, actions, root }) {
     onMenu: () => actions.setDrawer(true),
     onMode: actions.setMode,
     onDraftMode: actions.setDraftMode,
+    onHarness: actions.setHarness,
     onModel: actions.setModel,
     onEffort: actions.setEffort,
     onResume: actions.resume,
@@ -362,7 +365,9 @@ export function createApp({ store, actions, root }) {
     }
     if (
       isBusy(summary) &&
-      !(await actions.confirm('Claude is working in this session. Close it?'))
+      !(await actions.confirm(
+        `${agentLabel(state, summary)} is working in this session. Close it?`,
+      ))
     ) {
       return;
     }

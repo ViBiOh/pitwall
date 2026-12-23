@@ -63,6 +63,7 @@ test('defaults', async (t) => {
     restore: true,
     envDeny: [],
     claudePath: null,
+    piPath: null,
     debug: false,
   });
 });
@@ -256,6 +257,7 @@ test('usage errors', async (t) => {
     'unknown mode': ['--permission-mode', 'yolo'],
     'bypass default without flag': ['--permission-mode', 'bypassPermissions'],
     'unknown effort': ['--effort', 'turbo'],
+    'a pi only effort': ['--effort', 'minimal'],
     'flag without value': ['--root'],
     'unknown location': ['--location', 'moon'],
   };
@@ -280,6 +282,8 @@ test('flags map onto the config', async (t) => {
     '--rotate-token',
     '--claude-path',
     '/bin/c',
+    '--pi-path',
+    process.execPath,
     '--debug',
     '--permission-mode',
     'plan',
@@ -293,13 +297,14 @@ test('flags map onto the config', async (t) => {
       config.socketPath,
       config.rotateToken,
       config.claudePath,
+      config.piPath,
       config.debug,
       config.permissionMode,
       config.effort,
       config.hostBrowser,
       config.restore,
     ],
-    ['/tmp/x.sock', true, '/bin/c', true, 'plan', 'xhigh', false, false],
+    ['/tmp/x.sock', true, '/bin/c', process.execPath, true, 'plan', 'xhigh', false, false],
   );
 });
 

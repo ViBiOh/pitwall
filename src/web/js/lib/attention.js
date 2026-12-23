@@ -6,9 +6,10 @@ import { revealInvisible } from './format.js';
 /**
  * @param {SessionSummary[]|null} previous
  * @param {SessionSummary[]} next
+ * @param {(session: SessionSummary) => string} agentOf what the UI calls the agent of a session
  * @returns {Attention[]}
  */
-export function diffSummaries(previous, next) {
+export function diffSummaries(previous, next, agentOf) {
   if (previous === null) {
     return [];
   }
@@ -24,7 +25,7 @@ export function diffSummaries(previous, next) {
       found.push({
         sessionId: session.id,
         kind: 'permission',
-        title: 'Claude needs your approval',
+        title: `${agentOf(session)} needs your approval`,
         body: revealInvisible(session.attention ?? 'A request is waiting'),
       });
     }
@@ -35,7 +36,7 @@ export function diffSummaries(previous, next) {
       found.push({
         sessionId: session.id,
         kind: 'done',
-        title: 'Claude finished',
+        title: `${agentOf(session)} finished`,
         body: revealInvisible(session.title),
       });
     }

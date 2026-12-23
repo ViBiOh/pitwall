@@ -46,6 +46,7 @@ const config = { name: 'config.json', text: '{"a": 1}' };
 const MODES = /** @type {import('../../src/protocol.js').PermissionMode[]} */ (
   PERMISSION_MODES.filter((mode) => mode !== 'bypassPermissions')
 );
+const HARNESSES = ['claude', 'pi'];
 
 /**
  * @param {number} status
@@ -80,7 +81,7 @@ function check(parse, cases) {
 }
 
 test('create session: accepted bodies', () => {
-  check((body) => parseCreateSession(body, MODES), {
+  check((body) => parseCreateSession(body, MODES, HARNESSES), {
     undefined: { input: undefined, expected: {} },
     null: { input: null, expected: {} },
     empty: { input: {}, expected: {} },
@@ -90,6 +91,11 @@ test('create session: accepted bodies', () => {
       expected: { prompt: 'p'.repeat(MAX_PROMPT_CHARS) },
     },
     'a mode': { input: { permissionMode: 'plan' }, expected: { permissionMode: 'plan' } },
+    'a harness': { input: { harness: 'pi' }, expected: { harness: 'pi' } },
+    'a harness with a cwd': {
+      input: { harness: 'pi', cwd: '/work' },
+      expected: { harness: 'pi', cwd: '/work' },
+    },
     'a resume id in upper case': {
       input: { resume: UUID.toUpperCase() },
       expected: { resume: UUID },
@@ -124,11 +130,14 @@ test('create session: accepted bodies', () => {
 });
 
 test('create session: refused bodies', () => {
-  check((body) => parseCreateSession(body, MODES), {
+  check((body) => parseCreateSession(body, MODES, HARNESSES), {
     'an array': { input: [], error: BAD },
     'a string': { input: 'hi', error: BAD },
     'a number': { input: 5, error: BAD },
     'an unknown field': { input: { prompt: 'hi', other: 1 }, error: BAD },
+    'an unknown harness': { input: { harness: 'codex' }, error: BAD },
+    'a harness that is not text': { input: { harness: 1 }, error: BAD },
+    'a harness with a resume': { input: { harness: 'claude', resume: UUID }, error: BAD },
     'a prototype field': { input: JSON.parse('{"__proto__": {"x": 1}}'), error: BAD },
     'a blank prompt': { input: { prompt: '   ' }, error: BAD },
     'an empty prompt': { input: { prompt: '' }, error: BAD },
@@ -160,7 +169,7 @@ test('create session: refused bodies', () => {
 
 test('create session: bypass is accepted when the mode list has it', () => {
   const modes = PERMISSION_MODES.slice();
-  assert.deepEqual(parseCreateSession({ permissionMode: 'bypassPermissions' }, modes), {
+  assert.deepEqual(parseCreateSession({ permissionMode: 'bypassPermissions' }, modes, HARNESSES), {
     permissionMode: 'bypassPermissions',
   });
 });
@@ -374,7 +383,7 @@ test('the shell flag needs a command and no images', () => {
     'a flag that is not a boolean': { input: { text: 'ls', shell: 'yes' }, error: BAD },
     'a flag of 1': { input: { text: 'ls', shell: 1 }, error: BAD },
   });
-  check((body) => parseCreateSession(body, MODES), {
+  check((body) => parseCreateSession(body, MODES, HARNESSES), {
     'a first command': {
       input: { prompt: 'make test', shell: true },
       expected: { prompt: 'make test', shell: true },

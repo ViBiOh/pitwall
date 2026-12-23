@@ -1,5 +1,5 @@
 /** @typedef {'default'|'acceptEdits'|'plan'|'auto'|'dontAsk'|'bypassPermissions'} PermissionMode */
-/** @typedef {'low'|'medium'|'high'|'xhigh'|'max'} EffortLevel */
+/** @typedef {'off'|'minimal'|'low'|'medium'|'high'|'xhigh'|'max'} EffortLevel  off and minimal are pi thinking levels, which Claude Code never offers */
 /** @typedef {'idle'|'running'|'awaiting'|'background'|'failed'} SessionStatus  running: a turn or a `!` command runs; background: neither does but background tasks run */
 /** @typedef {'image/png'|'image/jpeg'|'image/gif'|'image/webp'} ImageMediaType */
 /** @typedef {{mediaType: ImageMediaType, data: string}} ImageAttachment  data is base64 without a data: prefix */
@@ -11,7 +11,7 @@
 /** @typedef {'sdk'|'tool'|'hook'|'stderr'|'error'} TraceKind */
 /**
  * One line of the per session activity trace. Bounded ring, content free except tool names:
- * sdk = raw Claude Code message type/subtype with a short summary, tool = a tool call and the
+ * sdk = raw Claude Code message type/subtype, or pi event type, with a short summary, tool = a tool call and the
  * permission decision with its source (user, classifier, rule, mode, hook), hook = hook events,
  * stderr = Claude Code stderr, error = server side failures of the session.
  * @typedef {object} TraceEntry
@@ -35,6 +35,7 @@
  * @typedef {object} SessionSummary
  * @property {string} id                 SDK session UUID (also the URL id)
  * @property {string|null} sdkSessionId  from system/init; equals id unless the CLI forked
+ * @property {string} harness            id of the HarnessInfo the session runs on
  * @property {string} cwd                real path of the session directory, inside the server root
  * @property {string} title
  * @property {boolean} started          false until the first message or `!` command is sent; such a session has no transcript yet, is not resumed after a restart and is closed once no stream has followed it for UNSTARTED_IDLE_MS
@@ -92,6 +93,17 @@
  */
 
 /**
+ * An agent sessions can run on. What a harness lacks is hidden for its sessions.
+ * @typedef {object} HarnessInfo
+ * @property {string} id
+ * @property {string} label              names the agent in the UI, e.g. "Claude Code"
+ * @property {boolean} modes             its sessions take permission modes and ask for approvals
+ * @property {boolean} history           its sessions are the past sessions of GET /api/history, resumed and forked from there
+ * @property {boolean} compact           it takes the /compact command
+ * @property {string} resumeCommand      opens a session in a terminal once the session id is appended, e.g. "claude --resume"
+ */
+
+/**
  * @typedef {object} PastSession
  * @property {string} id
  * @property {string} cwd                real path of the session directory, inside the server root
@@ -114,6 +126,7 @@
  * @property {string} defaultCwd          directory offered for new sessions
  * @property {{label: string, path: string}[]} favorites   curated directories (--project flags, then the projects file); label is the basename
  * @property {string[]} projects          recent distinct session directories inside the root, most recent first, favorites excluded
+ * @property {HarnessInfo[]} harnesses   the first one is the default; pi only when its executable was found
  * @property {PermissionMode[]} permissionModes   bypassPermissions only with --allow-bypass
  * @property {PermissionMode} defaultPermissionMode   from --permission-mode, else the permissions.defaultMode that Claude Code resolves from its user, project and local settings, else auto
  * @property {EffortLevel} defaultEffort   the effortLevel that Claude Code resolves from its user, project and local settings, else medium; a session started without effort gets it
@@ -214,7 +227,7 @@
 /** @typedef {EventFrame|UnnumberedFrame} StreamFrame  every frame of GET /api/stream after the retry line */
 
 /** Request and response bodies */
-/** @typedef {{permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string}} CreateSessionBody  cwd is absolute and not allowed with resume; without prompt the session starts with nothing sent, so its models and skills can be read and its model, effort and mode set first; prompt may be blank only with images or files; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images or files */
+/** @typedef {{harness?: string, permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string}} CreateSessionBody  harness is a HarnessInfo id, the default one when absent, and not allowed with resume, which only takes a past session; permissionMode is ignored by a harness without modes; cwd is absolute and not allowed with resume; without prompt the session starts with nothing sent, so its models and skills can be read and its model, effort and mode set first; prompt may be blank only with images or files; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images or files */
 /** @typedef {{text: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean}} SendMessageBody  1 to MAX_IMAGES images and 1 to MAX_FILES files, or omit; text may be blank only with images or files; shell: true runs text (without the `!`) as a `!` command and needs non-blank text and no images or files */
 /** @typedef {{permissionMode: PermissionMode}} SetModeBody */
 /** @typedef {{model: string}} SetModelBody  a ModelOption value of the session; answers 200 the same shape with the model now in effect */

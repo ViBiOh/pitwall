@@ -159,6 +159,12 @@ export const PERMISSION_HOOK_TIMEOUT_SECONDS = 3_600;
 // The Bash tool of Claude Code has the same default timeout
 export const SHELL_TIMEOUT_MS = 120_000;
 export const SHELL_KILL_GRACE_MS = 2_000;
+// pi finishes its pending work once its stdin closes, and is killed if it takes longer
+export const PI_EXIT_GRACE_MS = 5_000;
+// Harness ids live in the live session list and the URL of no route, so they stay short words
+export const HARNESS_ID_RE = /^[a-z]{1,16}$/;
+// The default harness, and the one of a live session list entry that names none
+export const CLAUDE_HARNESS = 'claude';
 // A background job that keeps the pipes open must not hold the result once the shell exited
 export const SHELL_DRAIN_MS = 250;
 // A group whose processes all ended frees its id for reuse, so it is forgotten soon after and a
@@ -203,7 +209,10 @@ export const PERMISSION_MODES = [
   'bypassPermissions',
 ];
 /** @type {import('../protocol.js').EffortLevel[]} */
-export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const EFFORT_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+/** @typedef {Exclude<import('../protocol.js').EffortLevel, 'off' | 'minimal'>} ClaudeEffortLevel */
+/** @type {ClaudeEffortLevel[]} */
+export const CLAUDE_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 /**
  * @param {unknown} value
  * @returns {import('../protocol.js').PermissionMode | undefined}
@@ -214,6 +223,11 @@ export const asPermissionMode = (value) => PERMISSION_MODES.find((mode) => mode 
  * @returns {import('../protocol.js').EffortLevel | undefined}
  */
 export const asEffort = (value) => EFFORT_LEVELS.find((level) => level === value);
+/**
+ * @param {unknown} value
+ * @returns {ClaudeEffortLevel | undefined}
+ */
+export const asClaudeEffort = (value) => CLAUDE_EFFORT_LEVELS.find((level) => level === value);
 // Claude Code does not tell an SDK host the level it falls back to, so the server picks one
 /** @type {import('../protocol.js').EffortLevel} */
 export const DEFAULT_EFFORT = 'medium';

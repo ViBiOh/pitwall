@@ -18,7 +18,7 @@ describe('diffSummaries', () => {
         {
           sessionId: 's1',
           kind: 'permission',
-          title: 'Claude needs your approval',
+          title: 'Claude Code needs your approval',
           body: 'Run ls',
         },
       ],
@@ -30,7 +30,7 @@ describe('diffSummaries', () => {
         {
           sessionId: 's1',
           kind: 'permission',
-          title: 'Claude needs your approval',
+          title: 'Claude Code needs your approval',
           body: 'A request is waiting',
         },
       ],
@@ -42,7 +42,7 @@ describe('diffSummaries', () => {
         {
           sessionId: 's1',
           kind: 'permission',
-          title: 'Claude needs your approval',
+          title: 'Claude Code needs your approval',
           body: 'Pay⟨U+202E⟩evil',
         },
       ],
@@ -50,12 +50,12 @@ describe('diffSummaries', () => {
     'a finished turn': [
       [summary({ status: 'running' })],
       [summary({ status: 'idle', turns: 1 })],
-      [{ sessionId: 's1', kind: 'done', title: 'Claude finished', body: 'Fix the bug' }],
+      [{ sessionId: 's1', kind: 'done', title: 'Claude Code finished', body: 'Fix the bug' }],
     ],
     'a turn that left background work is finished': [
       [summary({ status: 'running' })],
       [summary({ status: 'background', turns: 1, backgroundTasks: 2 })],
-      [{ sessionId: 's1', kind: 'done', title: 'Claude finished', body: 'Fix the bug' }],
+      [{ sessionId: 's1', kind: 'done', title: 'Claude Code finished', body: 'Fix the bug' }],
     ],
     'background tasks starting or progressing are silent': [
       [summary({ status: 'idle', turns: 1 })],
@@ -92,13 +92,31 @@ describe('diffSummaries', () => {
   };
 
   for (const [name, [previous, next, want]] of Object.entries(cases)) {
-    it(name, () => assert.deepEqual(diffSummaries(previous, next), want));
+    it(name, () =>
+      assert.deepEqual(
+        diffSummaries(previous, next, () => 'Claude Code'),
+        want,
+      ),
+    );
   }
+
+  it('names the agent of each session', () => {
+    const found = diffSummaries(
+      [summary({ id: 'a' }), summary({ id: 'b', harness: 'pi' })],
+      [summary({ id: 'a', pending: 1 }), summary({ id: 'b', harness: 'pi', turns: 1 })],
+      (session) => (session.harness === 'pi' ? 'pi' : 'Claude Code'),
+    );
+    assert.deepEqual(
+      found.map((item) => item.title),
+      ['Claude Code needs your approval', 'pi finished'],
+    );
+  });
 
   it('reports several sessions independently', () => {
     const found = diffSummaries(
       [summary({ id: 'a' }), summary({ id: 'b' })],
       [summary({ id: 'a', pending: 1 }), summary({ id: 'b', turns: 1 })],
+      () => 'Claude Code',
     );
     assert.deepEqual(
       found.map((item) => [item.sessionId, item.kind]),

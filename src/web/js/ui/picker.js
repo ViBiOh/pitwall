@@ -1,7 +1,7 @@
 import { ICON_SMALL } from '../constants.js';
 import { MODE_HINTS, revealInvisible } from '../lib/format.js';
 import { filterChoices, indexOfTyped, isProjectSearch, pickerChoices } from '../lib/picker.js';
-import { knownDirectories, newSessionCwd } from '../lib/selectors.js';
+import { knownDirectories, newSessionCwd, nextHarness } from '../lib/selectors.js';
 import { withIcon } from './choice-select.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
@@ -50,6 +50,12 @@ export function createPicker({ onCancel, onStart, onMode }) {
       return { mode };
     },
   });
+  const modeField = make(
+    'label',
+    { class: 'field-label' },
+    'Permission mode',
+    withIcon('mode', modeSelect.el),
+  );
   const submit = /** @type {HTMLButtonElement} */ (
     make('button', { type: 'submit', class: 'primary' }, 'Start')
   );
@@ -71,7 +77,7 @@ export function createPicker({ onCancel, onStart, onMode }) {
       note,
       error,
       choices,
-      make('label', { class: 'field-label' }, 'Permission mode', withIcon('mode', modeSelect.el)),
+      modeField,
       hint,
       make('div', { class: 'dialog-actions' }, cancel, submit),
     ],
@@ -232,6 +238,9 @@ export function createPicker({ onCancel, onStart, onMode }) {
           defaultCwd: info?.defaultCwd ?? '',
           known: knownDirectories(state),
         });
+        const modes = nextHarness(state)?.modes !== false;
+        modeField.hidden = !modes;
+        hint.hidden = !modes;
         modeSelect.update(state.info?.permissionModes ?? [], state.draftMode);
         hint.textContent = state.draftMode === null ? '' : (MODE_HINTS[state.draftMode] ?? '');
       }

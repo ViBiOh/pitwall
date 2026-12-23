@@ -246,6 +246,9 @@ test('a restored session that fails stays in the saved list until it is closed',
     onLive: (entries) => saved.push(entries),
   });
   const entry = {
+    harness: 'claude',
+    cwd: null,
+    title: null,
     permissionMode: /** @type {const} */ ('default'),
     model: null,
     effort: null,
@@ -302,6 +305,9 @@ test('a restore resumes the first session alone, then waits until closeAll ends 
     const restoring = manager.restore(
       entries.map((sessionId) => ({
         id: sessionId,
+        harness: 'claude',
+        cwd: null,
+        title: null,
         permissionMode: 'default',
         model: null,
         effort: null,

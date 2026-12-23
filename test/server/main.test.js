@@ -198,6 +198,18 @@ test('usage errors print the usage and return 2', async (t) => {
   assert.equal(stdout.text(), '');
 });
 
+test('a --pi-path that is not an executable file prints no usage and returns 1', async (t) => {
+  const { home, env, stdout, stderr } = await setup(t);
+  await writeFile(join(home, 'plain'), '');
+  for (const path of [join(home, 'nope'), join(home, 'plain'), home]) {
+    const err = capture();
+    assert.equal(await main(['--pi-path', path], { env, stdout, stderr: err }), 1, path);
+    assert.equal(err.text(), `pitwall: --pi-path ${path} is not an executable file\n`, path);
+  }
+  assert.equal(stdout.text(), '');
+  assert.equal(stderr.text(), '');
+});
+
 test('a missing directory names its flag, prints no usage and returns 1', async (t) => {
   const { home, env, stdout, stderr } = await setup(t);
   await writeFile(join(home, 'file'), '');

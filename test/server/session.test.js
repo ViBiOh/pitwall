@@ -288,7 +288,16 @@ test('the sessions to resume after a restart follow every change, but not the st
   await kept.setMode('plan');
   assert.deepEqual(
     saved.at(-1)?.find((entry) => entry.id === kept.id),
-    { id: kept.id, permissionMode: 'plan', model: null, effort: 'medium', costUsd: null },
+    {
+      id: kept.id,
+      harness: 'claude',
+      cwd: kept.cwd,
+      title: 'one',
+      permissionMode: 'plan',
+      model: null,
+      effort: 'medium',
+      costUsd: null,
+    },
   );
 
   queries[1].fail(new Error('process died'));

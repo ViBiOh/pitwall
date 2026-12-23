@@ -9,8 +9,11 @@ const RECOMMENDED_RE = /\s*\(recommended\)\s*$/i;
 const DEFAULT_VALUE = 'default';
 const DEFAULT_MARK = '★';
 
+// In order, from the lowest level
 /** @type {Record<EffortLevel, string>} */
 const EFFORT_LABELS = {
+  off: 'Off',
+  minimal: 'Minimal',
   low: 'Low',
   medium: 'Medium',
   high: 'High',
@@ -96,7 +99,7 @@ export function modelChoices(models, model) {
 }
 
 /**
- * Claude Code lowers a level the model does not take, so the select shows the level it runs at.
+ * The agent lowers a level the model does not take, so the select shows the level it runs at.
  * @param {EffortLevel[]} levels the levels the model takes, from lowest to highest
  * @param {EffortLevel} effort
  * @returns {EffortLevel}

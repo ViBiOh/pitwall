@@ -1,4 +1,4 @@
-import { EFFORT_LEVELS, MAX_MODELS, MODEL_TEXT_MAX_CHARS } from './constants.js';
+import { CLAUDE_EFFORT_LEVELS, MAX_MODELS, MODEL_TEXT_MAX_CHARS } from './constants.js';
 import { cleanText, isModelText } from './text.js';
 
 /** @typedef {import('../protocol.js').ModelOption} ModelOption */
@@ -24,7 +24,7 @@ export function toModelOptions(infos) {
       resolved: resolved === '' ? null : resolved,
       name: cleanText(info.displayName, MODEL_TEXT_MAX_CHARS) || value,
       description: cleanText(info.description, MODEL_TEXT_MAX_CHARS),
-      efforts: EFFORT_LEVELS.filter((level) => info.supportedEffortLevels?.includes(level)),
+      efforts: CLAUDE_EFFORT_LEVELS.filter((level) => info.supportedEffortLevels?.includes(level)),
     });
     if (options.size === MAX_MODELS) {
       break;

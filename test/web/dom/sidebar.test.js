@@ -212,7 +212,14 @@ describe('sidebar structure', () => {
     };
     for (const [name, [remote, selector, title]] of Object.entries(cases)) {
       sidebar.update(
-        run([{ type: 'info/loaded', info: { ...INFO, remote }, preferredMode: null }]),
+        run([
+          {
+            type: 'info/loaded',
+            info: { ...INFO, remote },
+            preferredMode: null,
+            preferredHarness: null,
+          },
+        ]),
         0,
       );
       assert.equal(hostIcon().hidden, false, name);

@@ -1,0 +1,421 @@
+import { spawn } from 'node:child_process';
+import {
+  EFFORT_LEVELS,
+  MAX_MODELS,
+  MAX_SKILLS,
+  MODEL_TEXT_MAX_CHARS,
+  SKILL_TEXT_MAX_CHARS,
+} from './constants.js';
+import { DomainError, errorMessage } from './errors.js';
+import { createInputQueue } from './input-queue.js';
+import { createMcpPanel } from './mcp.js';
+import { createPiNormalizer } from './pi-normalize.js';
+import { createPiRpc } from './pi-rpc.js';
+import { isRecord } from './record.js';
+import { cleanText, isModelText, shortId } from './text.js';
+
+/** @typedef {import('./harness.js').Harness} Harness */
+/** @typedef {import('./normalize.js').Output} Output */
+/** @typedef {import('../protocol.js').ModelOption} ModelOption */
+/** @typedef {import('../protocol.js').Skill} Skill */
+/** @typedef {Record<string, unknown>} PiRecord */
+/** @typedef {(command: string, args: string[], options: {cwd: string, env: Record<string, string | undefined>}) => import('./pi-rpc.js').PiChild} SpawnPi */
+
+// pi manages its MCP servers itself, so the panel of a pi session lists none
+const NO_MCP = {
+  mcpServerStatus: async () => [],
+  reconnectMcpServer: async () => {
+    throw new Error('pi manages its own MCP servers');
+  },
+  toggleMcpServer: async () => {
+    throw new Error('pi manages its own MCP servers');
+  },
+};
+
+// The dialogs an extension opens wait for an answer, which pitwall gives at once
+const DIALOGS = new Set(['select', 'confirm', 'input', 'editor']);
+const NOTIFY_LEVELS = /** @type {const} */ ({ info: 'info', warning: 'warn', error: 'error' });
+
+/** @param {unknown} value */
+const textOf = (value) => (typeof value === 'string' ? value : '');
+
+/**
+ * The levels pi offers for a model; a model without reasoning takes none, so the page shows no
+ * level for it.
+ * @param {PiRecord} model
+ * @returns {import('../protocol.js').EffortLevel[]}
+ */
+function levelsOf(model) {
+  if (model.reasoning !== true) {
+    return [];
+  }
+  const map = isRecord(model.thinkingLevelMap) ? model.thinkingLevelMap : {};
+  return EFFORT_LEVELS.filter((level) => {
+    if (map[level] === null) {
+      return false;
+    }
+    return level !== 'xhigh' && level !== 'max' ? true : map[level] !== undefined;
+  });
+}
+
+/**
+ * @param {unknown} model a pi model object
+ * @returns {string | null} provider/id, what set_model takes back
+ */
+function modelValue(model) {
+  if (!isRecord(model) || model.provider === 'unknown') {
+    return null;
+  }
+  const value = `${textOf(model.provider)}/${textOf(model.id)}`;
+  return isModelText(value) ? value : null;
+}
+
+/**
+ * @param {unknown} data the answer of get_available_models
+ * @returns {ModelOption[]}
+ */
+function toModelOptions(data) {
+  const models = isRecord(data) && Array.isArray(data.models) ? data.models : [];
+  /** @type {Map<string, ModelOption>} */
+  const options = new Map();
+  for (const model of models.filter(isRecord)) {
+    const value = modelValue(model);
+    if (value === null || options.has(value)) {
+      continue;
+    }
+    options.set(value, {
+      value,
+      resolved: null,
+      name: cleanText(model.name, MODEL_TEXT_MAX_CHARS) || value,
+      description: cleanText(model.provider, MODEL_TEXT_MAX_CHARS),
+      efforts: levelsOf(model),
+    });
+    if (options.size === MAX_MODELS) {
+      break;
+    }
+  }
+  return [...options.values()];
+}
+
+/**
+ * Commands pi brings itself are left out, like the built in commands of Claude Code.
+ * @param {unknown} data the answer of get_commands
+ * @returns {Skill[]}
+ */
+function toSkills(data) {
+  const commands = isRecord(data) && Array.isArray(data.commands) ? data.commands : [];
+  /** @type {Map<string, Skill>} */
+  const skills = new Map();
+  for (const command of commands.filter(isRecord)) {
+    const name = cleanText(command.name, SKILL_TEXT_MAX_CHARS);
+    const builtin = isRecord(command.sourceInfo) && command.sourceInfo.source === 'builtin';
+    if (builtin || name === '' || skills.has(name)) {
+      continue;
+    }
+    skills.set(name, {
+      name,
+      description: cleanText(command.description, SKILL_TEXT_MAX_CHARS),
+      argumentHint: '',
+    });
+  }
+  return [...skills.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, MAX_SKILLS);
+}
+
+/**
+ * pi takes one text and a list of images per prompt, so the text blocks of a message are joined.
+ * @param {unknown} content a string or a list of Messages API content blocks
+ */
+function toPrompt(content) {
+  if (typeof content === 'string') {
+    return { message: content };
+  }
+  const blocks = Array.isArray(content) ? content.filter(isRecord) : [];
+  const message = blocks
+    .filter((block) => block.type === 'text')
+    .map((block) => textOf(block.text))
+    .join('\n\n');
+  const images = blocks
+    .filter((block) => block.type === 'image' && isRecord(block.source))
+    .map((block) => {
+      const source = /** @type {PiRecord} */ (block.source);
+      return { type: 'image', data: textOf(source.data), mimeType: textOf(source.media_type) };
+    });
+  return { message, ...(images.length > 0 && { images }) };
+}
+
+/**
+ * Runs each live session on its own pi process in RPC mode. pi keeps the session file under the
+ * id of the session, so a restart opens the same file again.
+ * @param {object} deps
+ * @param {string} deps.piPath
+ * @param {Record<string, string | undefined>} deps.env
+ * @param {string[]} deps.secrets
+ * @param {() => number} deps.now
+ * @param {SpawnPi} [deps.spawnPi]
+ * @returns {Harness}
+ */
+export function createPiHarness({
+  piPath,
+  env,
+  secrets,
+  now,
+  spawnPi = (command, args, options) => spawn(command, args, { ...options, stdio: 'pipe' }),
+}) {
+  return {
+    info: {
+      id: 'pi',
+      label: 'pi',
+      modes: false,
+      history: false,
+      compact: false,
+      resumeCommand: 'pi --session',
+    },
+
+    connect({ sessionId, resume, cwd, trace, scrub, log }) {
+      const child = spawnPi(piPath, ['--mode', 'rpc', '--session-id', sessionId], { cwd, env });
+      const rpc = createPiRpc({
+        child,
+        onStderr: (line) => {
+          trace.add('stderr', 'stderr', line);
+          log.debug(`pi[${shortId(sessionId)}] ${scrub(line)}`);
+        },
+      });
+      const normalizer = createPiNormalizer({
+        now,
+        onIgnored: (what) => log.debug(`session ${shortId(sessionId)} ignored ${what}`),
+      });
+      /** @type {ReturnType<typeof createInputQueue<() => Output[]>>} */
+      const reads = createInputQueue();
+      // Sends pi queued behind its run, oldest first, which an interrupt drops
+      /** @type {string[]} */
+      let queuedSends = [];
+      let running = false;
+      const mcp = createMcpPanel({ query: NO_MCP, secrets, now });
+
+      /** @param {Output[]} outputs */
+      const emit = (outputs) => {
+        try {
+          reads.push(() => outputs);
+        } catch {
+          // The session closed meanwhile
+        }
+      };
+
+      /**
+       * @param {string} title
+       * @param {unknown} err
+       */
+      const failed = (title, err) => trace.add('error', title, errorMessage(err));
+
+      /** @param {PiRecord} request */
+      function answerExtension(request) {
+        const method = textOf(request.method);
+        if (DIALOGS.has(method)) {
+          rpc.send({ type: 'extension_ui_response', id: request.id, cancelled: true });
+          const title = cleanText(request.title, MODEL_TEXT_MAX_CHARS);
+          return [
+            {
+              kind: 'event',
+              event: {
+                type: 'notice',
+                level: 'warn',
+                text: `A pi extension asked "${title}", which pitwall cannot answer: cancelled`,
+              },
+            },
+          ];
+        }
+        if (method === 'notify') {
+          const level =
+            NOTIFY_LEVELS[/** @type {keyof typeof NOTIFY_LEVELS} */ (request.notifyType)];
+          return [
+            {
+              kind: 'event',
+              event: { type: 'notice', level: level ?? 'info', text: textOf(request.message) },
+            },
+          ];
+        }
+        return [];
+      }
+
+      /** @param {PiRecord} record */
+      function read(record) {
+        if (record.type !== 'message_update') {
+          trace.add('sdk', textOf(record.type) || 'record', null);
+        }
+        if (record.type === 'extension_ui_request') {
+          return /** @type {Output[]} */ (answerExtension(record));
+        }
+        return normalizer.push(record);
+      }
+
+      async function pump() {
+        try {
+          for await (const record of rpc.events) {
+            // Tracked on arrival, as the answers to prompts are, not when the session reads it
+            if (record.type === 'agent_start') {
+              running = true;
+            } else if (record.type === 'agent_settled') {
+              running = false;
+              queuedSends = [];
+            }
+            reads.push(() => read(record));
+          }
+          reads.close();
+        } catch (err) {
+          reads.fail(err);
+        }
+      }
+
+      async function start() {
+        // Asked at once, before any prompt is written, so neither the cost nor the transcript
+        // holds a message sent meanwhile
+        const asked = Promise.all([
+          rpc.request({ type: 'get_state' }),
+          rpc.request({ type: 'get_session_stats' }),
+          resume ? rpc.request({ type: 'get_messages' }) : null,
+        ]);
+        try {
+          const [state, stats, transcript] = /** @type {PiRecord[]} */ (await asked);
+          normalizer.startCost(typeof stats.cost === 'number' ? stats.cost : 0);
+          /** @type {Output[]} */
+          const outputs = [];
+          if (resume) {
+            const messages = Array.isArray(transcript.messages) ? transcript.messages : [];
+            outputs.push(...normalizer.history(messages));
+            outputs.push({
+              kind: 'event',
+              event: { type: 'notice', level: 'info', text: 'Resumed session' },
+            });
+          }
+          // The model comes from startModel, which a model restored meanwhile wins over
+          outputs.push({ kind: 'meta', effort: textOf(state.thinkingLevel) });
+          emit(outputs);
+        } catch (err) {
+          failed('pi start failed', err);
+        }
+      }
+
+      void pump();
+      void start();
+
+      return {
+        messages: reads.iterable,
+
+        deliver(uuid, content) {
+          rpc.request({ type: 'prompt', ...toPrompt(content), streamingBehavior: 'followUp' }).then(
+            (data) => {
+              const disposition = isRecord(data) ? data.disposition : null;
+              if (disposition === 'queued') {
+                queuedSends.push(uuid);
+              } else if (disposition === 'handled' && !running) {
+                // A command an extension handled starts no run, so no settle will come
+                emit([{ kind: 'state', state: 'idle' }]);
+              }
+            },
+            (err) => {
+              failed('prompt refused', err);
+              emit([
+                {
+                  kind: 'event',
+                  event: {
+                    type: 'notice',
+                    level: 'error',
+                    text: `pi refused the message: ${errorMessage(err)}`,
+                  },
+                },
+                ...(running ? [] : [/** @type {Output} */ ({ kind: 'state', state: 'idle' })]),
+              ]);
+            },
+          );
+        },
+
+        // pi runs what it queued once aborted, so the queue goes first
+        async interrupt() {
+          /** @type {string[]} */
+          let dropped = [];
+          try {
+            const cleared = /** @type {PiRecord} */ (await rpc.request({ type: 'clear_queue' }));
+            const count =
+              (Array.isArray(cleared.steering) ? cleared.steering.length : 0) +
+              (Array.isArray(cleared.followUp) ? cleared.followUp.length : 0);
+            dropped = count === 0 ? [] : queuedSends.slice(-count);
+            queuedSends = [];
+          } catch (err) {
+            // The run is still stopped; what stays queued runs after it, as sent
+            failed('clear_queue refused', err);
+          }
+          await rpc.request({ type: 'abort' });
+          return dropped;
+        },
+
+        stopTask: async () => {
+          throw new DomainError('not_found', 'No such background task');
+        },
+
+        setMode: async () => {
+          throw new Error('pi has no permission modes');
+        },
+
+        async setModel(model) {
+          const slash = model.indexOf('/');
+          await rpc.request({
+            type: 'set_model',
+            provider: model.slice(0, slash),
+            modelId: model.slice(slash + 1),
+          });
+        },
+
+        async setEffort(level) {
+          await rpc.request({ type: 'set_thinking_level', level });
+        },
+
+        models: async () => toModelOptions(await rpc.request({ type: 'get_available_models' })),
+
+        async contextUsage() {
+          const stats = await rpc.request({ type: 'get_session_stats' });
+          const usage = isRecord(stats) && isRecord(stats.contextUsage) ? stats.contextUsage : {};
+          const { tokens, contextWindow, percent } = usage;
+          if (
+            typeof tokens !== 'number' ||
+            typeof contextWindow !== 'number' ||
+            typeof percent !== 'number'
+          ) {
+            return null;
+          }
+          return {
+            percentage: Math.round(percent),
+            totalTokens: tokens,
+            maxTokens: contextWindow,
+            autoCompact: true,
+          };
+        },
+
+        async startModel() {
+          const state = await rpc.request({ type: 'get_state' });
+          return isRecord(state) ? modelValue(state.model) : null;
+        },
+
+        skills: async () => toSkills(await rpc.request({ type: 'get_commands' })),
+
+        canRename: true,
+
+        async rename(title) {
+          await rpc.request({ type: 'set_session_name', name: title });
+        },
+
+        readUsage: async () => null,
+
+        mcp,
+
+        close() {
+          rpc.close();
+          mcp.close();
+        },
+      };
+    },
+
+    async renameTranscript() {
+      throw new DomainError('not_live', 'A pi session can only be renamed while it runs');
+    },
+  };
+}

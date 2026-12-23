@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it, mock } from 'node:test';
 
-import { event } from '../helpers/wire-events.js';
+import { event, summary } from '../helpers/wire-events.js';
 import { all, installDom, one } from './dom.js';
+import { TWO_HARNESSES, run, sessionState } from './state.js';
 import { calls, items, setupTranscriptView, view, withEvents } from './transcript-harness.js';
 
 installDom();
@@ -153,6 +154,24 @@ describe('transcript view streaming', () => {
     forks[0].dispatchEvent(/** @type {any} */ ({ type: 'click' }));
     await Promise.resolve();
     assert.ok(calls.some((entry) => /^fork \S+ a1$/.test(entry)));
+  });
+
+  it('offers no fork when the harness of the session keeps no history', () => {
+    const piSession = run(
+      [
+        { type: 'info/refreshed', info: TWO_HARNESSES },
+        { type: 'stream/sessions', sessions: [summary({ harness: 'pi' })] },
+      ],
+      sessionState(),
+    );
+    view.update(
+      withEvents(
+        [event('text', { blockId: 'b1', parentToolUseId: null, uuid: 'a1', text: 'answer' })],
+        piSession,
+      ),
+    );
+    assert.equal(answer(), 'answer');
+    assert.deepEqual(all(items(), '[aria-label="Fork from here"]'), []);
   });
 
   it('schedules no catch up when nothing is behind', () => {

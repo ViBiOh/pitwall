@@ -14,30 +14,77 @@ beforeEach(() => {
 describe('terminal popover', () => {
   it('keeps its content, and so a selection in it, while the command is unchanged', () => {
     const popover = createTerminalPopover();
-    popover.update({ open: true, command: 'claude --resume abc', live: true });
+    popover.update({
+      open: true,
+      command: 'claude --resume abc',
+      live: true,
+      title: 'Open in Claude Code',
+    });
     const first = one(popover.el, 'code').childNodes[0];
-    popover.update({ open: true, command: 'claude --resume abc', live: true });
+    popover.update({
+      open: true,
+      command: 'claude --resume abc',
+      live: true,
+      title: 'Open in Claude Code',
+    });
     assert.equal(one(popover.el, 'code').childNodes[0], first);
   });
 
   it('rewrites the command when it changes and when the popover opens again', () => {
     const popover = createTerminalPopover();
-    popover.update({ open: true, command: 'claude --resume abc', live: true });
+    popover.update({
+      open: true,
+      command: 'claude --resume abc',
+      live: true,
+      title: 'Open in Claude Code',
+    });
     const first = one(popover.el, 'code').childNodes[0];
-    popover.update({ open: true, command: 'claude --resume def', live: true });
+    popover.update({
+      open: true,
+      command: 'claude --resume def',
+      live: true,
+      title: 'Open in Claude Code',
+    });
     assert.equal(one(popover.el, 'code').textContent, 'claude --resume def');
-    popover.update({ open: false, command: 'claude --resume def', live: true });
+    popover.update({
+      open: false,
+      command: 'claude --resume def',
+      live: true,
+      title: 'Open in Claude Code',
+    });
     const second = one(popover.el, 'code').childNodes[0];
-    popover.update({ open: true, command: 'claude --resume def', live: true });
+    popover.update({
+      open: true,
+      command: 'claude --resume def',
+      live: true,
+      title: 'Open in Claude Code',
+    });
     assert.notEqual(one(popover.el, 'code').childNodes[0], second);
     assert.notEqual(second, first);
   });
 
+  it('takes its title and accessible name from the agent of the session', () => {
+    const popover = createTerminalPopover();
+    popover.update({ open: true, command: 'pi --session abc', live: true, title: 'Open in pi' });
+    assert.equal(one(popover.el, '.popover-title').textContent, 'Open in pi');
+    assert.equal(popover.el.getAttribute('aria-label'), 'Open in pi');
+  });
+
   it('rewrites the note when the session stops being live', () => {
     const popover = createTerminalPopover();
-    popover.update({ open: true, command: 'claude --resume abc', live: true });
+    popover.update({
+      open: true,
+      command: 'claude --resume abc',
+      live: true,
+      title: 'Open in Claude Code',
+    });
     const live = one(popover.el, '.popover-note').textContent;
-    popover.update({ open: true, command: 'claude --resume abc', live: false });
+    popover.update({
+      open: true,
+      command: 'claude --resume abc',
+      live: false,
+      title: 'Open in Claude Code',
+    });
     assert.notEqual(one(popover.el, '.popover-note').textContent, live);
   });
 });

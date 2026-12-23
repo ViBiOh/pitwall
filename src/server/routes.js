@@ -62,11 +62,22 @@ const noContent = () => ({ status: HTTP_STATUS.NO_CONTENT });
  * @param {ReturnType<typeof import('./cleanup.js').createCleanup>} deps.cleanup
  * @param {ReturnType<typeof import('./stream.js').createStreamHandler>} deps.stream
  * @param {import('../protocol.js').ThemeInfo[]} deps.themes
+ * @param {import('../protocol.js').HarnessInfo[]} deps.harnesses the first one is the default
  * @returns {import('./router.js').Route<Handler>[]}
  */
-export function createRoutes({ config, version, manager, history, cleanup, stream, themes }) {
+export function createRoutes({
+  config,
+  version,
+  manager,
+  history,
+  cleanup,
+  stream,
+  themes,
+  harnesses,
+}) {
   const { permissionModes } = config;
-  const serverInfo = createServerInfo({ config, version, themes, history });
+  const harnessIds = harnesses.map((harness) => harness.id);
+  const serverInfo = createServerInfo({ config, version, themes, history, harnesses });
 
   /** @param {string} sessionId */
   function requireSession(sessionId) {
@@ -117,7 +128,7 @@ export function createRoutes({ config, version, manager, history, cleanup, strea
       path: '/api/sessions',
       bodyLimit: MAX_ATTACHMENT_BODY_BYTES,
       handler: async ({ body }) => {
-        const session = await manager.create(parseCreateSession(body, permissionModes));
+        const session = await manager.create(parseCreateSession(body, permissionModes, harnessIds));
         return created({ session: session.summary() });
       },
     },

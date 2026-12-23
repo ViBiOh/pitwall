@@ -10,6 +10,7 @@ import { makeTmpDir } from '../helpers/tmp.js';
 
 const SESSION_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
+const CLAUDE = { harness: 'claude', cwd: null, title: null };
 
 /** @param {import('node:test').TestContext} t */
 async function setup(t) {
@@ -30,9 +31,18 @@ test('a missing list restores nothing and says nothing', async (t) => {
 
 test('saves wait for the release, then write the latest list once, privately', async (t) => {
   const { list, file } = await setup(t);
-  list.save([{ id: SESSION_ID, permissionMode: 'plan', model: null, effort: null, costUsd: null }]);
   list.save([
-    { id: SESSION_ID, permissionMode: 'plan', model: 'opus', effort: 'high', costUsd: 1.5 },
+    { id: SESSION_ID, ...CLAUDE, permissionMode: 'plan', model: null, effort: null, costUsd: null },
+  ]);
+  list.save([
+    {
+      id: SESSION_ID,
+      ...CLAUDE,
+      permissionMode: 'plan',
+      model: 'opus',
+      effort: 'high',
+      costUsd: 1.5,
+    },
   ]);
   await list.flush();
   await assert.rejects(stat(file), { code: 'ENOENT' });
@@ -40,7 +50,14 @@ test('saves wait for the release, then write the latest list once, privately', a
   list.release();
   await list.flush();
   assert.deepEqual(await readList(file), [
-    { id: SESSION_ID, permissionMode: 'plan', model: 'opus', effort: 'high', costUsd: 1.5 },
+    {
+      id: SESSION_ID,
+      ...CLAUDE,
+      permissionMode: 'plan',
+      model: 'opus',
+      effort: 'high',
+      costUsd: 1.5,
+    },
   ]);
   assert.equal((await stat(file)).mode & 0o777, 0o600);
 
@@ -65,6 +82,9 @@ test('a release with nothing saved empties the list', async (t) => {
 test('an unusable list or entry is skipped with a warning', async (t) => {
   const good = {
     id: SESSION_ID,
+    harness: 'pi',
+    cwd: '/work',
+    title: 'Fix the tests',
     permissionMode: 'acceptEdits',
     model: 'sonnet',
     effort: 'max',
@@ -82,6 +102,9 @@ test('an unusable list or entry is skipped with a warning', async (t) => {
         { id: OTHER, permissionMode: 'plan', model: 'two\nlines' },
         { id: OTHER, permissionMode: 'plan', model: null, costUsd: -1 },
         { id: OTHER, permissionMode: 'plan', model: null, effort: 'turbo' },
+        { id: OTHER, permissionMode: 'plan', model: null, harness: 'Pi!' },
+        { id: OTHER, permissionMode: 'plan', model: null, cwd: 5 },
+        { id: OTHER, permissionMode: 'plan', model: null, title: ['x'] },
         null,
       ]),
       entries: [good],
@@ -101,11 +124,11 @@ test('an unusable list or entry is skipped with a warning', async (t) => {
   }
 });
 
-test('a list saved before costs and efforts were kept reads as nothing spent at the default effort', async (t) => {
+test('an entry without a harness, cost or effort reads as Claude Code, nothing spent at the default effort', async (t) => {
   const { list, lines, file } = await setup(t);
   await writeFile(file, JSON.stringify([{ id: SESSION_ID, permissionMode: 'plan', model: null }]));
   assert.deepEqual(await list.load(), [
-    { id: SESSION_ID, permissionMode: 'plan', model: null, effort: null, costUsd: null },
+    { id: SESSION_ID, ...CLAUDE, permissionMode: 'plan', model: null, effort: null, costUsd: null },
   ]);
   assert.deepEqual(lines, []);
 });
@@ -130,6 +153,7 @@ test('a list that cannot be written is a warning, and the same save tries again'
   const entries = [
     {
       id: SESSION_ID,
+      ...CLAUDE,
       permissionMode: /** @type {const} */ ('plan'),
       model: null,
       effort: null,

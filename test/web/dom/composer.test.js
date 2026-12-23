@@ -5,7 +5,7 @@ import { event, summary } from '../helpers/wire-events.js';
 import { waitFor } from '../../helpers/wait.js';
 import { LIMITS } from '../helpers/limits.js';
 import { all, fakeEvent, focused, installDom, one, trackObjectUrls } from './dom.js';
-import { INFO, run, sessionState, unstartedState } from './state.js';
+import { INFO, TWO_HARNESSES, run, sessionState, unstartedState } from './state.js';
 
 /** @typedef {import('../../../src/web/js/lib/state.js').AppState} AppState */
 
@@ -236,6 +236,25 @@ describe('composer send', () => {
     await waitFor(() => sendButton().disabled === false, 'the button back');
     assert.equal(thumbs().length, 1);
     assert.equal(urls.live.size, 1);
+  });
+});
+
+describe('the agent of the session', () => {
+  it('names the agent of the open session in the box and on the stop button', () => {
+    const stop = () => one(composer.el, '[aria-label="Stop"]');
+    assert.equal(textarea().placeholder, 'Message Claude Code…');
+    assert.match(stop().title, /^Stop Claude Code \(/);
+    show(
+      run(
+        [
+          { type: 'info/refreshed', info: TWO_HARNESSES },
+          { type: 'stream/sessions', sessions: [summary({ harness: 'pi' })] },
+        ],
+        sessionState(),
+      ),
+    );
+    assert.equal(textarea().placeholder, 'Message pi…');
+    assert.match(stop().title, /^Stop pi \(/);
   });
 });
 

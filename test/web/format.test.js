@@ -231,12 +231,19 @@ describe('formatBytes', () => {
 describe('resumeCommand', () => {
   const SESSION_ID = '0b7e1c2a-4d5e-4f60-8a71-92b3c4d5e6f7';
 
-  it('changes to the directory and resumes the session', () => {
-    assert.equal(
-      resumeCommand('/work/app', SESSION_ID),
-      `cd '/work/app' && claude --resume ${SESSION_ID}`,
-    );
-  });
+  /** @type {Record<string, string>} */
+  const commands = {
+    'Claude Code': 'claude --resume',
+    pi: 'pi --session',
+  };
+  for (const [name, command] of Object.entries(commands)) {
+    it(`changes to the directory and resumes the session with the command of ${name}`, () => {
+      assert.equal(
+        resumeCommand('/work/app', SESSION_ID, command),
+        `cd '/work/app' && ${command} ${SESSION_ID}`,
+      );
+    });
+  }
 
   /** @type {Record<string, string>} */
   const paths = {
@@ -251,7 +258,7 @@ describe('resumeCommand', () => {
   };
   for (const [name, path] of Object.entries(paths)) {
     it(`gives bash the directory unchanged with ${name}`, () => {
-      const command = /** @type {string} */ (resumeCommand(path, SESSION_ID));
+      const command = /** @type {string} */ (resumeCommand(path, SESSION_ID, 'claude --resume'));
       const echoed = execFileSync(
         'bash',
         ['-c', command.replace(/^cd /, 'printf %s ').replace(/ && .*$/s, '')],
@@ -270,7 +277,8 @@ describe('resumeCommand', () => {
     'a relative directory': ['work', SESSION_ID],
   };
   for (const [name, [cwd, sessionId]] of Object.entries(refused)) {
-    it(`refuses ${name}`, () => assert.equal(resumeCommand(cwd, sessionId), null));
+    it(`refuses ${name}`, () =>
+      assert.equal(resumeCommand(cwd, sessionId, 'claude --resume'), null));
   }
 });
 

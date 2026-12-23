@@ -1,5 +1,12 @@
 import { writePrivateFileAtomic } from './atomic-file.js';
-import { MAX_SESSIONS, UUID_RE, asEffort, asPermissionMode } from './constants.js';
+import {
+  CLAUDE_HARNESS,
+  HARNESS_ID_RE,
+  MAX_SESSIONS,
+  UUID_RE,
+  asEffort,
+  asPermissionMode,
+} from './constants.js';
 import { readSmallFile } from './small-file.js';
 import { statePaths } from './state-paths.js';
 import { isModelText } from './text.js';
@@ -7,24 +14,35 @@ import { errorMessage } from './errors.js';
 
 /** @typedef {import('../protocol.js').PermissionMode} PermissionMode */
 /** @typedef {import('../protocol.js').EffortLevel} EffortLevel */
-/** @typedef {{id: string, permissionMode: PermissionMode, model: string | null, effort: EffortLevel | null, costUsd: number | null}} LiveEntry  id is the transcript to resume */
+/**
+ * id is the transcript to resume. cwd and title restore a session of a harness without history,
+ * whose transcript the server does not read.
+ * @typedef {{id: string, harness: string, cwd: string | null, title: string | null, permissionMode: PermissionMode, model: string | null, effort: EffortLevel | null, costUsd: number | null}} LiveEntry
+ */
+/** @typedef {'harness' | 'cwd' | 'title' | 'costUsd' | 'effort'} OptionalField */
+
+/** @param {unknown} value */
+const isOptionalText = (value) =>
+  value === undefined || value === null || typeof value === 'string';
 
 /**
- * A list saved before costs or efforts were kept has no costUsd, which reads as nothing spent,
- * and no effort, which reads as the server's default effort.
+ * An entry without a harness ran on Claude Code; one without a cost or an effort reads as nothing
+ * spent and the server's default effort.
  * @param {unknown} value
- * @returns {value is Omit<LiveEntry, 'costUsd' | 'effort'> & {costUsd?: number | null, effort?: EffortLevel | null}}
+ * @returns {value is Omit<LiveEntry, OptionalField> & Partial<Pick<LiveEntry, OptionalField>>}
  */
 function isEntry(value) {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
-  const { id, permissionMode, model, effort, costUsd } = /** @type {Record<string, unknown>} */ (
-    value
-  );
+  const { id, harness, cwd, title, permissionMode, model, effort, costUsd } =
+    /** @type {Record<string, unknown>} */ (value);
   return (
     typeof id === 'string' &&
     UUID_RE.test(id) &&
+    (harness === undefined || (typeof harness === 'string' && HARNESS_ID_RE.test(harness))) &&
+    isOptionalText(cwd) &&
+    isOptionalText(title) &&
     asPermissionMode(permissionMode) !== undefined &&
     (model === null || isModelText(model)) &&
     (effort === undefined || effort === null || asEffort(effort) !== undefined) &&
@@ -85,6 +103,9 @@ export function createLiveList({ stateDir, log }) {
       written = JSON.stringify(parsed);
       const entries = parsed.filter(isEntry).map((entry) => ({
         ...entry,
+        harness: entry.harness ?? CLAUDE_HARNESS,
+        cwd: entry.cwd ?? null,
+        title: entry.title ?? null,
         effort: entry.effort ?? null,
         costUsd: entry.costUsd ?? null,
       }));

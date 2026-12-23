@@ -4,6 +4,7 @@ import { beforeEach, describe, it } from 'node:test';
 import { createFeed, pastListKey } from '../../src/web/js/lib/feed.js';
 import { initialState } from '../../src/web/js/lib/state.js';
 import { event, summary } from './helpers/wire-events.js';
+import { serverInfo } from './helpers/server-info.js';
 
 /** @typedef {import('../../src/web/js/lib/state.js').Action} Action */
 /** @typedef {import('../../src/web/js/lib/state.js').AppState} AppState */
@@ -43,6 +44,7 @@ const frame = (name, data, frameId = '') => ({
 /** @param {Partial<AppState>} overrides */
 const seen = (overrides = {}) => ({
   ...initialState,
+  info: serverInfo(),
   snapshot: /** @type {const} */ ('seen'),
   notify: /** @type {const} */ ('on'),
   ...overrides,
@@ -257,7 +259,7 @@ describe('feed sessions', () => {
     feed.handleFrame(frame('sessions', { sessions: finished, historyRevision: 0 }));
     assert.deepEqual(log, [
       'dispatch stream/sessions',
-      'announce Claude finished',
+      'announce Claude Code finished',
       'notify done',
       'dispatch attention/added',
       'afterSessions',
@@ -278,7 +280,7 @@ describe('feed sessions', () => {
     feed.handleFrame(frame('sessions', { sessions: finished, historyRevision: 0 }));
     assert.deepEqual(types(), ['stream/sessions']);
     assert.ok(!log.includes('notify done'));
-    assert.ok(log.includes('announce Claude finished'));
+    assert.ok(log.includes('announce Claude Code finished'));
   });
 
   it('notifies about the session on screen while the tab is hidden', () => {
