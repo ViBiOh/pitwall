@@ -6,7 +6,8 @@ import { PI_EXIT_GRACE_MS } from '../../src/server/constants.js';
 import { createPiRpc } from '../../src/server/pi-rpc.js';
 import { settle, waitFor } from '../helpers/wait.js';
 
-function setup() {
+/** @param {{claim?: (record: Record<string, unknown>) => boolean}} [options] */
+function setup({ claim } = {}) {
   const stdin = new PassThrough();
   const stdout = new PassThrough();
   const stderr = new PassThrough();
@@ -35,6 +36,7 @@ function setup() {
   const rpc = createPiRpc({
     child: /** @type {any} */ (child),
     onStderr: (line) => noise.push(line),
+    claim,
   });
   /** @type {any[]} */
   const events = [];
@@ -166,4 +168,31 @@ test('close ends stdin, then terminates and kills a pi that is still running aft
   t.mock.timers.tick(PI_EXIT_GRACE_MS);
   assert.deepEqual(other.kills, []);
   close(0);
+});
+
+test('a claimed event leaves the events, and is seen before the response that follows it', async () => {
+  /** @type {string[]} */
+  const seen = [];
+  const { rpc, stdout, events } = setup({
+    claim: (record) => {
+      seen.push(String(record.message));
+      return record.message === 'mine';
+    },
+  });
+  const answered = rpc.request({ type: 'prompt', message: '/mcp' }).then(() => seen.length);
+  stdout.write(
+    [
+      { type: 'extension_ui_request', method: 'notify', message: 'mine' },
+      { type: 'extension_ui_request', method: 'notify', message: 'other' },
+      { id: '1', type: 'response', command: 'prompt', success: true, data: {} },
+    ]
+      .map((record) => `${JSON.stringify(record)}\n`)
+      .join(''),
+  );
+  assert.equal(await answered, 2);
+  await waitFor(() => events.length === 1, 'the event');
+  assert.deepEqual(
+    events.map((record) => record.message),
+    ['other'],
+  );
 });

@@ -41,10 +41,10 @@ const ANSWERED = { ok: true, result: { servers: [] } };
 
 /**
  * @param {McpServerView[]} servers
- * @param {{open?: boolean, session?: string}} [options]
+ * @param {{open?: boolean, session?: string, toggle?: boolean}} [options]
  */
-const show = (servers, { open = true, session = 's1' } = {}) =>
-  panel.update({ open, sessionId: session, servers, label: 'summary line' });
+const show = (servers, { open = true, session = 's1', toggle = true } = {}) =>
+  panel.update({ open, sessionId: session, servers, label: 'summary line', toggle });
 /** @param {string} name */
 const row = (name) => one(panel.el, `[data-server="${name}"]`);
 /**
@@ -164,6 +164,12 @@ describe('mcp panel rendering', () => {
     assert.equal(button('db', 'enable').textContent, 'Disable');
     assert.equal(button('off', 'enable').textContent, 'Enable');
     assert.equal(row('off').querySelector('[data-action="reconnect"]'), null);
+  });
+
+  it('offers neither Enable nor Disable when the agent cannot toggle its servers', () => {
+    show([server('db', 'connected'), server('off', 'disabled')], { toggle: false });
+    assert.equal(panel.el.querySelector('[data-action="enable"]'), null);
+    assert.ok(button('db', 'reconnect'));
   });
 
   it('keeps rows of servers that did not change', () => {

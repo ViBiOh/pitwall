@@ -17,13 +17,17 @@ import { cleanText } from './text.js';
 
 /** @typedef {import('../protocol.js').McpServerView} McpServerView */
 /** @typedef {import('../protocol.js').McpStatus} McpStatus */
-/** @typedef {import('@anthropic-ai/claude-agent-sdk').McpServerStatus} McpServerStatus */
+/**
+ * The status Claude Code reports, or one from an agent that reports only how many tools a server
+ * has.
+ * @typedef {import('@anthropic-ai/claude-agent-sdk').McpServerStatus & {toolCount?: number}} McpServerStatus
+ */
 /** @typedef {import('./mcp-auth.js').McpAuthControls} McpAuthControls */
 /**
  * @typedef {object} McpQuery
  * @property {() => Promise<McpServerStatus[]>} mcpServerStatus
  * @property {(name: string) => Promise<unknown>} reconnectMcpServer
- * @property {(name: string, enabled: boolean) => Promise<unknown>} toggleMcpServer
+ * @property {(name: string, enabled: boolean) => Promise<unknown>} [toggleMcpServer] absent when the agent cannot enable or disable a server
  */
 
 /** @type {McpStatus[]} */
@@ -65,7 +69,7 @@ function toView(status, { browserSignIn, signOut, scrub }) {
     name,
     status: state,
     ...(source !== '' && { source }),
-    toolCount: status.tools?.length ?? 0,
+    toolCount: status.toolCount ?? status.tools?.length ?? 0,
     ...(error !== '' && {
       error: cleanText(
         scrub(error.replace(URL_CREDENTIALS_RE, '$1[redacted]@')),
@@ -104,21 +108,22 @@ async function settleWithin(work, limitMs) {
 
 /**
  * The MCP servers of one live session: their status, reconnect and enable, the sign in, and a
- * snapshot that changes are pushed from. Claude Code sends no message when a server changes, so
+ * snapshot that changes are pushed from. The agents send no message when a server changes, so
  * the status is polled, but only while a client watches the session.
  * @param {object} deps
  * @param {McpQuery & McpAuthControls} deps.query
  * @param {string[]} deps.secrets
  * @param {() => number} deps.now
  * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens a sign in page on the host
+ * @param {string} [deps.agent] the agent named in error messages
  */
-export function createMcpPanel({ query, secrets, now, openUrl = null }) {
+export function createMcpPanel({ query, secrets, now, openUrl = null, agent = 'Claude Code' }) {
   const scrub = createScrubber(secrets);
-  const auth = createAuthFlows({ query, now, openUrl });
+  const auth = createAuthFlows({ query, now, openUrl, agent });
   /** @type {McpServerView[]} */
   let views = [];
   let published = '[]';
-  /** @type {Map<string, string>} the name shown, and the name Claude Code knows */
+  /** @type {Map<string, string>} the name shown, and the name the agent knows */
   let realNames = new Map();
   const reconnectGate = createIntervalGate({
     minMs: MCP_RECONNECT_MIN_INTERVAL_MS,
@@ -143,7 +148,7 @@ export function createMcpPanel({ query, secrets, now, openUrl = null }) {
     try {
       statuses = await query.mcpServerStatus();
     } catch {
-      throw new DomainError('not_live', 'Claude Code is not available for this session');
+      throw new DomainError('not_live', `${agent} is not available for this session`);
     }
     const options = { browserSignIn: auth.supported(), signOut: auth.canSignOut(), scrub };
     /** @type {Map<string, string>} */
@@ -188,7 +193,7 @@ export function createMcpPanel({ query, secrets, now, openUrl = null }) {
 
   /**
    * @param {string} shown
-   * @returns {Promise<string>} the name Claude Code knows
+   * @returns {Promise<string>} the name the agent knows
    */
   async function resolve(shown) {
     await refresh();
@@ -234,6 +239,9 @@ export function createMcpPanel({ query, secrets, now, openUrl = null }) {
      */
     async setEnabled(shown, enabled) {
       const real = await resolve(shown);
+      if (!query.toggleMcpServer) {
+        throw new DomainError('bad_request', `${agent} cannot enable or disable a server here`);
+      }
       await settleWithin(query.toggleMcpServer(real, enabled), MCP_ACTION_TIMEOUT_MS);
       return refresh();
     },

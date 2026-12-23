@@ -36,10 +36,10 @@ const defaultAnswers = () => ({
         sourceInfo: { source: 'local' },
       },
       {
-        name: 'mcp',
-        description: 'Manage MCP servers',
+        name: 'llama',
+        description: 'Manage llama.cpp models',
         source: 'extension',
-        sourceInfo: { source: 'builtin' },
+        sourceInfo: { source: 'builtin', path: 'builtin:llama.cpp' },
       },
     ],
   },

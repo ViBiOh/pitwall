@@ -39,6 +39,7 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
   /** @type {McpServerView[]} */
   let servers = [];
   let shownOpen = false;
+  let toggle = true;
   /** @type {Map<string, Flow>} */
   let flows = new Map();
   /** @type {Map<string, string>} */
@@ -383,17 +384,19 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
               reconnecting ? icon('spinner', ICON_SMALL) : null,
               reconnecting ? 'Reconnecting…' : 'Reconnect',
             ),
-        make(
-          'button',
-          {
-            type: 'button',
-            class: 'secondary small',
-            disabled: working !== undefined,
-            'data-action': 'enable',
-            on: { click: () => enable(name, server.status === 'disabled') },
-          },
-          server.status === 'disabled' ? 'Enable' : 'Disable',
-        ),
+        toggle
+          ? make(
+              'button',
+              {
+                type: 'button',
+                class: 'secondary small',
+                disabled: working !== undefined,
+                'data-action': 'enable',
+                on: { click: () => enable(name, server.status === 'disabled') },
+              },
+              server.status === 'disabled' ? 'Enable' : 'Disable',
+            )
+          : null,
         server.signOut === true
           ? make(
               'button',
@@ -455,6 +458,7 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
           server.error,
           server.signIn,
           server.signOut,
+          toggle,
           busy.get(name),
           problems.get(name),
           flowKey(flowOf(name)),
@@ -506,8 +510,9 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
      * @param {string} view.sessionId
      * @param {McpServerView[]} view.servers
      * @param {string} view.label summary line for the header
+     * @param {boolean} view.toggle the session's agent enables and disables its servers
      */
-    update({ open, sessionId, servers: current, label }) {
+    update({ open, sessionId, servers: current, label, toggle: canToggle }) {
       if (sessionId !== shownFor) {
         shownFor = sessionId;
         for (const timer of expiries.values()) {
@@ -524,6 +529,7 @@ export function createMcpPanel({ onReconnect, onEnable, onSignIn, onFinish, onSi
       }
       shownOpen = open;
       servers = current;
+      toggle = canToggle;
       for (const server of current) {
         if (server.status !== 'needs-auth') {
           advance(server.name, { type: 'cleared' });

@@ -11,8 +11,10 @@ import { isRecord } from './record.js';
  * @param {object} deps
  * @param {PiChild} deps.child
  * @param {(line: string) => void} deps.onStderr also gets the stdout lines that are not JSON records
+ * @param {(record: PiRecord) => boolean} [deps.claim] takes an event out of `events`; it runs in
+ * the order pi wrote, so it sees what pi sent while a command ran before the command's response
  */
-export function createPiRpc({ child, onStderr }) {
+export function createPiRpc({ child, onStderr, claim = () => false }) {
   /** @type {ReturnType<typeof createInputQueue<PiRecord>>} */
   const events = createInputQueue();
   /** @type {Map<string, {resolve: (data: unknown) => void, reject: (err: Error) => void}>} */
@@ -40,7 +42,7 @@ export function createPiRpc({ child, onStderr }) {
       onStderr(text);
     } else if (record.type === 'response' && typeof record.id === 'string') {
       settle(record.id, record);
-    } else if (record.type !== 'response') {
+    } else if (record.type !== 'response' && !claim(record)) {
       events.push(record);
     }
   }

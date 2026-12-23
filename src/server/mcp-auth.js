@@ -14,7 +14,7 @@ import { createIntervalGate } from './interval-gate.js';
 
 /**
  * Claude Code serves these control requests and the SDK wrapper exposes them, but sdk.d.ts does
- * not declare them, so every use checks that they exist.
+ * not declare them, so every use checks that they exist. Another agent may serve them its own way.
  * @typedef {object} McpAuthControls
  * @property {(serverName: string) => Promise<{authUrl?: string, requiresUserAction?: boolean, callbackExpected?: boolean, state?: string, callbackPort?: number} | undefined>} [mcpAuthenticate]
  * @property {(serverName: string, callbackUrl: string) => Promise<unknown>} [mcpSubmitOAuthCallbackUrl]
@@ -71,15 +71,15 @@ function expectedRedirect(authUrl, port) {
 }
 
 /**
- * The sign in of MCP servers that need OAuth. Claude Code listens for the browser's redirect on
+ * The sign in of MCP servers that need OAuth. The agent listens for the browser's redirect on
  * the host. The page is first opened with the host's browser opener, which on a remote workspace
  * can reach the laptop browser and bring the redirect back to the host. Otherwise the user's
  * browser cannot reach that listener, so the user pastes the address the browser ended on and
- * this replays it to Claude Code once it is known to belong to the pending flow.
+ * this replays it to the agent once it is known to belong to the pending flow.
  * Authorization codes live only in the pasted address: nothing here logs or traces it.
- * @param {{query: McpAuthControls, now: () => number, openUrl?: import('./host-browser.js').OpenUrl | null}} deps
+ * @param {{query: McpAuthControls, now: () => number, openUrl?: import('./host-browser.js').OpenUrl | null, agent?: string}} deps
  */
-export function createAuthFlows({ query, now, openUrl = null }) {
+export function createAuthFlows({ query, now, openUrl = null, agent = 'Claude Code' }) {
   /** @type {Map<string, Flow>} */
   const flows = new Map();
   const startGate = createIntervalGate({
@@ -110,7 +110,7 @@ export function createAuthFlows({ query, now, openUrl = null }) {
      */
     async start(name) {
       if (!query.mcpAuthenticate) {
-        throw new DomainError('auth_unavailable', 'This Claude Code cannot start a sign in here');
+        throw new DomainError('auth_unavailable', `This ${agent} cannot start a sign in here`);
       }
       startGate.claim(name);
       let answer;
@@ -119,7 +119,7 @@ export function createAuthFlows({ query, now, openUrl = null }) {
       } catch {
         throw new DomainError(
           'auth_unavailable',
-          'Claude Code cannot sign in to this server here (the server may not support OAuth for this client, or a policy blocks it)',
+          `${agent} cannot sign in to this server here (the server may not support OAuth for this client, or a policy blocks it)`,
         );
       }
       if (!answer || answer.requiresUserAction === false) {
@@ -180,28 +180,25 @@ export function createAuthFlows({ query, now, openUrl = null }) {
       if (!sameText(url.searchParams.get('state') ?? '', flow.state)) {
         throw new DomainError('state_mismatch', 'That address belongs to another sign in');
       }
-      // A replay finds nothing: the flow is spent whether or not Claude Code accepts the code
+      // A replay finds nothing: the flow is spent whether or not the agent accepts the code
       flows.delete(name);
       try {
         await query.mcpSubmitOAuthCallbackUrl(name, url.href);
       } catch {
-        throw new DomainError(
-          'auth_failed',
-          'Claude Code could not finish the sign in; start again',
-        );
+        throw new DomainError('auth_failed', `${agent} could not finish the sign in; start again`);
       }
     },
 
     /** @param {string} name the server's real name */
     async signOut(name) {
       if (typeof query.mcpClearAuth !== 'function') {
-        throw new DomainError('auth_unavailable', 'This Claude Code cannot sign out here');
+        throw new DomainError('auth_unavailable', `This ${agent} cannot sign out here`);
       }
       flows.delete(name);
       try {
         await query.mcpClearAuth(name);
       } catch {
-        throw new DomainError('auth_failed', 'Claude Code could not sign out of this server');
+        throw new DomainError('auth_failed', `${agent} could not sign out of this server`);
       }
     },
 

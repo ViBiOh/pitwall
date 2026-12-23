@@ -137,6 +137,7 @@ test('routes: info and session lifecycle', async (t) => {
         modes: true,
         fork: true,
         compact: true,
+        mcpToggle: true,
         resumeCommand: 'claude --resume',
       },
     ],

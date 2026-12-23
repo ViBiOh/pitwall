@@ -12,9 +12,38 @@ import { cleanText } from './text.js';
 /** @typedef {{entryId: string, message: unknown}} PiHistoryEntry  a message of a session file and the id of its entry */
 
 /**
+ * Subagent extensions (pi-subagents, and others sharing its `agent`, `task` and `async` arguments)
+ * run in the background unless `async` is false. A call without a task (listing, steering,
+ * cancelling) keeps its own card.
+ * @param {Record<string, unknown>} args
+ */
+function subagentCard({ agent, task, tasks, label, async, ...rest }) {
+  const runs = Array.isArray(tasks) ? tasks.filter(isRecord) : [{ agent, task }];
+  const prompts = runs.filter((run) => typeof run.task === 'string');
+  if (prompts.length === 0) {
+    return null;
+  }
+  const agents = [...new Set(prompts.map((run) => textOf(run.agent)).filter(Boolean))];
+  const prompt =
+    prompts.length === 1
+      ? textOf(prompts[0].task)
+      : prompts.map((run) => `**${textOf(run.agent)}**\n\n${textOf(run.task)}`).join('\n\n');
+  return {
+    name: 'Agent',
+    input: {
+      ...rest,
+      description: label,
+      subagent_type: agents.join(', '),
+      prompt,
+      run_in_background: async === false ? undefined : true,
+    },
+  };
+}
+
+/**
  * pi names its built in tools in lower case and with its own arguments; the ones whose arguments
  * map onto a card of the page show as that card.
- * @type {Record<string, (args: Record<string, unknown>) => {name: string, input: Record<string, unknown>}>}
+ * @type {Record<string, (args: Record<string, unknown>) => {name: string, input: Record<string, unknown>} | null>}
  */
 const TOOL_CARDS = {
   bash: ({ command, timeout }) => ({ name: 'Bash', input: { command, timeout } }),
@@ -30,7 +59,43 @@ const TOOL_CARDS = {
       })),
     },
   }),
+  grep: (args) => ({ name: 'Grep', input: args }),
+  find: (args) => ({ name: 'Glob', input: args }),
+  ls: (args) => ({ name: 'LS', input: args }),
+  subagent: subagentCard,
 };
+
+const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+
+/**
+ * The hunks of the unified patch pi's edit tool leaves in the details of its result.
+ * @param {unknown} details
+ * @returns {import('../protocol.js').PatchHunk[] | null}
+ */
+function editPatch(details) {
+  if (!isRecord(details) || typeof details.patch !== 'string') {
+    return null;
+  }
+  /** @type {import('../protocol.js').PatchHunk[]} */
+  const hunks = [];
+  for (const line of details.patch.split('\n')) {
+    const header = HUNK_RE.exec(line);
+    const hunk = hunks.at(-1);
+    if (header) {
+      const [, oldStart, oldLines = '1', newStart, newLines = '1'] = header;
+      hunks.push({
+        oldStart: Number(oldStart),
+        oldLines: Number(oldLines),
+        newStart: Number(newStart),
+        newLines: Number(newLines),
+        lines: [],
+      });
+    } else if (hunk && /^[ +-]/.test(line)) {
+      hunk.lines.push(line);
+    }
+  }
+  return hunks.length > 0 ? hunks : null;
+}
 
 /** @param {EventInput} event */
 const asEvent = (event) => /** @type {Output} */ ({ kind: 'event', event });
@@ -158,7 +223,7 @@ export function createPiNormalizer({ now, onIgnored }) {
       uuid: randomUUID(),
       isError: message.isError === true,
       text: joinText(message.content),
-      patch: null,
+      patch: message.toolName === 'edit' ? editPatch(message.details) : null,
       backgroundTaskId: null,
     });
   }

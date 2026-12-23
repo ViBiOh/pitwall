@@ -409,7 +409,13 @@ export function createHeader({
       mcpButton.hidden = !showMcp;
       mcpDot.className = `mcp-dot tone-${mcpState.tone}`;
       mcpLabel.textContent = `: ${mcpState.label}`;
-      mcpPanel.update({ open: mcpShown, sessionId, servers, label: mcpState.label });
+      mcpPanel.update({
+        open: mcpShown,
+        sessionId,
+        servers,
+        label: mcpState.label,
+        toggle: harnessOf(state, summary)?.mcpToggle !== false,
+      });
 
       project.hidden = cwd === null;
       project.title = cwd ?? '';

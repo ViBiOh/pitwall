@@ -100,6 +100,7 @@
  * @property {boolean} modes             its sessions take permission modes and ask for approvals
  * @property {boolean} fork              its sessions can be forked
  * @property {boolean} compact           it takes the /compact command
+ * @property {boolean} mcpToggle         its MCP servers can be enabled and disabled from the page
  * @property {string} resumeCommand      opens a session in a terminal once the session id is appended, e.g. "claude --resume"
  */
 

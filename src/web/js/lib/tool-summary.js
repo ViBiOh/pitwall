@@ -4,6 +4,7 @@ import { hostOf, oneLine, relPath, revealInvisible } from './format.js';
 /** @typedef {{before: string, after: string, replaceAll: boolean}} DiffEdit */
 /**
  * @typedef {{kind: 'command', command: string, description: string}
+ *   | {kind: 'code', code: string, lang: string}
  *   | {kind: 'path', path: string}
  *   | {kind: 'diff', path: string, edits: DiffEdit[]}
  *   | {kind: 'pairs', pairs: [string, string][]}
@@ -87,6 +88,9 @@ function valueText(value) {
   }
   return revealInvisible(JSON.stringify(value) ?? String(value));
 }
+
+// pi's codemode scripts reach MCP tools as `tools.mcp__<server>__<tool>`
+const MCP_CALL_RE = /\bmcp__(\w+?)__(\w+)/g;
 
 /** @type {(value: unknown) => ToolFlag|null} */
 const backgroundFlag = (value) =>
@@ -250,6 +254,27 @@ function describeBody(name, input, cwd) {
         summary: `${str(input.pattern)}${where ? ` in ${relPath(where, cwd)}` : ''}`,
         detail: { kind: 'pairs', pairs: pairsOf(input, keys) },
         shown: keys,
+      };
+    }
+    case 'LS': {
+      const where = relPath(str(input.path) || cwd, cwd);
+      return {
+        label: 'LS',
+        summary: where,
+        detail: { kind: 'path', path: where },
+        shown: ['path'],
+      };
+    }
+    case 'codemode': {
+      const code = revealInvisible(str(input.code));
+      const called = new Set(
+        [...code.matchAll(MCP_CALL_RE)].map(([, server, tool]) => `${server} · ${tool}`),
+      );
+      return {
+        label: 'Codemode',
+        summary: oneLine([...called].join(', ') || code.split('\n')[0], SUMMARY_MAX_CHARS),
+        detail: { kind: 'code', code, lang: 'javascript' },
+        shown: ['code'],
       };
     }
     case 'WebFetch':

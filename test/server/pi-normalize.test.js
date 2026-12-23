@@ -208,12 +208,72 @@ test('pi built in tools show as the cards of their kind, others as they come', (
       name: 'MultiEdit',
       input: { file_path: 'a.txt', edits: [] },
     },
+    grep: {
+      call: { name: 'grep', arguments: { pattern: 'x', glob: '*.js', ignoreCase: true } },
+      name: 'Grep',
+      input: { pattern: 'x', glob: '*.js', ignoreCase: true },
+    },
+    find: {
+      call: { name: 'find', arguments: { pattern: '*.js', path: 'src' } },
+      name: 'Glob',
+      input: { pattern: '*.js', path: 'src' },
+    },
+    ls: { call: { name: 'ls', arguments: { path: 'src' } }, name: 'LS', input: { path: 'src' } },
+    'a subagent': {
+      call: {
+        name: 'subagent',
+        arguments: { agent: 'scout', task: 'look', label: 'Survey', model: 'm' },
+      },
+      name: 'Agent',
+      input: {
+        model: 'm',
+        description: 'Survey',
+        subagent_type: 'scout',
+        prompt: 'look',
+        run_in_background: true,
+      },
+    },
+    'a subagent in the foreground': {
+      call: { name: 'subagent', arguments: { agent: 'scout', task: 'look', async: false } },
+      name: 'Agent',
+      input: {
+        description: undefined,
+        subagent_type: 'scout',
+        prompt: 'look',
+        run_in_background: undefined,
+      },
+    },
+    'parallel subagents': {
+      call: {
+        name: 'subagent',
+        arguments: {
+          tasks: [
+            { agent: 'scout', task: 'look' },
+            { agent: 'scout', task: 'again' },
+            { agent: 'worker', task: 'fix' },
+            'junk',
+          ],
+        },
+      },
+      name: 'Agent',
+      input: {
+        description: undefined,
+        subagent_type: 'scout, worker',
+        prompt: '**scout**\n\nlook\n\n**scout**\n\nagain\n\n**worker**\n\nfix',
+        run_in_background: true,
+      },
+    },
+    'a subagent call without a task': {
+      call: { name: 'subagent', arguments: { action: 'list' } },
+      name: 'subagent',
+      input: { action: 'list' },
+    },
     'an MCP tool': {
       call: { name: 'mcp__docs__search', arguments: { query: 'x' } },
       name: 'mcp__docs__search',
       input: { query: 'x' },
     },
-    'a tool without arguments': { call: { name: 'grep' }, name: 'grep', input: {} },
+    'a tool without arguments': { call: { name: 'todo' }, name: 'todo', input: {} },
   };
   for (const [name, { call, name: card, input }] of Object.entries(cases)) {
     const { normalizer } = setup();
@@ -221,6 +281,53 @@ test('pi built in tools show as the cards of their kind, others as they come', (
     normalizer.push({ type: 'message_start', message });
     const [output] = /** @type {any[]} */ (normalizer.push({ type: 'message_end', message }));
     assert.deepEqual([output.event.name, output.event.input], [card, input], name);
+  }
+});
+
+test('the patch of an edit result becomes the hunks of its diff', () => {
+  const patch = [
+    '--- /work/a.txt',
+    '+++ /work/a.txt',
+    '@@ -1,3 +1,3 @@',
+    ' keep',
+    '-old',
+    '+new',
+    ' --- dashes',
+    '@@ -9 +9,2 @@',
+    ' last',
+    '+added',
+    '\\ No newline at end of file',
+    '',
+  ].join('\n');
+  /** @type {Record<string, {toolName: string, details: unknown, patch: unknown}>} */
+  const cases = {
+    'an edit': {
+      toolName: 'edit',
+      details: { diff: 'shown', patch, firstChangedLine: 2 },
+      patch: [
+        {
+          oldStart: 1,
+          oldLines: 3,
+          newStart: 1,
+          newLines: 3,
+          lines: [' keep', '-old', '+new', ' --- dashes'],
+        },
+        { oldStart: 9, oldLines: 1, newStart: 9, newLines: 2, lines: [' last', '+added'] },
+      ],
+    },
+    'an edit without hunks': {
+      toolName: 'edit',
+      details: { patch: '--- a\n+++ a\n' },
+      patch: null,
+    },
+    'an edit without details': { toolName: 'edit', details: undefined, patch: null },
+    'another tool with a patch': { toolName: 'custom', details: { patch }, patch: null },
+  };
+  for (const [name, { toolName, details, patch: hunks }] of Object.entries(cases)) {
+    const { normalizer } = setup();
+    const message = { role: 'toolResult', toolCallId: 'call_1', toolName, content: [], details };
+    const [output] = /** @type {any[]} */ (normalizer.push({ type: 'message_end', message }));
+    assert.deepEqual(output.event.patch, hunks, name);
   }
 });
 

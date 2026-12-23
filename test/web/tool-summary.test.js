@@ -48,6 +48,22 @@ describe('describeTool', () => {
     ],
     Glob: ['Glob', { pattern: '**/*.js' }, '**/*.js', 'pairs'],
     'Grep in a path': ['Grep', { pattern: 'foo', path: '/work/app/src' }, 'foo in src', 'pairs'],
+    LS: ['LS', { path: '/work/app/src' }, 'src', 'path'],
+    'codemode calling MCP tools': [
+      'codemode',
+      {
+        code: 'const a = await tools.mcp__datadog__search_logs({});\nawait tools.mcp__datadog__search_logs({});\nawait tools.mcp__my_db__query({});',
+      },
+      'datadog · search_logs, my_db · query',
+      'code',
+    ],
+    'codemode without MCP tools': [
+      'codemode',
+      { code: 'return 1;\nreturn 2;' },
+      'return 1;',
+      'code',
+    ],
+    'LS without a path': ['LS', {}, '.', 'path'],
     WebFetch: ['WebFetch', { url: 'https://example.com/a/b', prompt: 'p' }, 'example.com', 'pairs'],
     'WebFetch with a bad url': ['WebFetch', { url: 'not a url' }, 'not a url', 'pairs'],
     WebSearch: ['WebSearch', { query: 'node test' }, 'node test', 'pairs'],

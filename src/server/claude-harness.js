@@ -29,6 +29,7 @@ export function createClaudeHarness({ agent, config, env, secrets, now, openUrl 
       modes: true,
       fork: true,
       compact: true,
+      mcpToggle: true,
       resumeCommand: 'claude --resume',
     },
 

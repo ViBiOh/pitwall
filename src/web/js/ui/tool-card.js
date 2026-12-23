@@ -213,6 +213,14 @@ function detailNodes(detail, diffs) {
         ),
         detail.description ? make('p', { class: 'muted' }, detail.description) : null,
       ].filter((node) => node !== null);
+    case 'code':
+      return [
+        make(
+          'pre',
+          { class: 'tool-command' },
+          make('code', null, highlighted(detail.code, detail.lang)),
+        ),
+      ];
     case 'path':
       return [make('code', { class: 'tool-path' }, revealInvisible(detail.path))];
     case 'diff':

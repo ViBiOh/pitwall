@@ -11,6 +11,7 @@ import { errorMessage } from './errors.js';
 import { createInputQueue } from './input-queue.js';
 import { createMcpPanel } from './mcp.js';
 import { dialogQuestion, dialogResponse } from './pi-dialogs.js';
+import { createPiMcp } from './pi-mcp.js';
 import { createPiNormalizer } from './pi-normalize.js';
 import { createPiRpc } from './pi-rpc.js';
 import { createPiSessions } from './pi-sessions.js';
@@ -24,17 +25,6 @@ import { cleanText, isModelText, shortId } from './text.js';
 /** @typedef {import('../protocol.js').Skill} Skill */
 /** @typedef {Record<string, unknown>} PiRecord */
 /** @typedef {(command: string, args: string[], options: {cwd: string, env: Record<string, string | undefined>}) => import('./pi-rpc.js').PiChild} SpawnPi */
-
-// pi manages its MCP servers itself, so the panel of a pi session lists none
-const NO_MCP = {
-  mcpServerStatus: async () => [],
-  reconnectMcpServer: async () => {
-    throw new Error('pi manages its own MCP servers');
-  },
-  toggleMcpServer: async () => {
-    throw new Error('pi manages its own MCP servers');
-  },
-};
 
 // The dialogs an extension opens wait for an answer
 const DIALOGS = new Set(['select', 'confirm', 'input', 'editor']);
@@ -104,7 +94,7 @@ function toModelOptions(data) {
 }
 
 /**
- * Commands pi brings itself are left out, like the built in commands of Claude Code.
+ * pi lists only the commands a prompt runs, its terminal UI keeping its own.
  * @param {unknown} data the answer of get_commands
  * @returns {Skill[]}
  */
@@ -114,8 +104,7 @@ function toSkills(data) {
   const skills = new Map();
   for (const command of commands.filter(isRecord)) {
     const name = cleanText(command.name, SKILL_TEXT_MAX_CHARS);
-    const builtin = isRecord(command.sourceInfo) && command.sourceInfo.source === 'builtin';
-    if (builtin || name === '' || skills.has(name)) {
+    if (name === '' || skills.has(name)) {
       continue;
     }
     skills.set(name, {
@@ -198,6 +187,7 @@ export function createPiHarness({
       modes: false,
       fork: false,
       compact: true,
+      mcpToggle: false,
       resumeCommand: 'pi --session',
     },
 
@@ -221,6 +211,8 @@ export function createPiHarness({
           trace.add('stderr', 'stderr', line);
           log.debug(`pi[${shortId(sessionId)}] ${scrub(line)}`);
         },
+        // What the MCP panel asked pi for is neither in the transcript nor in the trace
+        claim: (record) => record.type === 'extension_ui_request' && piMcp.claim(record),
       });
       const normalizer = createPiNormalizer({
         now,
@@ -242,7 +234,8 @@ export function createPiHarness({
       let unechoed = [];
       /** @type {string[]} */
       const tied = [];
-      const mcp = createMcpPanel({ query: NO_MCP, secrets, now });
+      const piMcp = createPiMcp({ request: rpc.request, send: rpc.send });
+      const mcp = createMcpPanel({ query: piMcp.query, secrets, now, agent: 'pi' });
       const tasks = createPiTaskTracker({ now });
 
       /** @param {string[]} uuids */
@@ -603,6 +596,7 @@ export function createPiHarness({
         mcp,
 
         close() {
+          piMcp.close();
           rpc.close();
           mcp.close();
           for (const uuid of tied) {

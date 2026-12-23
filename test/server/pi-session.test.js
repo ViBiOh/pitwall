@@ -90,6 +90,7 @@ test('a pi session runs pi in RPC mode in its directory, under its own id', asyn
   });
   assert.deepEqual(await session.skills(), [
     { name: 'fix-tests', description: 'Fix failing tests', argumentHint: '' },
+    { name: 'llama', description: 'Manage llama.cpp models', argumentHint: '' },
   ]);
   assert.equal(session.mcp.servers().length, 0);
 
@@ -447,6 +448,86 @@ test('a dialog the page cannot show is cancelled with a notice, a notification i
       ['warn', 'Saved'],
     ],
   );
+});
+
+test('the MCP panel of a pi session runs pi’s /mcp outside the transcript, and signs in', async () => {
+  const authUrl =
+    'https://auth.example/authorize?state=abc&redirect_uri=http%3A%2F%2F127.0.0.1%3A4567%2Fcallback';
+  const redirect = 'http://127.0.0.1:4567/callback?code=secret&state=abc';
+  /** @param {string} message */
+  const notify = (message) => ({
+    type: 'extension_ui_request',
+    id: `n-${message.length}`,
+    method: 'notify',
+    message,
+    notifyType: 'info',
+  });
+  /** @type {FakePiProcess | null} */
+  let current = null;
+  /** @type {Record<string, Record<string, unknown>[]>} */
+  const shows = {
+    '/mcp': [
+      notify(
+        'datadog: connected, 45 tools (codemode)\nslack: needs sign-in, run /mcp login slack (direct)',
+      ),
+    ],
+    '/mcp reconnect datadog': [
+      notify('Reconnected to MCP server "datadog" (connected, 45 tools).'),
+    ],
+    '/mcp login slack': [
+      notify(`Sign in to MCP server "slack" in your browser:\n${authUrl}`),
+      {
+        type: 'extension_ui_request',
+        id: 'd1',
+        method: 'input',
+        title: 'Waiting for sign-in to "slack".',
+      },
+    ],
+  };
+  const { session, proc } = await startPi(
+    {},
+    {
+      get_commands: {
+        commands: [{ name: 'mcp', sourceInfo: { source: 'builtin', path: 'builtin:mcp' } }],
+      },
+      prompt: (command) => {
+        current?.emit(...shows[command.message]);
+        return command.message === '/mcp login slack' ? 'hold' : { disposition: 'handled' };
+      },
+    },
+  );
+  current = proc;
+  const traced = session.trace.all().length;
+
+  assert.deepEqual(await session.mcp.refresh(), [
+    { name: 'datadog', status: 'connected', toolCount: 45 },
+    { name: 'slack', status: 'needs-auth', toolCount: 0, signIn: 'browser' },
+  ]);
+  await session.mcp.reconnect('datadog');
+  await assert.rejects(session.mcp.setEnabled('datadog', false), isDomainError('bad_request'));
+
+  const started = await session.mcp.startAuth('slack');
+  assert.deepEqual([started.status, 'authUrl' in started && started.authUrl], ['pending', authUrl]);
+  const finished = session.mcp.completeAuth('slack', redirect);
+  assert.deepEqual(await proc.nextCommand('extension_ui_response'), {
+    type: 'extension_ui_response',
+    id: 'd1',
+    value: redirect,
+  });
+  const login = proc.sent('prompt').find((command) => command.message === '/mcp login slack');
+  proc.emit(notify('Signed in to MCP server "slack" (12 tools).'), {
+    id: login?.id,
+    type: 'response',
+    command: 'prompt',
+    success: true,
+    data: { disposition: 'handled' },
+  });
+  await finished;
+
+  assert.deepEqual(eventsOf(session), []);
+  assert.equal(session.broker.pendingCount(), 0);
+  assert.equal(session.trace.all().length, traced);
+  assert.equal(session.summary().status, 'idle');
 });
 
 /**

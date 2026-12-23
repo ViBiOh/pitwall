@@ -10,6 +10,7 @@ export const CLAUDE_HARNESS = {
   modes: true,
   fork: true,
   compact: true,
+  mcpToggle: true,
   resumeCommand: 'claude --resume',
 };
 
@@ -20,6 +21,7 @@ export const PI_HARNESS = {
   modes: false,
   fork: false,
   compact: false,
+  mcpToggle: false,
   resumeCommand: 'pi --session',
 };
 
