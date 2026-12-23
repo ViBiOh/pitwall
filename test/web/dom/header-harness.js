@@ -14,14 +14,6 @@ export let header;
 /** @type {string|null} */
 let renameAnswer;
 
-/** @type {string|null|undefined} what onHarness resolves to, the picked harness when undefined */
-let harnessAnswer;
-
-/** @param {string|null|undefined} answer what the next harness pick resolves to: null for a failure, undefined for the picked one */
-export function answerHarness(answer) {
-  harnessAnswer = answer;
-}
-
 /** @param {string|null} answer what the next rename resolves to, null when it succeeds */
 export function answerRename(answer) {
   renameAnswer = answer;
@@ -30,7 +22,7 @@ export function answerRename(answer) {
 export const select = () => one(header.el, 'select[aria-label="Permission mode"]');
 export const modelSelect = () => one(header.el, '.model-select');
 export const effortSelect = () => one(header.el, '.effort-select');
-export const harnessSelect = () => one(header.el, '.harness-select');
+export const harnessChip = () => one(header.el, '.harness-chip');
 export const meter = () => one(header.el, '.context-meter');
 
 /**
@@ -49,7 +41,6 @@ export function setupHeader() {
     mock.timers.enable({ apis: ['setInterval'] });
     calls = [];
     renameAnswer = null;
-    harnessAnswer = undefined;
     header = createHeader({
       onMenu: () => {},
       onMode: async (sessionId, mode) => {
@@ -57,10 +48,6 @@ export function setupHeader() {
         return { permissionMode: mode };
       },
       onDraftMode: (mode) => calls.push(`next ${mode}`),
-      onHarness: async (sessionId, harness) => {
-        calls.push(`harness ${sessionId} ${harness}`);
-        return harnessAnswer === undefined ? harness : harnessAnswer;
-      },
       onModel: async (sessionId, model) => {
         calls.push(`model ${sessionId} ${model}`);
         return { model };

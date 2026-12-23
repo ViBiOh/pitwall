@@ -14,13 +14,15 @@ let picker;
 /** @type {string[]} */
 let started;
 /** @type {(string|null)[]} */
+let startedOn;
+/** @type {(string|null)[]} */
 let modes;
 /** @type {string|null} */
 let complaint;
 
 const state = () =>
   run([
-    { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
+    { type: 'info/loaded', info: INFO, preferredMode: null },
     { type: 'ui/open', name: 'picker', open: true },
   ]);
 const input = () => one(picker.el, '#picker-path');
@@ -31,6 +33,26 @@ const selected = () =>
     .filter((row) => row.getAttribute('aria-selected') === 'true')
     .map((row) => row.dataset.path);
 const submit = () => one(picker.el, 'form').dispatchEvent(fakeEvent('submit'));
+const modeSelect = () => one(picker.el, 'select[aria-label="Permission mode"]');
+const harnessSelect = () => /** @type {HTMLSelectElement} */ (one(picker.el, '#picker-harness'));
+/** @param {any} node */
+const fieldOf = (node) => node.parentNode.parentNode;
+
+/** @param {string} harness */
+function chooseHarness(harness) {
+  harnessSelect().value = harness;
+  harnessSelect().dispatchEvent(fakeEvent('change'));
+}
+
+function offerTwo() {
+  picker.update(
+    run([
+      { type: 'info/loaded', info: TWO_HARNESSES, preferredMode: null },
+      { type: 'ui/open', name: 'picker', open: true },
+    ]),
+    true,
+  );
+}
 
 /** @param {string} key */
 function press(key) {
@@ -48,12 +70,14 @@ function typePath(text) {
 beforeEach(() => {
   installDom();
   started = [];
+  startedOn = [];
   modes = [];
   complaint = null;
   picker = createPicker({
     onCancel: () => {},
-    onStart: async (path) => {
+    onStart: async (path, harness) => {
       started.push(path);
+      startedOn.push(harness);
       return complaint;
     },
     onMode: (mode) => modes.push(mode),
@@ -134,30 +158,61 @@ describe('project picker', () => {
   });
 
   it('reports the mode picked for the next session', () => {
-    const select = one(picker.el, 'select');
-    select.value = 'plan';
-    select.dispatchEvent(fakeEvent('change'));
+    modeSelect().value = 'plan';
+    modeSelect().dispatchEvent(fakeEvent('change'));
     assert.deepEqual(modes, ['plan']);
   });
 
   it('asks no permission mode when the next session runs on a harness without modes', () => {
-    const field = () => /** @type {any} */ (one(picker.el, 'select')).parentNode.parentNode;
-    assert.deepEqual([field().hidden, one(picker.el, '.picker-hint').hidden], [false, false]);
-    picker.update(
-      run([
-        { type: 'info/loaded', info: TWO_HARNESSES, preferredMode: null, preferredHarness: 'pi' },
-        { type: 'ui/open', name: 'picker', open: true },
-      ]),
-      true,
-    );
-    assert.deepEqual([field().hidden, one(picker.el, '.picker-hint').hidden], [true, true]);
+    const shown = () => [fieldOf(modeSelect()).hidden, one(picker.el, '.picker-hint').hidden];
+    assert.deepEqual(shown(), [false, false]);
+    offerTwo();
+    chooseHarness('pi');
+    assert.deepEqual(shown(), [true, true]);
+    chooseHarness('claude');
+    assert.deepEqual(shown(), [false, false]);
   });
 
   it('shows the mode icon of the header in front of the mode select', () => {
-    const select = one(picker.el, 'select');
+    const select = modeSelect();
     const [iconNode, last] = /** @type {any} */ (select).parentNode.childNodes;
     assert.equal(iconNode.className, 'choice-icon choice-icon-mode');
     assert.equal(last, select);
+  });
+
+  it('asks no harness while the server offers one', async () => {
+    assert.equal(fieldOf(harnessSelect()).hidden, true);
+    submit();
+    await pause();
+    assert.deepEqual(startedOn, [null]);
+  });
+
+  it('starts a session on the harness chosen for it', async () => {
+    offerTwo();
+    assert.equal(fieldOf(harnessSelect()).hidden, false);
+    chooseHarness('pi');
+    submit();
+    await pause();
+    assert.deepEqual([started, startedOn], [['/work/tunnel'], ['pi']]);
+  });
+
+  it('asks for a harness instead of picking one', async () => {
+    offerTwo();
+    submit();
+    await pause();
+    assert.deepEqual(started, []);
+    assert.equal(one(picker.el, '.dialog-error').textContent, 'Choose a harness');
+    assert.equal(focused(), harnessSelect());
+    chooseHarness('claude');
+    assert.equal(one(picker.el, '.dialog-error').hidden, true);
+  });
+
+  it('forgets the harness of the previous session when it opens again', () => {
+    offerTwo();
+    chooseHarness('pi');
+    picker.update(state(), false);
+    offerTwo();
+    assert.equal(harnessSelect().value, '');
   });
 
   it('moves between rows with the arrow keys, wrapping at both ends', () => {

@@ -152,12 +152,6 @@ function rememberMode(mode) {
   prefs.write(STORAGE_KEYS.mode, mode);
 }
 
-/** @param {string} harness */
-function rememberHarness(harness) {
-  dispatch({ type: 'harness/changed', value: harness });
-  prefs.write(STORAGE_KEYS.harness, harness);
-}
-
 /** @param {string[]} sessionIds sessions that no longer exist */
 function forgetSessions(sessionIds) {
   for (const sessionId of sessionIds) {
@@ -197,7 +191,6 @@ const sessionActions = createSessionActions({
   getState: store.getState,
   adopt: adoptSession,
   navigate,
-  rememberHarness,
   fail,
 });
 
@@ -263,12 +256,11 @@ const actions = {
   ...apiActions,
   ...createMcpActions({ api, dispatch }),
   async newSession() {
-    await attempt(() => sessionActions.start(newSessionCwd(store.getState())), fail, null);
+    await attempt(() => sessionActions.start(newSessionCwd(store.getState()), null), fail, null);
   },
-  setHarness: (sessionId, harness) => sessionActions.switchHarness(sessionId, harness),
-  async startIn(path) {
+  async startIn(path, harness) {
     try {
-      await sessionActions.start(path);
+      await sessionActions.start(path, harness);
     } catch (err) {
       return explain(err);
     }
@@ -379,7 +371,6 @@ function start(info) {
     type: 'info/loaded',
     info,
     preferredMode: prefs.read(STORAGE_KEYS.mode),
-    preferredHarness: prefs.read(STORAGE_KEYS.harness),
   });
   dispatch({ type: 'cwd/changed', value: prefs.read(STORAGE_KEYS.lastCwd) });
   prefs.write(STORAGE_KEYS.name, info.name);

@@ -27,6 +27,7 @@ import {
   knownDirectories,
   mcpServers,
   offersCompact,
+  offersHarnesses,
   openCwd,
   openSummary,
   popoverShown,
@@ -72,7 +73,6 @@ function picksOf(state, live) {
  * @param {() => void} deps.onMenu
  * @param {(id: string, mode: PermissionMode) => Promise<{permissionMode: PermissionMode}|null>} deps.onMode resolves the mode in effect, null on failure
  * @param {(mode: PermissionMode) => void} deps.onDraftMode
- * @param {(id: string, harness: string) => Promise<string|null>} deps.onHarness resolves the harness in effect, null on failure
  * @param {(id: string, model: string) => Promise<{model: string}|null>} deps.onModel resolves the model in effect, null on failure
  * @param {(id: string, effort: EffortLevel) => Promise<{effort: EffortLevel}|null>} deps.onEffort resolves the level in effect, null on failure
  * @param {(id: string) => void} deps.onResume
@@ -91,7 +91,6 @@ export function createHeader({
   onMenu,
   onMode,
   onDraftMode,
-  onHarness,
   onModel,
   onEffort,
   onResume,
@@ -219,11 +218,14 @@ export function createHeader({
       return { mode };
     },
   });
-  const harnessSelect = createChoiceSelect({
-    name: 'Harness',
-    className: 'harness-select',
-    onChange: (harness) => onHarness(sessionId, harness),
-  });
+  // A session keeps the harness it was created on, so the header names it without offering others
+  const harnessLabel = make('span');
+  const harnessChip = make(
+    'span',
+    { class: 'chip chip-wide harness-chip', hidden: true },
+    make('span', { class: 'chip-icon choice-icon-harness', 'aria-hidden': 'true' }),
+    harnessLabel,
+  );
   const modelSelect = createChoiceSelect({
     name: 'Model',
     className: 'model-select',
@@ -259,7 +261,7 @@ export function createHeader({
     backgroundPill,
     mcpButton,
     make('span', { class: 'spacer' }),
-    withIcon('harness', harnessSelect.el),
+    harnessChip,
     withIcon('model', modelSelect.el),
     withIcon('effort', effortSelect.el),
     withIcon('mode', modeSelect.el),
@@ -444,20 +446,12 @@ export function createHeader({
       const harness = live ? harnessOf(state, summary) : null;
       modeSelect.el.hidden = route.view === 'home' || failed || harness?.modes === false;
       modeSelect.update(state.info?.permissionModes ?? [], liveMode ?? state.draftMode);
-      const harnesses = state.info?.harnesses ?? [];
-      harnessSelect.el.hidden = summary === undefined || !live || harnesses.length < 2;
-      if (summary !== undefined && live && harnesses.length > 1) {
-        harnessSelect.el.disabled = summary.started;
-        harnessSelect.update(
-          harnesses.map((offered) => ({
-            value: offered.id,
-            label: offered.label,
-            title: summary.started
-              ? `Runs on ${offered.label}: the harness is picked before the first message`
-              : `Harness: ${offered.label}`,
-          })),
-          summary.harness,
-        );
+      const shownHarness =
+        route.view === 'session' && offersHarnesses(state) ? harnessOf(state, summary) : null;
+      harnessChip.hidden = shownHarness === null;
+      if (shownHarness !== null) {
+        harnessLabel.textContent = shownHarness.label;
+        harnessChip.title = `Runs on ${shownHarness.label}`;
       }
       const { models, model, effort } = picksOf(state, live);
       modelSelect.el.hidden = models.length === 0 || model === null;

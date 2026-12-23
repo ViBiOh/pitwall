@@ -17,7 +17,6 @@ const loaded = /** @type {Action} */ ({
   type: 'info/loaded',
   info: INFO,
   preferredMode: null,
-  preferredHarness: null,
 });
 
 describe('theme', () => {

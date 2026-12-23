@@ -49,7 +49,6 @@ beforeEach(() => {
     getState: () => state,
     adopt: (session) => log.push(`adopt ${session.id}`),
     navigate: (hash) => log.push(`navigate ${hash}`),
-    rememberHarness: (harness) => log.push(`remember ${harness}`),
     fail: (err) => log.push(`fail ${/** @type {Error} */ (err).message}`),
   });
 });
@@ -145,70 +144,23 @@ describe('session actions send', () => {
 });
 
 describe('session actions start', () => {
-  it('starts a session with nothing sent, in the chosen mode and the given directory', async () => {
+  it('starts a session with nothing sent, in the chosen mode, harness and directory', async () => {
     state = run([{ type: 'mode/changed', value: 'plan' }], sessionState());
-    await actions.start('/work/app');
-    assert.deepEqual(created, [{ permissionMode: 'plan', harness: 'claude', cwd: '/work/app' }]);
+    await actions.start('/work/app', 'pi');
+    assert.deepEqual(created, [{ permissionMode: 'plan', harness: 'pi', cwd: '/work/app' }]);
     assert.deepEqual(log, ['adopt new']);
   });
 
-  it('leaves the mode and the harness out before the server info arrives', async () => {
-    state = { ...sessionState(), draftMode: null, draftHarness: null };
-    await actions.start('/work');
+  it('leaves the mode out before the server info arrives, and the harness when none is given', async () => {
+    state = { ...sessionState(), draftMode: null };
+    await actions.start('/work', null);
     assert.deepEqual(created, [{ cwd: '/work' }]);
-  });
-
-  it('starts it on the draft harness', async () => {
-    state = run([{ type: 'harness/changed', value: 'pi' }], sessionState());
-    await actions.start('/work/app');
-    assert.equal(created[0].harness, 'pi');
   });
 
   it('throws what the server refused with, and adopts nothing', async () => {
     createFails = new ApiError(429, 'too_many_sessions', 'full');
-    await assert.rejects(actions.start('/work'), createFails);
+    await assert.rejects(actions.start('/work', null), createFails);
     assert.deepEqual(log, []);
-  });
-});
-
-describe('session actions switchHarness', () => {
-  const unstarted = () =>
-    run(
-      [
-        {
-          type: 'stream/sessions',
-          sessions: [summary({ id: 'n1', cwd: '/work/app', started: false })],
-        },
-      ],
-      sessionState(),
-    );
-
-  it('starts a session in the same directory on the harness and remembers it', async () => {
-    state = unstarted();
-    assert.equal(await actions.switchHarness('n1', 'pi'), 'pi');
-    assert.deepEqual(
-      created.map(({ harness, cwd, resume }) => ({ harness, cwd, resume })),
-      [{ harness: 'pi', cwd: '/work/app', resume: undefined }],
-    );
-    assert.deepEqual(log, ['adopt new', 'remember pi']);
-  });
-
-  it('keeps the harness and remembers nothing when the server refuses', async () => {
-    state = unstarted();
-    createFails = new ApiError(429, 'too_many_sessions', 'full');
-    assert.equal(await actions.switchHarness('n1', 'pi'), null);
-    assert.deepEqual(log, ['fail full']);
-  });
-
-  it('leaves a session something was sent to on its harness', async () => {
-    assert.equal(await actions.switchHarness('s1', 'pi'), 'claude');
-    assert.deepEqual(created, []);
-    assert.deepEqual(log, []);
-  });
-
-  it('does nothing for a session it does not know', async () => {
-    assert.equal(await actions.switchHarness('gone', 'pi'), null);
-    assert.deepEqual(created, []);
   });
 });
 

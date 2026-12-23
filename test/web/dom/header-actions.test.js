@@ -328,7 +328,7 @@ describe('theme', () => {
     it(`names the home view ${heading} with the ${theme} theme`, () => {
       header.update(
         run([
-          { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
+          { type: 'info/loaded', info: INFO, preferredMode: null },
           { type: 'route/changed', value: { view: 'home' } },
           { type: 'theme/changed', value: theme },
         ]),

@@ -2,14 +2,12 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { summary } from '../helpers/wire-events.js';
-import { settle } from '../../helpers/wait.js';
 import { fakeEvent, one } from './dom.js';
 import { INFO, TWO_HARNESSES, run, sessionState, unstartedState } from './state.js';
 import {
-  answerHarness,
   calls,
   effortSelect,
-  harnessSelect,
+  harnessChip,
   header,
   meter,
   modelSelect,
@@ -31,10 +29,7 @@ describe('mode selector', () => {
   it('shows the mode of the live session, not the one new sessions start in', () => {
     const state = run(
       [{ type: 'stream/sessions', sessions: [summary({ permissionMode: 'default' })] }],
-      run(
-        [{ type: 'info/loaded', info: INFO, preferredMode: 'plan', preferredHarness: null }],
-        sessionState(),
-      ),
+      run([{ type: 'info/loaded', info: INFO, preferredMode: 'plan' }], sessionState()),
     );
     header.update(state);
     assert.equal(select().value, 'default');
@@ -47,7 +42,7 @@ describe('mode selector', () => {
 
   it('sets the mode of the next session from a session that is no longer live', () => {
     const history = run([
-      { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
+      { type: 'info/loaded', info: INFO, preferredMode: null },
       { type: 'route/changed', value: { view: 'session', id: 's9' } },
     ]);
     pick(history, 'plan');
@@ -55,9 +50,7 @@ describe('mode selector', () => {
   });
 
   it('is hidden on the home view and for a failed session', () => {
-    header.update(
-      run([{ type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null }]),
-    );
+    header.update(run([{ type: 'info/loaded', info: INFO, preferredMode: null }]));
     assert.equal(select().hidden, true);
     header.update(
       run([{ type: 'stream/sessions', sessions: [summary({ status: 'failed' })] }], sessionState()),
@@ -78,7 +71,7 @@ describe('mode selector', () => {
     it(name, () => {
       header.update(
         run([
-          { type: 'info/loaded', info: INFO, preferredMode: preferred, preferredHarness: null },
+          { type: 'info/loaded', info: INFO, preferredMode: preferred },
           { type: 'route/changed', value: { view: 'session', id: 's9' } },
         ]),
       );
@@ -149,7 +142,6 @@ describe('select icons', () => {
   it('puts the icon a theme may replace in front of each select, the select after it', () => {
     header.update(withSession({ model: 'claude-opus-5-5', effort: 'high' }));
     for (const [name, select] of /** @type {const} */ ([
-      ['harness', harnessSelect()],
       ['model', modelSelect()],
       ['effort', effortSelect()],
       ['mode', one(header.el, '[aria-label="Permission mode"]')],
@@ -164,7 +156,7 @@ describe('select icons', () => {
   });
 });
 
-describe('harness selector', () => {
+describe('harness chip', () => {
   /** @param {import('../../../src/web/js/lib/state.js').Action[]} actions */
   const withPi = (actions) => run([{ type: 'info/refreshed', info: TWO_HARNESSES }, ...actions]);
   const opened = (/** @type {string} */ sessionId) => ({
@@ -174,51 +166,39 @@ describe('harness selector', () => {
 
   it('is hidden while the server offers one harness', () => {
     header.update(unstartedState());
-    assert.equal(harnessSelect().hidden, true);
+    assert.equal(harnessChip().hidden, true);
   });
 
-  it('switches a session nothing was sent to over to the picked harness', async () => {
-    header.update(run([{ type: 'info/refreshed', info: TWO_HARNESSES }], unstartedState()));
-    assert.deepEqual([harnessSelect().hidden, harnessSelect().disabled], [false, false]);
-    assert.equal(harnessSelect().value, 'claude');
-    harnessSelect().value = 'pi';
-    harnessSelect().dispatchEvent(fakeEvent('change'));
-    await settle();
-    assert.deepEqual(calls, ['harness n1 pi']);
-  });
-
-  it('goes back to the harness in effect when the switch fails', async () => {
-    answerHarness(null);
-    header.update(run([{ type: 'info/refreshed', info: TWO_HARNESSES }], unstartedState()));
-    harnessSelect().value = 'pi';
-    harnessSelect().dispatchEvent(fakeEvent('change'));
-    await settle();
-    assert.equal(harnessSelect().value, 'claude');
-  });
-
-  it('shows the harness of a started session without letting it change', () => {
-    header.update(
+  /** @type {Record<string, [import('../../../src/web/js/lib/state.js').AppState, string]>} */
+  const shown = {
+    'a started session': [
       withPi([{ type: 'stream/sessions', sessions: [summary({ harness: 'pi' })] }, opened('s1')]),
-    );
-    assert.deepEqual(
-      [harnessSelect().hidden, harnessSelect().disabled, harnessSelect().value],
-      [false, true, 'pi'],
-    );
-  });
+      'pi',
+    ],
+    'a session nothing was sent to': [
+      run([{ type: 'info/refreshed', info: TWO_HARNESSES }], unstartedState()),
+      'Claude Code',
+    ],
+  };
+  for (const [name, [given, label]] of Object.entries(shown)) {
+    it(`names the harness of ${name}, which cannot change`, () => {
+      header.update(given);
+      assert.deepEqual(
+        [harnessChip().hidden, harnessChip().textContent, harnessChip().title],
+        [false, label, `Runs on ${label}`],
+      );
+    });
+  }
 
   /** @type {Record<string, import('../../../src/web/js/lib/state.js').Action[]>} */
   const hidden = {
     'the home view': [],
-    'a failed session': [
-      { type: 'stream/sessions', sessions: [summary({ status: 'failed' })] },
-      opened('s1'),
-    ],
-    'a past session': [opened('s9')],
+    'a past session whose harness is unknown': [opened('s9')],
   };
   for (const [name, actions] of Object.entries(hidden)) {
     it(`is hidden on ${name}`, () => {
       header.update(withPi(actions));
-      assert.equal(harnessSelect().hidden, true);
+      assert.equal(harnessChip().hidden, true);
     });
   }
 

@@ -1180,6 +1180,21 @@ textarea:disabled {
   --choice-icon: var(--icon-harness);
 }
 
+.harness-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.chip-icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  background-color: currentColor;
+  mask: var(--choice-icon) center / contain no-repeat;
+}
+
 .choice-icon-model {
   --choice-icon: var(--icon-model);
 }
@@ -1423,6 +1438,12 @@ textarea:disabled {
 .pulse-dot {
   background: var(--running);
   animation: pulse 1.2s var(--ease) infinite;
+}
+
+/* Extensions write notices of several lines, holding addresses wider than the transcript */
+.notice {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .notice-warn {

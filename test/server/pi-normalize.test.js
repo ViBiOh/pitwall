@@ -263,6 +263,11 @@ test('pi built in tools show as the cards of their kind, others as they come', (
         run_in_background: true,
       },
     },
+    'a question': {
+      call: { name: 'ask_user_question', arguments: { questions: [{ question: 'Which?' }] } },
+      name: 'AskUserQuestion',
+      input: { questions: [{ question: 'Which?' }] },
+    },
     'a subagent call without a task': {
       call: { name: 'subagent', arguments: { action: 'list' } },
       name: 'subagent',

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { pastSession, summary } from '../helpers/wire-events.js';
 import { all, fakeEvent, focused, installDom, one, pause } from './dom.js';
-import { INFO, run } from './state.js';
+import { INFO, TWO_HARNESSES, run } from './state.js';
 
 installDom();
 const { createApp } = await import('../../../src/web/js/ui/app.js');
@@ -58,7 +58,7 @@ beforeEach(() => {
   store = createStore(
     reducer,
     run([
-      { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
+      { type: 'info/loaded', info: INFO, preferredMode: null },
       {
         type: 'past/loaded',
         cwd: null,
@@ -210,6 +210,20 @@ describe('dialogs in the app', () => {
       app.handle('quickSwitch');
       assert.deepEqual(calls, [...closes, 'setSwitcher [true]'], name);
       await send(...closeAll);
+    }
+  });
+
+  it('opens the new session dialog to ask for a harness when the server offers several', async () => {
+    /** @type {Record<string, [typeof INFO, string[]]>} */
+    const cases = {
+      'one harness': [INFO, ['setPicker [false]', 'newSession []']],
+      'two harnesses': [TWO_HARNESSES, ['setPicker [true]']],
+    };
+    for (const [name, [info, want]] of Object.entries(cases)) {
+      await send({ type: 'info/refreshed', info });
+      calls.length = 0;
+      app.handle('newSession');
+      assert.deepEqual(calls, want, name);
     }
   });
 

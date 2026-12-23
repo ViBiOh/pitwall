@@ -1,7 +1,7 @@
 import { ICON_SMALL } from '../constants.js';
 import { MODE_HINTS, revealInvisible } from '../lib/format.js';
 import { filterChoices, indexOfTyped, isProjectSearch, pickerChoices } from '../lib/picker.js';
-import { knownDirectories, newSessionCwd, nextHarness } from '../lib/selectors.js';
+import { knownDirectories, newSessionCwd } from '../lib/selectors.js';
 import { withIcon } from './choice-select.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
@@ -13,13 +13,16 @@ import { createDialog } from './overlay.js';
 /** @typedef {import('../lib/state.js').AppState} AppState */
 /** @typedef {import('../lib/picker.js').Choice} Choice */
 /** @typedef {import('../../../protocol.js').PermissionMode} PermissionMode */
+/** @typedef {import('../../../protocol.js').HarnessInfo} HarnessInfo */
 
 const LIST_ID = 'picker-list';
 
 /**
+ * A session keeps its harness for its whole life, so when the server offers several, each new
+ * session asks for one and none is picked in advance.
  * @param {object} deps
  * @param {() => void} deps.onCancel
- * @param {(path: string) => Promise<string|null>} deps.onStart the server's complaint, or null once started
+ * @param {(path: string, harness: string|null) => Promise<string|null>} deps.onStart the server's complaint, or null once started; harness is null when the server offers one only
  * @param {(mode: PermissionMode) => void} deps.onMode
  */
 export function createPicker({ onCancel, onStart, onMode }) {
@@ -43,6 +46,15 @@ export function createPicker({ onCancel, onStart, onMode }) {
     role: 'listbox',
     'aria-label': 'Projects',
   });
+  const harnessSelect = /** @type {HTMLSelectElement} */ (
+    make('select', { class: 'mode-select', id: 'picker-harness', name: 'harness' })
+  );
+  const harnessField = make(
+    'label',
+    { class: 'field-label' },
+    'Harness',
+    withIcon('harness', harnessSelect),
+  );
   const hint = make('p', { class: 'picker-hint muted' });
   const modeSelect = createModeSelect({
     onChange: async (mode) => {
@@ -68,6 +80,7 @@ export function createPicker({ onCancel, onStart, onMode }) {
     onClose: onCancel,
     keepFocus: () => handedOff,
     children: [
+      harnessField,
       make(
         'label',
         { class: 'field-label', for: 'picker-path' },
@@ -91,12 +104,42 @@ export function createPicker({ onCancel, onStart, onMode }) {
   let active = -1;
   let listKey = '';
   let handedOff = false;
+  /** @type {HarnessInfo[]} */
+  let harnesses = [];
+  let harnessKey = '';
 
-  /** @param {string} message */
-  function fail(message) {
+  /**
+   * @param {string} message
+   * @param {HTMLElement} [field] where the person fixes it
+   */
+  function fail(message, field = input) {
     error.hidden = false;
     error.textContent = message;
-    input.focus();
+    field.focus();
+  }
+
+  function syncHarness() {
+    harnessField.hidden = harnesses.length < 2;
+    const chosen = harnesses.find((harness) => harness.id === harnessSelect.value);
+    const modes = chosen?.modes !== false;
+    modeField.hidden = !modes;
+    hint.hidden = !modes;
+  }
+
+  /** @param {HarnessInfo[]} offered */
+  function listHarnesses(offered) {
+    const key = offered.map((harness) => `${harness.id}\t${harness.label}`).join('\n');
+    if (key === harnessKey) {
+      return;
+    }
+    harnessKey = key;
+    harnesses = offered;
+    const picked = harnessSelect.value;
+    harnessSelect.replaceChildren(
+      make('option', { value: '', disabled: true }, 'Choose a harness'),
+      ...offered.map((harness) => make('option', { value: harness.id }, harness.label)),
+    );
+    harnessSelect.value = offered.some((harness) => harness.id === picked) ? picked : '';
   }
 
   async function start() {
@@ -105,13 +148,18 @@ export function createPicker({ onCancel, onStart, onMode }) {
       fail('Enter a directory');
       return;
     }
+    const harness = harnesses.length > 1 ? harnessSelect.value : null;
+    if (harness === '') {
+      fail('Choose a harness', harnessSelect);
+      return;
+    }
     if (busy.active) {
       return;
     }
     busy.begin();
     error.hidden = true;
     handedOff = true;
-    const complaint = await onStart(path);
+    const complaint = await onStart(path, harness);
     busy.end();
     if (complaint !== null) {
       handedOff = false;
@@ -211,11 +259,16 @@ export function createPicker({ onCancel, onStart, onMode }) {
     render(undefined);
   });
   cancel.addEventListener('click', () => onCancel());
+  harnessSelect.addEventListener('change', () => {
+    error.hidden = true;
+    syncHarness();
+  });
 
   /** @param {AppState} state */
   function open(state) {
     handedOff = false;
     error.hidden = true;
+    harnessSelect.value = '';
     const cwd = newSessionCwd(state);
     input.value = indexOfTyped([...listed.favorites, ...listed.recent], cwd) === -1 ? cwd : '';
     render(cwd);
@@ -238,9 +291,7 @@ export function createPicker({ onCancel, onStart, onMode }) {
           defaultCwd: info?.defaultCwd ?? '',
           known: knownDirectories(state),
         });
-        const modes = nextHarness(state)?.modes !== false;
-        modeField.hidden = !modes;
-        hint.hidden = !modes;
+        listHarnesses(state.info?.harnesses ?? []);
         modeSelect.update(state.info?.permissionModes ?? [], state.draftMode);
         hint.textContent = state.draftMode === null ? '' : (MODE_HINTS[state.draftMode] ?? '');
       }
@@ -248,6 +299,9 @@ export function createPicker({ onCancel, onStart, onMode }) {
         open(state);
       } else if (visible) {
         render(shown[active]?.path);
+      }
+      if (visible) {
+        syncHarness();
       }
     },
   };

@@ -4,7 +4,6 @@ export const STORAGE_KEYS = {
   folded: 'pitwall.folded',
   sidebarWidth: 'pitwall.sidebarWidth',
   mode: 'pitwall.mode',
-  harness: 'pitwall.harness',
   lastCwd: 'pitwall.lastCwd',
   name: 'pitwall.name',
   notify: 'pitwall.notify',

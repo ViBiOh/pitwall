@@ -63,6 +63,8 @@ const TOOL_CARDS = {
   find: (args) => ({ name: 'Glob', input: args }),
   ls: (args) => ({ name: 'LS', input: args }),
   subagent: subagentCard,
+  // The question tool of rpiv-ask-user-question takes the arguments of Claude Code's
+  ask_user_question: (args) => ({ name: 'AskUserQuestion', input: args }),
 };
 
 const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;

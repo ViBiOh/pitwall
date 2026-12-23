@@ -145,10 +145,7 @@ describe('session cards', () => {
     assert.deepEqual([details('p1'), details('p3')], [[], []]);
     const info = { ...INFO, harnesses: [CLAUDE_HARNESS, PI_HARNESS] };
     sidebar.update(
-      run(
-        [{ type: 'info/loaded', info, preferredMode: null, preferredHarness: null }],
-        stateWithSessions([], past),
-      ),
+      run([{ type: 'info/loaded', info, preferredMode: null }], stateWithSessions([], past)),
       0,
     );
     assert.deepEqual([details('p1'), details('p3')], [['pi'], ['Claude Code']]);
@@ -233,7 +230,6 @@ describe('sidebar structure', () => {
             type: 'info/loaded',
             info: { ...INFO, remote },
             preferredMode: null,
-            preferredHarness: null,
           },
         ]),
         0,

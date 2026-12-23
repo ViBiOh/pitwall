@@ -4,6 +4,7 @@ import {
   cleanupCap,
   hasModal,
   isBusy,
+  offersHarnesses,
   openOverlays,
   openSubject,
   openSummary,
@@ -46,7 +47,7 @@ import { createTranscriptView } from './transcript-view.js';
 /**
  * @typedef {object} Actions
  * @property {() => void} newSession    a session in the directory of the open or last used project
- * @property {(path: string) => Promise<string|null>} startIn  a session in a directory the server accepts, else its complaint
+ * @property {(path: string, harness: string|null) => Promise<string|null>} startIn  a session in a directory the server accepts, else its complaint; harness null leaves it to the server
  * @property {(cwd: string|null) => void} setFilter
  * @property {(show: boolean) => void} setShowArchived
  * @property {(item: PastSession, archived: boolean, force?: boolean) => void} archiveSession  archiving offers an undo
@@ -70,7 +71,6 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {(sessionId: string, taskId: string) => Promise<boolean>} stopTask  false when it failed, already told
  * @property {(sessionId: string, mode: PermissionMode) => Promise<{permissionMode: PermissionMode}|null>} setMode  the mode now in effect, null when the change failed
  * @property {(mode: PermissionMode) => void} setDraftMode
- * @property {(sessionId: string, harness: string) => Promise<string|null>} setHarness  starts the unstarted session over on that harness; the harness now in effect, null when the switch failed
  * @property {(sessionId: string, model: string) => Promise<{model: string}|null>} setModel  the model now in effect, null when the change failed
  * @property {(sessionId: string, effort: EffortLevel) => Promise<{effort: EffortLevel}|null>} setEffort  the level now in effect, null when the change failed
  * @property {(sessionId: string, requestId: string, body: DecisionBody) => Promise<boolean>} decide
@@ -142,7 +142,6 @@ export function createApp({ store, actions, root }) {
     onMenu: () => actions.setDrawer(true),
     onMode: actions.setMode,
     onDraftMode: actions.setDraftMode,
-    onHarness: actions.setHarness,
     onModel: actions.setModel,
     onEffort: actions.setEffort,
     onResume: actions.resume,
@@ -180,8 +179,8 @@ export function createApp({ store, actions, root }) {
   });
   const picker = createPicker({
     onCancel: () => actions.setPicker(false),
-    onStart: async (path) => {
-      const complaint = await actions.startIn(path);
+    onStart: async (path, harness) => {
+      const complaint = await actions.startIn(path, harness);
       if (complaint === null) {
         composer.focusWhenReady();
       }
@@ -433,6 +432,11 @@ export function createApp({ store, actions, root }) {
           pinned.trigger(command);
           break;
         case 'newSession':
+          // Only the new session dialog asks for the harness
+          if (offersHarnesses(state)) {
+            actions.setPicker(true);
+            break;
+          }
           actions.setPicker(false);
           actions.newSession();
           composer.focusWhenReady();

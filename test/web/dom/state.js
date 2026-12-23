@@ -54,7 +54,7 @@ export function run(actions, start = initialState) {
  */
 export function pendingState(requests) {
   return run([
-    { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
+    { type: 'info/loaded', info: INFO, preferredMode: null },
     { type: 'stream/sessions', sessions: [summary({ pending: requests.length })] },
     { type: 'route/changed', value: { view: 'session', id: 's1' } },
     {
@@ -85,7 +85,7 @@ export function listState({
   extra = [],
 }) {
   return run([
-    { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
+    { type: 'info/loaded', info: INFO, preferredMode: null },
     { type: 'stream/sessions', sessions },
     ...extra,
     {
@@ -107,7 +107,7 @@ export function listState({
 export function sessionState(extra = []) {
   return run(
     [
-      { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
+      { type: 'info/loaded', info: INFO, preferredMode: null },
       { type: 'stream/sessions', sessions: [summary()] },
       { type: 'route/changed', value: { view: 'session', id: 's1' } },
       ...extra,
@@ -122,7 +122,7 @@ export function sessionState(extra = []) {
  */
 export function unstartedState(extra = []) {
   return run([
-    { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
+    { type: 'info/loaded', info: INFO, preferredMode: null },
     {
       type: 'stream/sessions',
       sessions: [

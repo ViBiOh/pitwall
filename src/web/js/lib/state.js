@@ -64,7 +64,6 @@ export const POPOVERS = /** @type {const} */ (['tasks', 'mcp', 'terminal', 'comp
  * @property {Record<string, string>} lastEventIds
  * @property {Record<string, string>} drafts
  * @property {PermissionMode|null} draftMode mode for the next session, null before the server info arrives
- * @property {string|null} draftHarness harness id for the next session, null before the server info arrives
  * @property {string|null} lastCwd       directory of the session created last
  * @property {string|null} projectFilter sidebar filter, null for every project
  * @property {boolean} showArchived     list archived past sessions too
@@ -84,7 +83,7 @@ export const POPOVERS = /** @type {const} */ (['tasks', 'mcp', 'terminal', 'comp
  * @typedef {{type: 'boot/login', error: string|null}
  *   | {type: 'app/reset', error: string|null}
  *   | {type: 'boot/ready'}
- *   | {type: 'info/loaded', info: ServerInfo, preferredMode: string|null, preferredHarness: string|null}
+ *   | {type: 'info/loaded', info: ServerInfo, preferredMode: string|null}
  *   | {type: 'info/refreshed', info: ServerInfo}
  *   | {type: 'name/restored', value: string|null}
  *   | {type: 'connection/changed', value: Connection}
@@ -115,7 +114,6 @@ export const POPOVERS = /** @type {const} */ (['tasks', 'mcp', 'terminal', 'comp
  *   | {type: 'draft/dropped', keys: string[]}
  *   | {type: 'draft/moved', from: string, to: string}
  *   | {type: 'mode/changed', value: PermissionMode}
- *   | {type: 'harness/changed', value: string}
  *   | {type: 'cwd/changed', value: string|null}
  *   | {type: 'filter/changed', value: string|null}
  *   | {type: 'archived/changed', value: boolean}
@@ -161,7 +159,6 @@ export const initialState = {
   lastEventIds: {},
   drafts: {},
   draftMode: null,
-  draftHarness: null,
   lastCwd: null,
   projectFilter: null,
   showArchived: false,

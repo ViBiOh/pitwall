@@ -64,7 +64,7 @@ describe('row menu', () => {
     openMenu('s1');
     sidebar.update(
       run([
-        { type: 'info/loaded', info: INFO, preferredMode: null, preferredHarness: null },
+        { type: 'info/loaded', info: INFO, preferredMode: null },
         {
           type: 'past/loaded',
           cwd: null,

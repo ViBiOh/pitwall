@@ -90,6 +90,14 @@ function pastHarness(state) {
 
 /**
  * @param {AppState} state
+ * @returns {boolean} the server offers several harnesses, so each new session asks for one
+ */
+export function offersHarnesses(state) {
+  return (state.info?.harnesses.length ?? 0) > 1;
+}
+
+/**
+ * @param {AppState} state
  * @param {SessionSummary|undefined} summary undefined for the past session on screen
  * @returns {HarnessInfo|null} null before the server info arrives, or while the harness of a past
  * session is unknown
@@ -106,14 +114,6 @@ export function harnessOf(state, summary) {
  */
 export function agentLabel(state, summary) {
   return harnessOf(state, summary)?.label ?? 'the agent';
-}
-
-/**
- * @param {AppState} state
- * @returns {HarnessInfo|null} the harness the next new session runs on
- */
-export function nextHarness(state) {
-  return state.info?.harnesses.find((harness) => harness.id === state.draftHarness) ?? null;
 }
 
 /**

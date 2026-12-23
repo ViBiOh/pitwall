@@ -11,7 +11,7 @@ import {
   knownDirectories,
   listedSessions,
   newSessionCwd,
-  nextHarness,
+  offersHarnesses,
   offersCompact,
   openCwd,
   openOverlays,
@@ -351,9 +351,10 @@ describe('harnesses', () => {
     it(`names the agent of ${name}`, () => assert.equal(agentLabel(given, session), want));
   }
 
-  it('gives the harness the next session starts on', () => {
-    assert.equal(nextHarness(opened([], { draftHarness: 'pi' }))?.id, 'pi');
-    assert.equal(nextHarness(opened([], { draftHarness: 'gone' })), null);
+  it('asks for a harness only when the server offers several', () => {
+    assert.equal(offersHarnesses(opened([])), true);
+    assert.equal(offersHarnesses(state({ info: serverInfo() })), false);
+    assert.equal(offersHarnesses(state({ info: null })), false);
   });
 
   /** @type {Record<string, [AppState, string]>} */
