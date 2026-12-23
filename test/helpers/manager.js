@@ -1,7 +1,9 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createClaudeHarness } from '../../src/server/claude-harness.js';
+import { createClaudeHistory } from '../../src/server/claude-history.js';
 import { createHistory } from '../../src/server/history.js';
+import { claudeConfigDir } from '../../src/server/home.js';
 import { createPiHarness } from '../../src/server/pi-harness.js';
 import { createProjectRoot } from '../../src/server/project-root.js';
 import { createSessionManager } from '../../src/server/session-manager.js';
@@ -31,6 +33,7 @@ await mkdir(WORK_DIR);
  * @param {import('../../src/server/shell.js').CreateShellRunner} [options.createShell] a fake by default, so no test spawns a shell by accident
  * @param {number} [options.restoreSettleMs]
  * @param {number} [options.unstartedIdleMs]
+ * @param {ReturnType<typeof createRecordingLogger>} [options.logger] a new recording logger by default
  */
 export function setupManager({
   rootDir = ROOT_DIR,
@@ -43,11 +46,12 @@ export function setupManager({
   createShell,
   restoreSettleMs = 0,
   unstartedIdleMs,
+  logger = createRecordingLogger(),
 } = {}) {
   const fake = createFakeAgent(agentOptions);
   const fakePi = createFakePi();
   const shell = createFakeShell();
-  const { log, lines } = createRecordingLogger();
+  const { log, lines } = logger;
   let clock = 1_000;
   const now = givenNow ?? (() => (clock += 1));
   const stateDir = join(rootDir, 'state');
@@ -64,18 +68,38 @@ export function setupManager({
     ...config,
   };
   const root = createProjectRoot(rootDir);
-  const history = createHistory({ agent: fake.agent, root, now });
-  const manager = createSessionManager({
-    harnesses: [
-      createClaudeHarness({ agent: fake.agent, config: fullConfig, env, secrets: [SECRET], now }),
-      createPiHarness({
-        piPath: '/opt/pi/bin/pi',
-        env,
-        secrets: [SECRET],
-        now,
-        spawnPi: fakePi.spawnPi,
+  const harnesses = [
+    createClaudeHarness({
+      agent: fake.agent,
+      config: fullConfig,
+      env,
+      secrets: [SECRET],
+      now,
+      history: createClaudeHistory({
+        agent: fake.agent,
+        projectsDir: join(claudeConfigDir(env, fullConfig.home), 'projects'),
+        log,
       }),
-    ],
+    }),
+    // The home is the temp root, so pi history never reads the real ~/.pi
+    createPiHarness({
+      piPath: '/opt/pi/bin/pi',
+      env,
+      secrets: [SECRET],
+      home: rootDir,
+      stateDir,
+      now,
+      log,
+      spawnPi: fakePi.spawnPi,
+    }),
+  ];
+  const history = createHistory({
+    sources: harnesses.map((harness) => harness.history),
+    root,
+    now,
+  });
+  const manager = createSessionManager({
+    harnesses,
     config: fullConfig,
     env,
     history,

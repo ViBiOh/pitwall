@@ -18,18 +18,22 @@ import { shortId } from './text.js';
  * @param {string[]} deps.secrets never shown in the MCP panel
  * @param {() => number} deps.now
  * @param {import('./host-browser.js').OpenUrl | null} [deps.openUrl] opens MCP sign in pages on the host
+ * @param {import('./harness.js').HistorySource} deps.history
  * @returns {Harness}
  */
-export function createClaudeHarness({ agent, config, env, secrets, now, openUrl = null }) {
+export function createClaudeHarness({ agent, config, env, secrets, now, openUrl = null, history }) {
   return {
     info: {
       id: CLAUDE_HARNESS,
       label: 'Claude Code',
       modes: true,
-      history: true,
+      fork: true,
       compact: true,
       resumeCommand: 'claude --resume',
     },
+
+    history,
+    opensUnwritten: false,
 
     connect({ sessionId, resume, cwd, permissionMode, effort, broker, trace, scrub, log }) {
       const input = createInputQueue();
@@ -134,8 +138,5 @@ export function createClaudeHarness({ agent, config, env, secrets, now, openUrl 
         },
       };
     },
-
-    renameTranscript: (transcriptId, title, cwd) =>
-      agent.renameSession(transcriptId, title, { dir: cwd }),
   };
 }

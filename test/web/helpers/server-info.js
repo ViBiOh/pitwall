@@ -8,7 +8,7 @@ export const CLAUDE_HARNESS = {
   id: 'claude',
   label: 'Claude Code',
   modes: true,
-  history: true,
+  fork: true,
   compact: true,
   resumeCommand: 'claude --resume',
 };
@@ -18,7 +18,7 @@ export const PI_HARNESS = {
   id: 'pi',
   label: 'pi',
   modes: false,
-  history: false,
+  fork: false,
   compact: false,
   resumeCommand: 'pi --session',
 };

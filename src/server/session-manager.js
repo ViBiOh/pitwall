@@ -238,7 +238,7 @@ export function createSessionManager({
     changed();
   }
 
-  /** @param {{harness?: string, permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, title?: string | null, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  model is picked once the agent offers it, costUsd was spent before a restart, shown until the first turn ends; shell makes the prompt a `!` command; a resume of a harness without history takes cwd and title from the request, since the server does not read its transcripts */
+  /** @param {{harness?: string, permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string, title?: string | null, model?: string | null, effort?: EffortLevel | null, costUsd?: number | null}} request  model is picked once the agent offers it, costUsd was spent before a restart, shown until the first turn ends; shell makes the prompt a `!` command; a resume takes the harness, cwd and title of the past session, except a restored session that a harness opening unwritten sessions never answered, which takes them from the request */
   async function create({
     harness: harnessId,
     permissionMode,
@@ -255,18 +255,21 @@ export function createSessionManager({
   }) {
     // Refused before any history or directory read; the same checks run again after them
     assertOpen();
-    const harness = harnessOf(harnessId);
+    let harness = harnessOf(harnessId);
     assertStartable(resume);
     const release = resume ? claim(resume) : () => {};
     try {
       let title = requestTitle;
       let prefill = null;
       let sessionCwd = null;
-      if (resume && harness.info.history) {
-        const past = await history.requirePast(resume);
+      const past = resume ? await history.getPast(resume) : undefined;
+      if (past) {
+        harness = harnessOf(past.harness);
         title = past.title;
         sessionCwd = past.cwd;
-        prefill = await history.loadHistoryEvents(resume, past.cwd);
+        prefill = await history.loadHistoryEvents(past);
+      } else if (resume && !(harness.opensUnwritten && cwd !== undefined)) {
+        throw new DomainError('not_found', 'No such session');
       } else {
         sessionCwd = await root.resolve(cwd ?? config.cwd);
         if (sessionCwd === null) {

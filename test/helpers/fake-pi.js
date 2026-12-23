@@ -1,4 +1,6 @@
 import { EventEmitter } from 'node:events';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
 /** @typedef {Record<string, any>} PiRecord */
@@ -41,7 +43,6 @@ const defaultAnswers = () => ({
       },
     ],
   },
-  get_messages: { messages: [] },
   prompt: { disposition: 'started' },
   clear_queue: { steering: [], followUp: [] },
 });
@@ -181,4 +182,38 @@ export function createFakePi() {
     return /** @type {any} */ (proc.child);
   };
   return { spawnPi, processes, answers };
+}
+
+/** @param {string} home */
+export const piSessionsDir = (home) => join(home, '.pi', 'agent', 'sessions');
+
+/** @param {number} index */
+const entryId = (index) => index.toString(16).padStart(8, '0');
+
+/**
+ * Writes a session file laid out as pi writes it. Entries are chained by parentId in file order,
+ * unless they carry their own id and parentId.
+ * @param {string} sessionsDir
+ * @param {{id: string, cwd: string, timestamp?: string, entries?: PiRecord[]}} session
+ * @returns {Promise<string>} the path of the file
+ */
+export async function writePiSession(
+  sessionsDir,
+  { id, cwd, timestamp = '2026-01-02T03:04:05.000Z', entries = [] },
+) {
+  const dir = join(sessionsDir, `--${cwd.slice(1).replaceAll('/', '-')}--`);
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, `${timestamp.replaceAll(/[:.]/g, '-')}_${id}.jsonl`);
+  const lines = [
+    { type: 'session', version: 3, id, timestamp, cwd },
+    ...entries.map((entry, i) => ({
+      type: 'message',
+      id: entryId(i + 1),
+      parentId: i === 0 ? null : entryId(i),
+      timestamp,
+      ...entry,
+    })),
+  ];
+  await writeFile(path, lines.map((line) => `${JSON.stringify(line)}\n`).join(''));
+  return path;
 }

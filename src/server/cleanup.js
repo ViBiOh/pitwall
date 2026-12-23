@@ -5,7 +5,6 @@ import {
   RECENT_MS,
 } from './constants.js';
 import { DomainError, errorMessage } from './errors.js';
-import { removeLeftovers } from './leftovers.js';
 
 /** @typedef {import('../protocol.js').PastSession} PastSession */
 /** @typedef {import('../protocol.js').CleanupBody} CleanupBody */
@@ -15,15 +14,13 @@ const sessionsOf = (count) => `${count} ${count === 1 ? 'session' : 'sessions'}`
 
 /**
  * @param {object} deps
- * @param {import('./sdk.js').Agent} deps.agent
  * @param {ReturnType<typeof import('./history.js').createHistory>} deps.history
  * @param {() => Set<string>} deps.liveIds
  * @param {(sessionId: string) => () => void} deps.lock claims a past session for the duration of one change, or throws
  * @param {() => void} deps.onChange called after anything changed, so that clients reload
  * @param {import('./log.js').Logger} deps.log
- * @param {string} deps.projectsDir where Claude Code keeps its transcripts
  */
-export function createCleanup({ agent, history, liveIds, lock, onChange, log, projectsDir }) {
+export function createCleanup({ history, liveIds, lock, onChange, log }) {
   /**
    * A session that changed in the last minutes may be open in a terminal, where deleting or
    * archiving it would pull it out from under the user, so only an explicit force goes on.
@@ -55,41 +52,14 @@ export function createCleanup({ agent, history, liveIds, lock, onChange, log, pr
     }
   }
 
-  /** @param {PastSession} session */
-  async function destroy(session) {
-    const options = { dir: session.cwd };
-    try {
-      await agent.deleteSession(session.id, options);
-    } catch (err) {
-      if (await agent.getSessionInfo(session.id, options)) {
-        throw err;
-      }
-      try {
-        const removed = await removeLeftovers(projectsDir, session.id);
-        log.warn(
-          `deleted session ${session.id}, but Claude Code could not remove all of it (${errorMessage(err)}); removed ${removed.length} leftover ${removed.length === 1 ? 'directory' : 'directories'}`,
-        );
-      } catch (leftoversErr) {
-        log.warn(
-          `deleted session ${session.id}, but Claude Code could not remove all of it (${errorMessage(err)}) and the leftovers stay (${errorMessage(leftoversErr)})`,
-        );
-      }
-    }
-  }
-
   /**
    * @param {'archive' | 'unarchive' | 'delete'} action
    * @param {PastSession} session
    */
   function perform(action, session) {
-    const options = { dir: session.cwd };
-    if (action === 'archive') {
-      return agent.archiveSession(session.id, options);
-    }
-    if (action === 'unarchive') {
-      return agent.unarchiveSession(session.id, options);
-    }
-    return destroy(session);
+    return action === 'delete'
+      ? history.remove(session)
+      : history.archive(session, action === 'archive');
   }
 
   /**
@@ -123,7 +93,7 @@ export function createCleanup({ agent, history, liveIds, lock, onChange, log, pr
       const release = lock(sessionId);
       try {
         const session = await history.requirePast(sessionId);
-        await agent.renameSession(sessionId, title, { dir: session.cwd });
+        await history.rename(session, title);
       } finally {
         release();
       }

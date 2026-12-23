@@ -16,41 +16,68 @@ import {
 } from './constants.js';
 import { DomainError } from './errors.js';
 import { EventLog } from './event-log.js';
-import { decodeCanonicalBase64, matchesSignature } from './images.js';
-import { createNormalizer, inlineImages } from './normalize.js';
+import { decodeCanonicalBase64, isImageMediaType, matchesSignature } from './images.js';
 
-/** @typedef {import('./sdk.js').Agent} Agent */
 /** @typedef {typeof import('./project-root.js').createProjectRoot} CreateProjectRoot */
+/** @typedef {import('./harness.js').HistorySource} HistorySource */
+/** @typedef {import('./harness.js').SessionRow} SessionRow */
 /** @typedef {import('../protocol.js').PastSession} PastSession */
 /** @typedef {import('../protocol.js').ArchivedFilter} ArchivedFilter */
-/** @typedef {Awaited<ReturnType<Agent['listSessions']>>[number]} SessionInfo */
 /** @typedef {{events: import('../protocol.js').SessionEvent[], trimmed: boolean}} HistoryEvents */
+/** @typedef {{harness: string, id: string, cwd: string}} Transcript  a session of one harness, in its real directory */
 
 /**
- * @param {SessionInfo} info
+ * @param {SessionRow} row
  * @param {string} cwd
  * @param {number} now
  * @returns {PastSession}
  */
-function toPast(info, cwd, now) {
+function toPast(row, cwd, now) {
   return {
-    id: info.sessionId,
+    id: row.sessionId,
+    harness: row.harness,
     cwd,
-    title: info.customTitle || info.summary || info.firstPrompt || UNTITLED_SESSION,
-    lastModified: info.lastModified,
-    createdAt: info.createdAt ?? null,
-    gitBranch: info.gitBranch ?? null,
-    recentlyActive: now - info.lastModified < RECENT_MS,
-    archived: info.archived === true,
+    title: row.title || UNTITLED_SESSION,
+    lastModified: row.lastModified,
+    createdAt: row.createdAt,
+    gitBranch: row.gitBranch,
+    recentlyActive: now - row.lastModified < RECENT_MS,
+    archived: row.archived,
   };
 }
 
 /**
  * @param {ArchivedFilter} filter
- * @param {SessionInfo} info
+ * @param {SessionRow} row
  */
-const matchesArchived = (filter, info) =>
-  filter === 'include' || (filter === 'only') === (info.archived === true);
+const matchesArchived = (filter, row) =>
+  filter === 'include' || (filter === 'only') === row.archived;
+
+/**
+ * Lists that are each newest first, merged newest first. Each list keeps its own order, and on a
+ * tie the earlier list goes first.
+ * @param {SessionRow[][]} lists
+ * @returns {SessionRow[]}
+ */
+function mergeNewest(lists) {
+  const heads = lists.map(() => 0);
+  /** @type {SessionRow[]} */
+  const merged = [];
+  for (;;) {
+    let pick = -1;
+    for (const [index, list] of lists.entries()) {
+      const head = list[heads[index]];
+      if (head && (pick === -1 || head.lastModified > lists[pick][heads[pick]].lastModified)) {
+        pick = index;
+      }
+    }
+    if (pick === -1) {
+      return merged;
+    }
+    merged.push(lists[pick][heads[pick]]);
+    heads[pick] += 1;
+  }
+}
 
 /**
  * Concurrent callers for one key get the promise of the read already running.
@@ -70,36 +97,65 @@ function shareInFlight(running, key, start) {
   return started;
 }
 
+/** @param {Transcript} transcript */
+const keyOf = ({ harness, id, cwd }) => `${harness}\0${id}\0${cwd}`;
+
 /**
- * @param {{agent: Agent, root: ReturnType<CreateProjectRoot>, now?: () => number}} deps
+ * The past sessions of every harness, as one list.
+ * @param {{sources: HistorySource[], root: ReturnType<CreateProjectRoot>, now?: () => number}} deps
  */
-export function createHistory({ agent, root, now = Date.now }) {
+export function createHistory({ sources, root, now = Date.now }) {
+  const byHarness = new Map(sources.map((source) => [source.harness, source]));
   /** @type {{at: number, dirs: string[]} | null} */
   let projectsCache = null;
   let projectsGeneration = 0;
   /** @type {Map<string, Promise<HistoryEvents>>} */
   const loading = new Map();
-  /** @type {Map<string, ReturnType<Agent['getSessionMessages']>>} */
+  /** @type {Map<string, Promise<unknown[]>>} */
   const readingMessages = new Map();
   /** @type {(() => void)[]} */
   const loadQueue = [];
   let loadsRunning = 0;
 
+  /** @param {string} harness */
+  function sourceOf(harness) {
+    const source = byHarness.get(harness);
+    if (!source) {
+      throw new DomainError('not_found', 'No such session');
+    }
+    return source;
+  }
+
+  /**
+   * The newest `limit` sessions of every source, merged.
+   * @param {{dir?: string}} options
+   * @param {number} limit
+   * @returns {Promise<{rows: SessionRow[], complete: boolean}>} complete when no source had more
+   */
+  async function newest(options, limit) {
+    const lists = await Promise.all(sources.map((source) => source.list({ ...options, limit })));
+    return {
+      rows: mergeNewest(lists).slice(0, limit),
+      complete: lists.every((list) => list.length < limit),
+    };
+  }
+
   /**
    * Rows come in batches so that rows filtered out never shorten a page. Every call lists again
-   * from `offset` and the batch doubles each time, because Claude Code reads every row before
-   * the offset: asking for the next slice instead would cost more with each call.
-   * @param {Parameters<Agent['listSessions']>[0]} options
+   * from the newest and the batch doubles each time, because Claude Code reads every row before
+   * the offset anyway, and the sources can only be merged from their newest row.
+   * @param {{dir?: string}} options
    * @param {number} offset
    * @param {number} firstBatch
-   * @returns {AsyncGenerator<SessionInfo>}
+   * @returns {AsyncGenerator<SessionRow>}
    */
   async function* rows(options, offset, firstBatch) {
     let seen = 0;
     for (let size = firstBatch; ; size *= 2) {
-      const batch = await agent.listSessions({ ...options, limit: size, offset });
+      const { rows: listed, complete } = await newest(options, offset + size);
+      const batch = listed.slice(offset);
       yield* batch.slice(seen);
-      if (batch.length < size) {
+      if (complete) {
         return;
       }
       seen = batch.length;
@@ -125,14 +181,13 @@ export function createHistory({ agent, root, now = Date.now }) {
 
   /**
    * Concurrent image requests for one session share a single transcript read.
-   * @param {string} sessionId
-   * @param {string} dir
+   * @param {Transcript} transcript
    */
-  function readMessages(sessionId, dir) {
-    return shareInFlight(readingMessages, `${sessionId}\0${dir}`, async () => {
+  function readMessages(transcript) {
+    return shareInFlight(readingMessages, keyOf(transcript), async () => {
       const release = await acquireLoad();
       try {
-        return await agent.getSessionMessages(sessionId, { dir });
+        return await sourceOf(transcript.harness).read(transcript.id, transcript.cwd);
       } finally {
         release();
       }
@@ -140,33 +195,22 @@ export function createHistory({ agent, root, now = Date.now }) {
   }
 
   /**
-   * @param {string} sessionId
-   * @param {string} dir
+   * @param {Transcript} transcript
    * @returns {Promise<HistoryEvents>}
    */
-  async function readHistoryEvents(sessionId, dir) {
+  async function readHistoryEvents(transcript) {
+    const source = sourceOf(transcript.harness);
     const release = await acquireLoad();
     try {
-      const messages = await agent.getSessionMessages(sessionId, { dir });
-      const normalizer = createNormalizer({ mode: 'history' });
+      const messages = await source.read(transcript.id, transcript.cwd);
       const log = new EventLog({
         maxEvents: EVENT_LOG_MAX_EVENTS,
         maxBytes: EVENT_LOG_MAX_BYTES,
         now: () => 0,
       });
-      for (const message of messages.slice(-HISTORY_MAX_MESSAGES)) {
-        if (message.type === 'system') {
-          continue;
-        }
-        // Whole, as it carries fields SessionMessage does not declare, which tell a typed prompt
-        // from a message the SDK injected
-        const outputs = normalizer.push(
-          /** @type {import('./normalize.js').ApiMessage} */ (message),
-        );
-        for (const output of outputs) {
-          if (output.kind === 'event') {
-            log.append(output.event);
-          }
+      for (const output of source.outputs(messages.slice(-HISTORY_MAX_MESSAGES))) {
+        if (output.kind === 'event') {
+          log.append(output.event);
         }
       }
       return {
@@ -195,7 +239,7 @@ export function createHistory({ agent, root, now = Date.now }) {
     const dir = await resolveProject(cwd);
     return {
       resolveDir: root.resolver(),
-      options: dir === undefined ? {} : { dir, includeWorktrees: false },
+      options: dir === undefined ? {} : { dir },
     };
   }
 
@@ -207,13 +251,15 @@ export function createHistory({ agent, root, now = Date.now }) {
    * directory is gone or outside the root
    */
   async function getPast(sessionId) {
-    const found = await agent.getSessionInfo(sessionId);
-    const real = found?.cwd ? await root.resolve(found.cwd) : null;
-    if (real === null) {
-      return undefined;
+    for (const source of sources) {
+      const found = await source.info(sessionId);
+      const real = found?.cwd ? await root.resolve(found.cwd) : null;
+      const row = real === null ? undefined : await source.info(sessionId, real);
+      if (real !== null && row) {
+        return toPast(row, real, now());
+      }
     }
-    const info = await agent.getSessionInfo(sessionId, { dir: real });
-    return info ? toPast(info, real, now()) : undefined;
+    return undefined;
   }
 
   /**
@@ -245,21 +291,20 @@ export function createHistory({ agent, root, now = Date.now }) {
       const sessions = [];
       let examined = 0;
       let hasMore = false;
-      for await (const info of rows(options, offset, limit + 1 + exclude.size)) {
+      for await (const row of rows(options, offset, limit + 1 + exclude.size)) {
         if (examined === HISTORY_MAX_SCAN) {
           hasMore = true;
           break;
         }
-        const skipped =
-          exclude.has(info.sessionId) || !info.cwd || !matchesArchived(archived, info);
-        const real = skipped ? null : await resolveDir(/** @type {string} */ (info.cwd));
+        const skipped = exclude.has(row.sessionId) || !row.cwd || !matchesArchived(archived, row);
+        const real = skipped ? null : await resolveDir(/** @type {string} */ (row.cwd));
         if (real !== null && sessions.length === limit) {
           hasMore = true;
           break;
         }
         examined += 1;
         if (real !== null) {
-          sessions.push(toPast(info, real, now()));
+          sessions.push(toPast(row, real, now()));
         }
       }
       return { sessions, hasMore, nextOffset: offset + examined };
@@ -278,20 +323,20 @@ export function createHistory({ agent, root, now = Date.now }) {
       /** @type {PastSession[]} */
       const found = [];
       let examined = 0;
-      for await (const info of rows(options, 0, CLEANUP_BATCH_SIZE)) {
+      for await (const row of rows(options, 0, CLEANUP_BATCH_SIZE)) {
         if (examined === CLEANUP_MAX_SCAN || found.length === limit) {
           break;
         }
         examined += 1;
         const skipped =
-          exclude.has(info.sessionId) ||
-          !info.cwd ||
-          !matchesArchived(archived, info) ||
-          now() - info.lastModified < RECENT_MS ||
-          (olderThanDays > 0 && info.lastModified >= cutoff);
-        const real = skipped ? null : await resolveDir(/** @type {string} */ (info.cwd));
+          exclude.has(row.sessionId) ||
+          !row.cwd ||
+          !matchesArchived(archived, row) ||
+          now() - row.lastModified < RECENT_MS ||
+          (olderThanDays > 0 && row.lastModified >= cutoff);
+        const real = skipped ? null : await resolveDir(/** @type {string} */ (row.cwd));
         if (real !== null) {
-          found.push(toPast(info, real, now()));
+          found.push(toPast(row, real, now()));
         }
       }
       return found;
@@ -299,42 +344,56 @@ export function createHistory({ agent, root, now = Date.now }) {
 
     /**
      * The source is only read, so a live or a recently active session can be forked.
-     * @param {string} sessionId the transcript to copy
-     * @param {string} dir its real directory
+     * @param {Transcript} transcript the transcript to copy
      * @param {string} upToMessageId the last message the copy keeps
      * @returns {Promise<string>} the id of the new session
      */
-    async fork(sessionId, dir, upToMessageId) {
-      const forked = await agent.forkSession(sessionId, { dir, upToMessageId });
-      return forked.sessionId;
+    async fork(transcript, upToMessageId) {
+      const { fork } = sourceOf(transcript.harness);
+      if (!fork) {
+        throw new DomainError('bad_request', 'Sessions of this agent cannot be forked');
+      }
+      return fork(transcript.id, transcript.cwd, upToMessageId);
     },
+
+    /**
+     * @param {PastSession} session
+     * @param {boolean} archived false unarchives
+     */
+    archive: (session, archived) =>
+      sourceOf(session.harness).archive(session.id, session.cwd, archived),
+
+    /** @param {PastSession} session */
+    remove: (session) => sourceOf(session.harness).remove(session.id, session.cwd),
+
+    /**
+     * @param {Transcript} transcript
+     * @param {string} title
+     */
+    rename: (transcript, title) =>
+      sourceOf(transcript.harness).rename(transcript.id, title, transcript.cwd),
 
     /**
      * Concurrent callers for one session share a single read, and at most
      * MAX_CONCURRENT_HISTORY_LOADS reads run at once. The result is shared: callers copy, never edit.
-     * @param {string} sessionId
-     * @param {string} dir the real path that getPast returned for this session
+     * @param {Transcript} transcript
      * @returns {Promise<HistoryEvents>}
      */
-    loadHistoryEvents(sessionId, dir) {
-      return shareInFlight(loading, `${sessionId}\0${dir}`, () =>
-        readHistoryEvents(sessionId, dir),
-      );
+    loadHistoryEvents(transcript) {
+      return shareInFlight(loading, keyOf(transcript), () => readHistoryEvents(transcript));
     },
 
     /**
      * Checked like an upload, since the transcript is a file anyone with the user's rights can edit.
-     * @param {string} sessionId
-     * @param {string} dir the real path of the session directory
+     * @param {Transcript} transcript
      * @param {string} uuid of the user message
      * @param {number} index position among the images of that message
      * @returns {Promise<{mediaType: import('../protocol.js').ImageMediaType, bytes: Buffer} | null>}
      */
-    async loadImage(sessionId, dir, uuid, index) {
-      const messages = await readMessages(sessionId, dir);
-      const message = messages.find((entry) => entry.type === 'user' && entry.uuid === uuid);
-      const image = message ? inlineImages(message.message)[index] : undefined;
-      if (!image) {
+    async loadImage(transcript, uuid, index) {
+      const messages = await readMessages(transcript);
+      const image = sourceOf(transcript.harness).image(messages, uuid, index);
+      if (!image || !isImageMediaType(image.mediaType)) {
         return null;
       }
       const bytes = decodeCanonicalBase64(image.data);
@@ -363,10 +422,10 @@ export function createHistory({ agent, root, now = Date.now }) {
       let cached = projectsCache;
       if (!cached || now() - cached.at >= RECENT_PROJECTS_CACHE_MS) {
         const generation = projectsGeneration;
-        const found = await agent.listSessions({ limit: PROJECT_SCAN_SESSIONS });
+        const { rows: found } = await newest({}, PROJECT_SCAN_SESSIONS);
         const resolveDir = root.resolver();
         const dirs = await Promise.all(
-          [...new Set(found.flatMap((info) => (info.cwd ? [info.cwd] : [])))].map(resolveDir),
+          [...new Set(found.flatMap((row) => (row.cwd ? [row.cwd] : [])))].map(resolveDir),
         );
         cached = {
           at: now(),

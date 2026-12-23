@@ -365,13 +365,13 @@ export function createSidebar({
             const session = live.get(key);
             return session
               ? liveSignature(session, state, selected, now)
-              : pastSignature(/** @type {PastSession} */ (past.get(key)), selected, now);
+              : pastSignature(/** @type {PastSession} */ (past.get(key)), state, selected, now);
           },
           (key) => {
             const session = live.get(key);
             return session
               ? rows.liveRow(session, state, selected, now)
-              : rows.pastRow(/** @type {PastSession} */ (past.get(key)), selected, now);
+              : rows.pastRow(/** @type {PastSession} */ (past.get(key)), state, selected, now);
           },
         );
       }

@@ -5,6 +5,36 @@ import { renderMd } from './md.js';
 let questionCounter = 0;
 
 /**
+ * The free text field, which a question without options asks for alone.
+ * @param {Record<string, unknown>} data
+ * @param {string} question
+ * @param {boolean} alone
+ * @param {number} [maxChars]
+ * @returns {HTMLInputElement|HTMLTextAreaElement|null}
+ */
+function freeTextField(data, question, alone, maxChars) {
+  if (data.freeText === false) {
+    return null;
+  }
+  const fallback = alone ? '' : 'Other…';
+  const attributes = {
+    placeholder: typeof data.placeholder === 'string' ? data.placeholder : fallback,
+    'aria-label': alone ? `Answer for ${question}` : `Other answer for ${question}`,
+    maxlength: maxChars,
+    autocomplete: 'off',
+  };
+  const field = /** @type {HTMLInputElement|HTMLTextAreaElement} */ (
+    data.multiline === true
+      ? make('textarea', { ...attributes, rows: 8 })
+      : make('input', { ...attributes, type: 'text' })
+  );
+  if (typeof data.prefill === 'string') {
+    field.value = data.prefill;
+  }
+  return field;
+}
+
+/**
  * @param {unknown} raw
  * @param {() => void} onChange
  * @param {number} [maxChars] longest answer the server accepts
@@ -20,19 +50,11 @@ export function buildQuestion(raw, onChange, maxChars) {
     (option) => typeof option === 'object' && option !== null,
   );
   const group = `question-${questionCounter++}`;
-  const other = /** @type {HTMLInputElement} */ (
-    make('input', {
-      type: 'text',
-      placeholder: 'Other…',
-      'aria-label': `Other answer for ${question}`,
-      maxlength: maxChars,
-      autocomplete: 'off',
-    })
-  );
+  const other = freeTextField(data, question, options.length === 0, maxChars);
 
   /** @type {HTMLInputElement[]} */
   const inputs = [];
-  other.addEventListener('input', () => {
+  other?.addEventListener('input', () => {
     if (!multi && other.value.trim() !== '') {
       for (const input of inputs) {
         input.checked = false;
@@ -49,7 +71,7 @@ export function buildQuestion(raw, onChange, maxChars) {
       })
     );
     input.addEventListener('change', () => {
-      if (!multi && input.checked) {
+      if (!multi && input.checked && other) {
         other.value = '';
       }
       onChange();
@@ -78,7 +100,10 @@ export function buildQuestion(raw, onChange, maxChars) {
     { class: 'question', role: 'group', 'aria-label': question },
     data.header ? make('span', { class: 'chip' }, revealInvisible(String(data.header))) : null,
     make('p', { class: 'question-text' }, revealInvisible(question)),
-    make('div', { class: 'options' }, tiles),
+    typeof data.detail === 'string'
+      ? make('p', { class: 'question-detail' }, revealInvisible(data.detail))
+      : null,
+    tiles.length > 0 ? make('div', { class: 'options' }, tiles) : null,
     other,
   );
 
@@ -87,7 +112,10 @@ export function buildQuestion(raw, onChange, maxChars) {
     question,
     answer() {
       const labels = inputs.filter((input) => input.checked).map((input) => input.value);
-      const free = other.value.trim();
+      const free = other?.value.trim() ?? '';
+      if (free !== '' && data.multiline === true) {
+        return /** @type {HTMLTextAreaElement} */ (other).value;
+      }
       if (free !== '') {
         return multi ? [...labels, free].join(', ') : free;
       }

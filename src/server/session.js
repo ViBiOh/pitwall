@@ -195,7 +195,6 @@ export class LiveSession {
     for (const event of prefill?.events ?? []) {
       this.#log.append(event);
     }
-    // A harness without history brings the transcript of a resume, and this notice after it
     if (prefill) {
       this.#log.append({ type: 'notice', level: 'info', text: 'Resumed session' });
     }
@@ -238,6 +237,11 @@ export class LiveSession {
     if (this.#closing) {
       throw new DomainError('not_live', 'Session is closed');
     }
+  }
+
+  /** @returns {string} the id of the harness the session runs on */
+  get harness() {
+    return this.#harness.info.id;
   }
 
   /** @returns {string} the id of the transcript file the agent writes */
@@ -429,7 +433,7 @@ export class LiveSession {
     if (!this.#failed && this.#connection.canRename) {
       await this.#connection.rename(title, this.transcriptId);
     } else {
-      await this.#harness.renameTranscript(this.transcriptId, title, this.cwd);
+      await this.#harness.history.rename(this.transcriptId, title, this.cwd);
     }
     this.#title = title;
     this.#titled = true;

@@ -10,6 +10,7 @@ import { createPermissionBroker } from '../../src/server/permission-broker.js';
  * @typedef {object} LooseBroker
  * @property {(name: string, input: Record<string, unknown>, opts: object) => Promise<any>} canUseTool
  * @property {(request: object, opts: {signal: AbortSignal}) => Promise<any>} onElicitation
+ * @property {(question: object) => Promise<Record<string, string> | null>} ask
  * @property {(input: object, toolUseId: string | undefined, opts: {signal: AbortSignal}) => Promise<any>} onPermissionDenied
  * @property {(input: object) => Promise<any>} onPreToolUse
  * @property {(requestId: string, body: object) => void} decide
@@ -169,6 +170,39 @@ test('question requests merge answers into updatedInput', async () => {
   });
   const result = await pending;
   assert.deepEqual(result.updatedInput, { ...input, answers: { 'Which DB?': 'pg' } });
+});
+
+test('ask puts a question without a tool call, and answers it or gives up', async () => {
+  const questions = [{ question: 'Pick one', options: [{ label: 'a' }], freeText: false }];
+  const asked = { toolName: 'pi extension', title: 'A pi extension has a question', label: 'Pick' };
+  const answered = setup();
+  const pending = answered.broker.ask({ ...asked, questions });
+  const [request] = answered.events;
+  assert.deepEqual(
+    [request.kind, request.toolName, request.title, request.input, request.canAlwaysAllow],
+    ['question', 'pi extension', 'A pi extension has a question', { questions }, false],
+  );
+  assert.equal(answered.broker.oldestPending(), 'Pick');
+  answered.broker.decide(request.requestId, { ...ALLOW_ONCE, answers: { 'Pick one': 'a' } });
+  assert.deepEqual(await pending, { 'Pick one': 'a' });
+
+  const skipped = setup();
+  const skip = skipped.broker.ask({ ...asked, questions });
+  skipped.broker.decide(requestIdOf(skipped.events), { decision: 'deny', scope: 'once' });
+  assert.equal(await skip, null);
+
+  const expired = setup();
+  const controller = new AbortController();
+  const expiring = expired.broker.ask({ ...asked, questions, signal: controller.signal });
+  controller.abort();
+  assert.equal(await expiring, null);
+  assert.equal(expired.broker.pendingCount(), 0);
+  assert.equal(expired.events.at(-1)?.decision, 'cancelled');
+
+  const oversized = setup();
+  const big = [{ question: 'x'.repeat(1_000_000), options: [] }];
+  assert.equal(await oversized.broker.ask({ ...asked, questions: big }), null);
+  assert.equal(oversized.events[0].type, 'notice');
 });
 
 test('question answers are validated against the request', () => {

@@ -87,16 +87,31 @@ function contextGauge(usage) {
 
 /**
  * @param {PastSession} item
+ * @param {AppState} state
+ * @returns {string|null} the agent the session ran on, named only when the server offers several
+ */
+function pastAgent(item, state) {
+  const harnesses = state.info?.harnesses ?? [];
+  if (harnesses.length < 2) {
+    return null;
+  }
+  return harnesses.find((harness) => harness.id === item.harness)?.label ?? item.harness;
+}
+
+/**
+ * @param {PastSession} item
+ * @param {string|null} agent
  * @returns {HTMLElement[]}
  */
-function pastDetails(item) {
-  if (!item.archived && item.gitBranch === null) {
+function pastDetails(item, agent) {
+  if (!item.archived && item.gitBranch === null && agent === null) {
     return [];
   }
   return [
     make(
       'span',
       { class: 'card-meta' },
+      agent === null ? null : make('span', { class: 'chip' }, revealInvisible(agent)),
       item.archived ? make('span', { class: 'chip' }, 'archived') : null,
       branchLabel(item.gitBranch),
     ),
@@ -143,13 +158,15 @@ export function liveSignature(session, state, selected, now) {
 
 /**
  * @param {PastSession} item
+ * @param {AppState} state
  * @param {string|null} selected
  * @param {number} now
  * @returns {string}
  */
-export function pastSignature(item, selected, now) {
+export function pastSignature(item, state, selected, now) {
   return [
     item.title,
+    pastAgent(item, state),
     relativeTime(item.lastModified, now),
     item.gitBranch,
     item.archived,
@@ -229,10 +246,11 @@ export function createRows({ onOpen, menuTrigger }) {
 
   /**
    * @param {PastSession} item
+   * @param {AppState} state
    * @param {string|null} selected
    * @param {number} now
    */
-  function pastRow(item, selected, now) {
+  function pastRow(item, state, selected, now) {
     return make(
       'li',
       { class: item.archived ? 'session-row is-archived' : 'session-row' },
@@ -255,7 +273,7 @@ export function createRows({ onOpen, menuTrigger }) {
           ),
           make('span', { class: 'row-meta' }, relativeTime(item.lastModified, now)),
         ),
-        ...pastDetails(item),
+        ...pastDetails(item, pastAgent(item, state)),
       ),
       menuTrigger(item.id, item.title, item),
     );

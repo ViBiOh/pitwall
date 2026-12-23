@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { CLAUDE_HARNESS, PI_HARNESS } from '../helpers/server-info.js';
 import { pastSession, summary } from '../helpers/wire-events.js';
 import { all, fakeEvent, focused, one } from './dom.js';
 import { INFO, listState, run } from './state.js';
@@ -136,6 +137,21 @@ describe('session cards', () => {
       showCards(MODELS);
       assert.deepEqual(details(sessionId), wanted, name);
     }
+  });
+
+  it('names the agent of a past card only when the server offers several', () => {
+    const past = [pastSession({ id: 'p1', harness: 'pi' }), pastSession({ id: 'p3' })];
+    sidebar.update(stateWithSessions([], past), 0);
+    assert.deepEqual([details('p1'), details('p3')], [[], []]);
+    const info = { ...INFO, harnesses: [CLAUDE_HARNESS, PI_HARNESS] };
+    sidebar.update(
+      run(
+        [{ type: 'info/loaded', info, preferredMode: null, preferredHarness: null }],
+        stateWithSessions([], past),
+      ),
+      0,
+    );
+    assert.deepEqual([details('p1'), details('p3')], [['pi'], ['Claude Code']]);
   });
 
   it('gives the full title of each card as a tooltip, invisible characters revealed', () => {

@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { PI_CUSTOM_MESSAGE_MAX_CHARS } from './constants.js';
 import { imageMeta, isImageMediaType } from './images.js';
 import { isRecord } from './record.js';
 import { blankShellResult } from './shell-result.js';
 import { parseShellText } from './shell-tags.js';
+import { cleanText } from './text.js';
 
 /** @typedef {import('./normalize.js').Output} Output */
 /** @typedef {import('./event-log.js').EventInput} EventInput */
@@ -174,6 +176,26 @@ export function createPiNormalizer({ now, onIgnored }) {
   }
 
   /**
+   * A message an extension adds to the context, such as the report of a finished subagent, shown
+   * when the extension asks for it.
+   * @param {PiRecord} message
+   * @returns {Output[]}
+   */
+  function customEvents(message) {
+    if (message.display !== true) {
+      return [];
+    }
+    const content = Array.isArray(message.content)
+      ? message.content
+          .filter(isRecord)
+          .map((block) => (block.type === 'text' ? textOf(block.text) : ''))
+          .join(' ')
+      : textOf(message.content);
+    const text = cleanText(content, PI_CUSTOM_MESSAGE_MAX_CHARS);
+    return text === '' ? [] : [asEvent({ type: 'notice', level: 'info', text })];
+  }
+
+  /**
    * @param {PiRecord} message
    * @returns {Output[]}
    */
@@ -186,6 +208,9 @@ export function createPiNormalizer({ now, onIgnored }) {
     }
     if (message.role === 'toolResult') {
       return [toolResultEvent(message)];
+    }
+    if (message.role === 'custom') {
+      return customEvents(message);
     }
     // The session logs what it sends itself
     return [];
@@ -296,6 +321,9 @@ export function createPiNormalizer({ now, onIgnored }) {
         if (message.role === 'assistant') {
           startMessage();
           return assistantEvents(message);
+        }
+        if (message.role === 'custom') {
+          return customEvents(message);
         }
         return message.role === 'toolResult' ? [toolResultEvent(message)] : [];
       });

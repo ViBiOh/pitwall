@@ -103,6 +103,7 @@ export function task(overrides = {}) {
 export function pastSession(overrides = {}) {
   return {
     id: 'p1',
+    harness: 'claude',
     cwd: '/work',
     title: 'Old session',
     lastModified: 1,

@@ -98,7 +98,7 @@
  * @property {string} id
  * @property {string} label              names the agent in the UI, e.g. "Claude Code"
  * @property {boolean} modes             its sessions take permission modes and ask for approvals
- * @property {boolean} history           its sessions are the past sessions of GET /api/history, resumed and forked from there
+ * @property {boolean} fork              its sessions can be forked
  * @property {boolean} compact           it takes the /compact command
  * @property {string} resumeCommand      opens a session in a terminal once the session id is appended, e.g. "claude --resume"
  */
@@ -106,8 +106,9 @@
 /**
  * @typedef {object} PastSession
  * @property {string} id
+ * @property {string} harness            the id of the HarnessInfo the session ran on
  * @property {string} cwd                real path of the session directory, inside the server root
- * @property {string} title              customTitle || summary || firstPrompt || 'Untitled'
+ * @property {string} title              its name, else its first prompt, else 'Untitled'
  * @property {number} lastModified
  * @property {number|null} createdAt
  * @property {string|null} gitBranch

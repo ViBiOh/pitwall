@@ -135,7 +135,7 @@ test('routes: info and session lifecycle', async (t) => {
         id: 'claude',
         label: 'Claude Code',
         modes: true,
-        history: true,
+        fork: true,
         compact: true,
         resumeCommand: 'claude --resume',
       },

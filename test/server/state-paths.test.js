@@ -9,6 +9,7 @@ test('every state file has its fixed name inside the state dir', () => {
     pid: '/state/pitwall.pid',
     loginCodes: '/state/logins',
     liveList: '/state/live-sessions.json',
+    piArchived: '/state/pi-archived.json',
     socket: '/state/tunnel.sock',
   });
 });

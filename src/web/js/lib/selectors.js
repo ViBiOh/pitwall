@@ -74,15 +74,29 @@ export function offersCompact(state) {
 
 /**
  * @param {AppState} state
- * @param {SessionSummary|undefined} summary undefined for a past session, which is one of the harness that keeps the history
- * @returns {HarnessInfo|null} null before the server info arrives
+ * @returns {string|null} the harness id of the past session on screen, when the client knows it
+ */
+function pastHarness(state) {
+  const { route } = state;
+  if (route.view !== 'session') {
+    return null;
+  }
+  const entry = state.history[route.id];
+  return (
+    state.past.items.find((item) => item.id === route.id)?.harness ??
+    (entry && 'order' in entry ? entry.harness : null)
+  );
+}
+
+/**
+ * @param {AppState} state
+ * @param {SessionSummary|undefined} summary undefined for the past session on screen
+ * @returns {HarnessInfo|null} null before the server info arrives, or while the harness of a past
+ * session is unknown
  */
 export function harnessOf(state, summary) {
-  const harnesses = state.info?.harnesses ?? [];
-  if (summary === undefined) {
-    return harnesses.find((harness) => harness.history) ?? null;
-  }
-  return harnesses.find((harness) => harness.id === summary.harness) ?? null;
+  const harnessId = summary === undefined ? pastHarness(state) : summary.harness;
+  return state.info?.harnesses.find((harness) => harness.id === harnessId) ?? null;
 }
 
 /**
@@ -104,11 +118,11 @@ export function nextHarness(state) {
 
 /**
  * @param {AppState} state
- * @param {SessionSummary|undefined} summary undefined for a past session
+ * @param {SessionSummary|undefined} summary undefined for the past session on screen
  * @returns {boolean} a copy of the session can be cut at one of its messages
  */
 export function canFork(state, summary) {
-  return harnessOf(state, summary)?.history !== false;
+  return harnessOf(state, summary)?.fork === true;
 }
 
 /**

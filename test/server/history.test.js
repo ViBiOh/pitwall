@@ -3,6 +3,7 @@ import { mkdir, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
+  CLAUDE_HARNESS,
   CLEANUP_BATCH_SIZE,
   HISTORY_MAX_SCAN,
   MAX_CONCURRENT_HISTORY_LOADS,
@@ -11,6 +12,7 @@ import {
   RECENT_PROJECTS_CACHE_MS,
 } from '../../src/server/constants.js';
 import { isDomainError } from '../helpers/errors.js';
+import { piSessionsDir, writePiSession } from '../helpers/fake-pi.js';
 import { setupManager } from '../helpers/manager.js';
 import { makeFileTmpDir, makeTmpDir } from '../helpers/tmp.js';
 import { settle, waitFor } from '../helpers/wait.js';
@@ -37,6 +39,12 @@ const info = (index, extra = {}) => ({
   cwd: PROJECT_A,
   ...extra,
 });
+
+/**
+ * @param {string} sessionId
+ * @param {string} cwd
+ */
+const claudeTranscript = (sessionId, cwd) => ({ harness: CLAUDE_HARNESS, id: sessionId, cwd });
 
 /**
  * @param {import('../helpers/fake-agent.js').FakeAgentOptions} [agentOptions]
@@ -150,6 +158,7 @@ test('recentlyActive is true within 120 seconds, and optional fields default to 
   const { sessions } = await history.listPast({ offset: 0, limit: 10, exclude: new Set() });
   assert.deepEqual(sessions[0], {
     id: 'a',
+    harness: CLAUDE_HARNESS,
     cwd: PROJECT_A,
     title: 'x',
     lastModified: NOW - 119_000,
@@ -190,7 +199,7 @@ test('a session that is not in the checked directory is unknown', async () => {
 
 test('loadHistoryEvents reads the messages from the given directory only', async () => {
   const { history, messageCalls } = setup({ messages: { x: [] } });
-  await history.loadHistoryEvents('x', PROJECT_B);
+  await history.loadHistoryEvents(claudeTranscript('x', PROJECT_B));
   assert.deepEqual(messageCalls, [{ sessionId: 'x', options: { dir: PROJECT_B } }]);
 });
 
@@ -326,7 +335,7 @@ test('loadHistoryEvents numbers events, skips system messages and keeps ts 0', a
       ],
     },
   });
-  const { events, trimmed } = await history.loadHistoryEvents('x', PROJECT_A);
+  const { events, trimmed } = await history.loadHistoryEvents(claudeTranscript('x', PROJECT_A));
   assert.deepEqual(
     events.map((event) => [event.seq, event.ts, event.type]),
     [
@@ -359,7 +368,7 @@ test('loadHistoryEvents shows typed prompts only, not the user messages the SDK 
       ],
     },
   });
-  const { events } = await history.loadHistoryEvents('x', PROJECT_A);
+  const { events } = await history.loadHistoryEvents(claudeTranscript('x', PROJECT_A));
   assert.deepEqual(
     events.map((event) => event.type === 'user' && event.text),
     ['typed'],
@@ -374,7 +383,7 @@ test('loadHistoryEvents keeps only the last 2000 messages and flags trimming', a
     parent_tool_use_id: null,
   }));
   const { history } = setup({ messages: { big: messages } });
-  const { events, trimmed } = await history.loadHistoryEvents('big', PROJECT_A);
+  const { events, trimmed } = await history.loadHistoryEvents(claudeTranscript('big', PROJECT_A));
   assert.equal(events.length, 2_000);
   assert.equal(textOf(events[0]), 'm500');
   assert.equal(trimmed, true);
@@ -388,13 +397,13 @@ test('loadHistoryEvents caps the tail by events and bytes', async () => {
     parent_tool_use_id: null,
   }));
   const { history } = setup({ messages: { huge: messages } });
-  const { events, trimmed } = await history.loadHistoryEvents('huge', PROJECT_A);
+  const { events, trimmed } = await history.loadHistoryEvents(claudeTranscript('huge', PROJECT_A));
   assert.ok(events.length < 100);
   assert.equal(uuidOf(events.at(-1)), 'u1899');
   assert.equal(trimmed, true);
 });
 
-test('listPast doubles the batch from the same offset and lists no row twice', async (t) => {
+test('listPast lists from the newest row with a doubling batch and returns no row twice', async (t) => {
   const outside = await makeTmpDir(t);
   const hostile = Array.from({ length: 6 }, (_item, i) =>
     info(i, { sessionId: `out-${i}`, cwd: outside }),
@@ -446,7 +455,7 @@ test('listPast doubles the batch from the same offset and lists no row twice', a
     const page = await history.listPast({ offset, limit, exclude: new Set() });
     assert.deepEqual(
       listCalls,
-      calls.map((size) => ({ limit: size, offset })),
+      calls.map((size) => ({ limit: offset + size, offset: 0 })),
       name,
     );
     assert.deepEqual(
@@ -608,9 +617,9 @@ const hello = {
 test('concurrent loads of one session share one read and a later load reads again', async () => {
   const { history, agent, messageCalls } = setup({ messages: { x: [hello] } });
   const gated = gateMessages(agent);
-  const first = history.loadHistoryEvents('x', PROJECT_A);
-  const second = history.loadHistoryEvents('x', PROJECT_A);
-  const otherDir = history.loadHistoryEvents('x', PROJECT_B);
+  const first = history.loadHistoryEvents(claudeTranscript('x', PROJECT_A));
+  const second = history.loadHistoryEvents(claudeTranscript('x', PROJECT_A));
+  const otherDir = history.loadHistoryEvents(claudeTranscript('x', PROJECT_B));
   await waitFor(() => gated.started.length === 2, 'both reads to start');
   await settle();
   assert.deepEqual(gated.started, ['x', 'x']);
@@ -624,7 +633,7 @@ test('concurrent loads of one session share one read and a later load reads agai
     [PROJECT_A, PROJECT_B],
   );
 
-  const again = history.loadHistoryEvents('x', PROJECT_A);
+  const again = history.loadHistoryEvents(claudeTranscript('x', PROJECT_A));
   await waitFor(() => gated.started.length === 3, 'the later read to start');
   gated.release('x');
   assert.notEqual(await again, one);
@@ -636,7 +645,7 @@ test('at most MAX_CONCURRENT_HISTORY_LOADS reads run at once and the queue drain
     messages: Object.fromEntries(names.map((name) => [name, [hello]])),
   });
   const gated = gateMessages(agent);
-  const loads = names.map((name) => history.loadHistoryEvents(name, PROJECT_A));
+  const loads = names.map((name) => history.loadHistoryEvents(claudeTranscript(name, PROJECT_A)));
   const queued = names.slice(MAX_CONCURRENT_HISTORY_LOADS);
 
   await waitFor(() => gated.started.length === MAX_CONCURRENT_HISTORY_LOADS, 'the first reads');
@@ -648,7 +657,7 @@ test('at most MAX_CONCURRENT_HISTORY_LOADS reads run at once and the queue drain
   await settle();
   assert.deepEqual(gated.started, names.slice(0, MAX_CONCURRENT_HISTORY_LOADS + 1));
 
-  const joined = history.loadHistoryEvents(queued[1], PROJECT_A);
+  const joined = history.loadHistoryEvents(claudeTranscript(queued[1], PROJECT_A));
   assert.equal(joined, loads[names.indexOf(queued[1])]);
 
   for (const name of names) {
@@ -675,13 +684,16 @@ test('a failed read frees its slot and is not remembered', async () => {
     }
   );
   const failures = Array.from({ length: MAX_CONCURRENT_HISTORY_LOADS + 1 }, (_item, i) =>
-    assert.rejects(history.loadHistoryEvents(`bad${i}`, PROJECT_A), /EIO/),
+    assert.rejects(history.loadHistoryEvents(claudeTranscript(`bad${i}`, PROJECT_A)), /EIO/),
   );
   await Promise.all(failures);
-  assert.equal((await history.loadHistoryEvents('fine', PROJECT_A)).events.length, 1);
+  assert.equal(
+    (await history.loadHistoryEvents(claudeTranscript('fine', PROJECT_A))).events.length,
+    1,
+  );
 
   broken = false;
-  await history.loadHistoryEvents('bad0', PROJECT_A);
+  await history.loadHistoryEvents(claudeTranscript('bad0', PROJECT_A));
   assert.equal(messageCalls.filter(({ sessionId }) => sessionId === 'bad0').length, 1);
 });
 
@@ -722,15 +734,62 @@ test('concurrent image requests for one session share a single transcript read',
   };
   const fake = setup({ past: [info(1)], messages: { 'id-1': [message] } });
   const results = await Promise.all([
-    fake.history.loadImage('id-1', PROJECT_A, 'u1', 0),
-    fake.history.loadImage('id-1', PROJECT_A, 'u1', 0),
-    fake.history.loadImage('id-1', PROJECT_A, 'u1', 0),
+    fake.history.loadImage(claudeTranscript('id-1', PROJECT_A), 'u1', 0),
+    fake.history.loadImage(claudeTranscript('id-1', PROJECT_A), 'u1', 0),
+    fake.history.loadImage(claudeTranscript('id-1', PROJECT_A), 'u1', 0),
   ]);
   assert.equal(
     results.every((result) => result?.mediaType === 'image/png'),
     true,
   );
   assert.equal(fake.messageCalls.length, 1);
-  await fake.history.loadImage('id-1', PROJECT_A, 'u1', 0);
+  await fake.history.loadImage(claudeTranscript('id-1', PROJECT_A), 'u1', 0);
   assert.equal(fake.messageCalls.length, 2);
+});
+
+test('the sessions of every harness are listed as one, and each acts through its own', async (t) => {
+  const rootDir = await makeTmpDir(t);
+  const project = join(rootDir, 'p');
+  await mkdir(project);
+  await mkdir(join(rootDir, 'state'));
+  const piId = 'f0000000-0000-4000-8000-000000000000';
+  const { history } = setupManager({
+    rootDir,
+    now: () => NOW,
+    agentOptions: { past: [info(1, { cwd: project }), info(3, { cwd: project })] },
+  });
+  await writePiSession(piSessionsDir(rootDir), {
+    id: piId,
+    cwd: project,
+    timestamp: new Date(NOW - 2_000_000).toISOString(),
+    entries: [{ message: { role: 'user', content: 'from pi' } }],
+  });
+  const first = await history.listPast({ offset: 0, limit: 2, exclude: new Set() });
+  const second = await history.listPast({
+    offset: first.nextOffset,
+    limit: 2,
+    exclude: new Set(),
+  });
+  assert.deepEqual(
+    [...first.sessions, ...second.sessions].map((session) => [session.id, session.harness]),
+    [
+      ['id-1', 'claude'],
+      [piId, 'pi'],
+      ['id-3', 'claude'],
+    ],
+  );
+  assert.equal(second.hasMore, false);
+
+  const past = /** @type {import('../../src/protocol.js').PastSession} */ (
+    await history.getPast(piId)
+  );
+  assert.deepEqual([past.harness, past.cwd, past.title], ['pi', project, 'from pi']);
+  await assert.rejects(
+    history.fork({ harness: 'pi', id: piId, cwd: project }, 'u1'),
+    isDomainError('bad_request'),
+  );
+  await history.archive(past, true);
+  assert.equal((await history.getPast(piId))?.archived, true);
+  await history.remove(past);
+  assert.equal(await history.getPast(piId), undefined);
 });

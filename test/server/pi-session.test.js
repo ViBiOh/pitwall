@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isDomainError } from '../helpers/errors.js';
-import { WORK_DIR, setupManager } from '../helpers/manager.js';
+import { piSessionsDir, writePiSession } from '../helpers/fake-pi.js';
+import { ROOT_DIR, WORK_DIR, setupManager } from '../helpers/manager.js';
 import { eventsOf } from '../helpers/session-events.js';
 import { settle, waitFor } from '../helpers/wait.js';
 
@@ -238,16 +239,98 @@ test('model, effort and title changes are pi commands; modes and tasks are refus
   await assert.rejects(session.setModel('ollama/llama3'), isDomainError('model_rejected'));
 });
 
-test('a dialog of a pi extension is cancelled with a notice, a notification is a notice', async () => {
+/**
+ * @param {ReturnType<typeof eventsOf>} events
+ * @returns {Record<string, any>[]}
+ */
+const requestsOf = (events) => events.filter((event) => event.type === 'permission_request');
+
+test('a dialog of a pi extension is a question card, and its answer goes back to pi', async () => {
   const { session, proc } = await startPi();
   proc.emit(
     {
       type: 'extension_ui_request',
       id: 'ui-1',
+      method: 'select',
+      title: 'Pick',
+      options: ['a', 'b'],
+    },
+    {
+      type: 'extension_ui_request',
+      id: 'ui-2',
       method: 'confirm',
       title: 'Run rm?',
       message: 'sure',
     },
+    { type: 'extension_ui_request', id: 'ui-3', method: 'input', title: 'Name', placeholder: 'x' },
+    { type: 'extension_ui_request', id: 'ui-4', method: 'editor', title: 'Edit', prefill: 'body' },
+  );
+  await waitFor(() => requestsOf(eventsOf(session)).length === 4, 'the cards');
+  const [select, confirm, input, editor] = requestsOf(eventsOf(session));
+  assert.deepEqual(
+    [select.kind, select.title, select.input.questions],
+    [
+      'question',
+      'A pi extension has a question',
+      [{ question: 'Pick', options: [{ label: 'a' }, { label: 'b' }], freeText: false }],
+    ],
+  );
+  assert.deepEqual(confirm.input.questions[0].detail, 'sure');
+  assert.deepEqual(input.input.questions[0], { question: 'Name', options: [], placeholder: 'x' });
+  assert.deepEqual(editor.input.questions[0], {
+    question: 'Edit',
+    options: [],
+    multiline: true,
+    prefill: 'body',
+  });
+  assert.deepEqual([session.summary().status, session.summary().attention], ['awaiting', 'Pick']);
+
+  const allow = /** @type {const} */ ({ decision: 'allow', scope: 'once' });
+  session.broker.decide(select.requestId, { ...allow, answers: { Pick: 'b' } });
+  session.broker.decide(confirm.requestId, { ...allow, answers: { 'Run rm?': 'Yes' } });
+  session.broker.decide(input.requestId, { decision: 'deny', scope: 'once' });
+  session.broker.decide(editor.requestId, { ...allow, answers: { Edit: 'new body' } });
+  await waitFor(() => proc.sent('extension_ui_response').length === 4, 'the answers');
+  assert.deepEqual(
+    proc.sent('extension_ui_response').map(({ type: _type, ...answer }) => answer),
+    [
+      { id: 'ui-1', value: 'b' },
+      { id: 'ui-2', confirmed: true },
+      { id: 'ui-3', cancelled: true },
+      { id: 'ui-4', value: 'new body' },
+    ],
+  );
+});
+
+test('a dialog pi stops waiting for, or one an interrupt ends, is taken away', async () => {
+  const { session, proc } = await startPi();
+  proc.emit({
+    type: 'extension_ui_request',
+    id: 'ui-1',
+    method: 'confirm',
+    title: 'Quick?',
+    timeout: 20,
+  });
+  await waitFor(() => proc.sent('extension_ui_response').length === 1, 'the timeout');
+  assert.deepEqual(proc.sent('extension_ui_response')[0], {
+    type: 'extension_ui_response',
+    id: 'ui-1',
+    cancelled: true,
+  });
+  assert.equal(session.broker.pendingCount(), 0);
+
+  proc.emit({ type: 'agent_start' });
+  proc.emit({ type: 'extension_ui_request', id: 'ui-2', method: 'input', title: 'Name' });
+  await waitFor(() => session.broker.pendingCount() === 1, 'the card');
+  await session.interrupt();
+  await waitFor(() => proc.sent('extension_ui_response').length === 2, 'the cancel');
+  assert.deepEqual(proc.sent('extension_ui_response')[1].cancelled, true);
+});
+
+test('a dialog the page cannot show is cancelled with a notice, a notification is a notice', async () => {
+  const { session, proc } = await startPi();
+  proc.emit(
+    { type: 'extension_ui_request', id: 'ui-1', method: 'select', title: 'Empty', options: [] },
     {
       type: 'extension_ui_request',
       id: 'ui-2',
@@ -271,43 +354,50 @@ test('a dialog of a pi extension is cancelled with a notice, a notification is a
   assert.deepEqual(
     eventsOf(session).map((event) => [event.level, event.text]),
     [
-      ['warn', 'A pi extension asked "Run rm?", which pitwall cannot answer: cancelled'],
+      ['warn', 'A pi extension asked "Empty", which pitwall cannot show: cancelled'],
       ['warn', 'Saved'],
     ],
   );
 });
 
+/**
+ * @param {string} sessionId
+ * @param {{name?: string}} [options]
+ */
+const writeTranscript = (sessionId, { name } = {}) =>
+  writePiSession(piSessionsDir(ROOT_DIR), {
+    id: sessionId,
+    cwd: WORK_DIR,
+    entries: [
+      { message: { role: 'user', content: 'fix the tests' } },
+      { message: assistant('Fixed') },
+      ...(name ? [{ type: 'session_info', name }] : []),
+    ],
+  });
+
+/** @param {string} sessionId */
+const liveEntry = (sessionId) => ({
+  id: sessionId,
+  harness: 'pi',
+  cwd: WORK_DIR,
+  title: 'Fix the tests',
+  permissionMode: /** @type {const} */ ('default'),
+  model: 'openai/gpt-5',
+  effort: null,
+  costUsd: 0.5,
+});
+
 test('a pi session restored after a restart opens its session file again and shows its transcript', async () => {
   const sessionId = '51000000-0000-4000-8000-000000000000';
+  await writeTranscript(sessionId, { name: 'Fix the tests' });
   const ctx = setupManager();
-  Object.assign(ctx.fakePi.answers, {
-    get_session_stats: { cost: 0.5 },
-    get_messages: {
-      messages: [{ role: 'user', content: 'fix the tests' }, assistant('Fixed')],
-    },
-  });
-  const restored = ctx.manager.restore(
-    [
-      {
-        id: sessionId,
-        harness: 'pi',
-        cwd: WORK_DIR,
-        title: 'Fix the tests',
-        permissionMode: 'default',
-        model: 'openai/gpt-5',
-        effort: null,
-        costUsd: 0.5,
-      },
-    ],
-    ['default'],
-  );
-  assert.equal(await restored, true);
+  Object.assign(ctx.fakePi.answers, { get_session_stats: { cost: 0.5 } });
+  assert.equal(await ctx.manager.restore([liveEntry(sessionId)], ['default']), true);
   const proc = ctx.fakePi.processes[0];
   const session = /** @type {NonNullable<ReturnType<typeof ctx.manager.get>>} */ (
     ctx.manager.get(sessionId)
   );
   assert.deepEqual(proc.args, ['--mode', 'rpc', '--session-id', sessionId]);
-  await waitFor(() => eventsOf(session).length === 3, 'the transcript');
   assert.deepEqual(
     eventsOf(session).map((event) => event.text),
     ['fix the tests', 'Fixed', 'Resumed session'],
@@ -319,16 +409,7 @@ test('a pi session restored after a restart opens its session file again and sho
     [summary.title, summary.started, summary.costUsd, summary.cwd],
     ['Fix the tests', true, 0.5, WORK_DIR],
   );
-  assert.deepEqual(session.liveEntry(), {
-    id: sessionId,
-    harness: 'pi',
-    cwd: WORK_DIR,
-    title: 'Fix the tests',
-    permissionMode: 'default',
-    model: 'openai/gpt-5',
-    effort: 'medium',
-    costUsd: 0.5,
-  });
+  assert.deepEqual(session.liveEntry(), { ...liveEntry(sessionId), effort: 'medium' });
 
   proc.emit({ type: 'agent_start' }, { type: 'message_end', message: assistant('More') });
   proc.emit({ type: 'agent_end', willRetry: false }, { type: 'agent_settled', aborted: false });
@@ -336,28 +417,77 @@ test('a pi session restored after a restart opens its session file again and sho
   assert.equal(session.summary().costUsd, 1);
 });
 
-test('a resumed pi session reads its cost and transcript before its first prompt', async () => {
+test('a restored pi session that pi never answered starts again under its id', async () => {
+  const sessionId = '53000000-0000-4000-8000-000000000000';
   const ctx = setupManager();
-  await ctx.manager.create({
-    harness: 'pi',
-    resume: '52000000-0000-4000-8000-000000000000',
-    cwd: WORK_DIR,
-    prompt: 'go on',
-  });
-  const proc = ctx.fakePi.processes[0];
-  await waitFor(() => proc.sent('prompt').length === 1, 'the prompt');
+  assert.equal(await ctx.manager.restore([liveEntry(sessionId)], ['default']), true);
+  const session = /** @type {NonNullable<ReturnType<typeof ctx.manager.get>>} */ (
+    ctx.manager.get(sessionId)
+  );
+  assert.deepEqual(ctx.fakePi.processes[0].args, ['--mode', 'rpc', '--session-id', sessionId]);
   assert.deepEqual(
-    proc.commands.slice(0, 3).map((command) => command.type),
-    ['get_state', 'get_session_stats', 'get_messages'],
+    [session.summary().title, session.summary().cwd, eventsOf(session).length],
+    ['Fix the tests', WORK_DIR, 0],
   );
 });
 
-test('pi exiting fails the session, and a failed pi session cannot be renamed', async () => {
-  const { session, proc } = await startPi();
+test('a resumed pi session shows the transcript of its file and reads its cost before its first prompt', async () => {
+  const sessionId = '52000000-0000-4000-8000-000000000000';
+  await writeTranscript(sessionId);
+  const ctx = setupManager();
+  const session = await ctx.manager.create({ resume: sessionId, prompt: 'go on' });
+  const proc = ctx.fakePi.processes[0];
+  await waitFor(() => proc.sent('prompt').length === 1, 'the prompt');
+  assert.deepEqual(
+    proc.commands.slice(0, 2).map((command) => command.type),
+    ['get_state', 'get_session_stats'],
+  );
+  assert.deepEqual(
+    [session.summary().harness, session.summary().title, session.summary().cwd],
+    ['pi', 'fix the tests', WORK_DIR],
+  );
+  assert.deepEqual(
+    eventsOf(session)
+      .slice(0, 3)
+      .map((event) => event.text),
+    ['fix the tests', 'Fixed', 'Resumed session'],
+  );
+});
+
+test('a failed pi session is renamed by a pi started for that one command', async () => {
+  const { session, proc, fakePi } = await startPi();
+  const path = await writeTranscript(session.id);
   proc.exit(1, null);
   await waitFor(() => session.failed, 'the failure');
   assert.equal(session.summary().error, 'pi exited with code 1');
-  await assert.rejects(session.rename('later'), isDomainError('not_live'));
+
+  await session.rename('later');
+  const renamer = fakePi.processes[1];
+  assert.deepEqual(renamer.args, [
+    '--mode',
+    'rpc',
+    '--offline',
+    '--no-extensions',
+    '--no-skills',
+    '--no-prompt-templates',
+    '--session',
+    path,
+  ]);
+  assert.equal(renamer.options.cwd, WORK_DIR);
+  assert.deepEqual(
+    renamer.commands.map(({ id: _id, ...command }) => command),
+    [{ type: 'set_session_name', name: 'later' }],
+  );
+  assert.equal(renamer.child.stdin.writableEnded, true);
+  assert.equal(session.summary().title, 'later');
+});
+
+test('a failed pi session that pi never wrote cannot be renamed', async () => {
+  const { session, proc, fakePi } = await startPi();
+  proc.exit(1, null);
+  await waitFor(() => session.failed, 'the failure');
+  await assert.rejects(session.rename('later'), isDomainError('not_found'));
+  assert.equal(fakePi.processes.length, 1);
 });
 
 test('a pi that cannot start fails the session with the spawn error', async () => {
@@ -385,5 +515,72 @@ test('stderr of pi goes to the trace, and records to the trace by type', async (
     session.trace
       .all()
       .some((entry) => entry.kind === 'stderr' && entry.detail === 'Warning: No models available'),
+  );
+});
+
+/** @param {unknown[]} runs */
+const subagentsWidget = (runs) => ({
+  type: 'extension_ui_request',
+  id: `widget-${Math.random()}`,
+  method: 'setWidget',
+  widgetKey: 'subagent-async',
+  widgetLines: [
+    `PI_SUBAGENT_ASYNC_JSON:${JSON.stringify({
+      kind: 'pi-subagents.async-status-snapshot',
+      version: 1,
+      runs,
+    })}`,
+  ],
+});
+
+test('background runs of pi-subagents are background tasks that Stop ends', async () => {
+  const { session, proc } = await startPi({}, { prompt: { disposition: 'handled' } });
+  proc.emit(
+    subagentsWidget([{ id: 'run-1', kind: 'subagent', label: 'reviewer', state: 'running' }]),
+  );
+  await waitFor(() => session.tasks.length === 1, 'the task');
+  assert.deepEqual(
+    [session.tasks[0].taskId, session.tasks[0].description, session.summary().status],
+    ['run-1', 'reviewer', 'background'],
+  );
+  assert.equal(
+    session.trace.all().filter((entry) => entry.title === 'extension_ui_request').length,
+    0,
+  );
+
+  await session.stopTask('run-1');
+  assert.deepEqual(
+    proc.sent('prompt').map(({ id: _id, ...command }) => command),
+    [{ type: 'prompt', message: '/subagents-stop run-1' }],
+  );
+  proc.emit(subagentsWidget([{ id: 'run-1', label: 'reviewer', state: 'stopped' }]));
+  await waitFor(() => session.tasks.length === 0, 'the stop');
+  assert.equal(session.summary().status, 'idle');
+
+  await assert.rejects(session.stopTask('run-1'), isDomainError('not_found'));
+});
+
+test('a stop pi-subagents does not take is refused', async () => {
+  const { session, proc } = await startPi({}, { prompt: { disposition: 'started' } });
+  proc.emit(subagentsWidget([{ id: 'run-1', label: 'reviewer', state: 'running' }]));
+  await waitFor(() => session.tasks.length === 1, 'the task');
+  await assert.rejects(session.stopTask('run-1'), /pi-subagents did not take the stop command/);
+});
+
+test('a custom message an extension displays is a notice, a hidden one is not', async () => {
+  const { session, proc } = await startPi();
+  /** @param {boolean} display @param {unknown} content */
+  const custom = (display, content) => ({
+    type: 'message_end',
+    message: { role: 'custom', customType: 'subagent-notify', display, content },
+  });
+  proc.emit(
+    custom(false, 'hidden'),
+    custom(true, [{ type: 'text', text: 'Background task\ncompleted' }]),
+  );
+  await waitFor(() => eventsOf(session).length === 1, 'the notice');
+  assert.deepEqual(
+    [eventsOf(session)[0].level, eventsOf(session)[0].text],
+    ['info', 'Background task completed'],
   );
 });

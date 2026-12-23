@@ -97,15 +97,18 @@ export function createRoutes({
 
   /**
    * @param {string} sessionId
-   * @returns {Promise<{live: LiveSession, transcriptId: string, cwd: string} | null>}
+   * @returns {Promise<{live: LiveSession | undefined, transcript: import('./history.js').Transcript} | null>}
    */
   async function findSession(sessionId) {
     const live = manager.get(sessionId);
     if (live) {
-      return { live, transcriptId: live.transcriptId, cwd: live.cwd };
+      return {
+        live,
+        transcript: { harness: live.harness, id: live.transcriptId, cwd: live.cwd },
+      };
     }
     const past = await history.getPast(sessionId);
-    return past ? { live: undefined, transcriptId: past.id, cwd: past.cwd } : null;
+    return past ? { live: undefined, transcript: past } : null;
   }
 
   /** @param {string} sessionId */
@@ -273,7 +276,7 @@ export function createRoutes({
       path: '/api/history/:id',
       handler: async ({ params }) => {
         const session = await history.requirePast(params.id);
-        const { events, trimmed } = await history.loadHistoryEvents(params.id, session.cwd);
+        const { events, trimmed } = await history.loadHistoryEvents(session);
         return reply({ session, events, trimmed });
       },
     },
@@ -283,7 +286,7 @@ export function createRoutes({
       handler: async ({ res, params }) => {
         const found = await findSession(params.id);
         const image = found
-          ? await history.loadImage(params.id, found.cwd, params.uuid, Number(params.index))
+          ? await history.loadImage(found.transcript, params.uuid, Number(params.index))
           : null;
         if (!image) {
           throw new DomainError('not_found', 'No such image');
@@ -323,11 +326,9 @@ export function createRoutes({
       method: 'POST',
       path: '/api/history/:id/fork',
       handler: async ({ params, body }) => {
-        const source = await resolveSession(params.id);
+        const { transcript } = await resolveSession(params.id);
         const { upToMessageId } = parseFork(body);
-        return reply({
-          sessionId: await history.fork(source.transcriptId, source.cwd, upToMessageId),
-        });
+        return reply({ sessionId: await history.fork(transcript, upToMessageId) });
       },
     },
     {

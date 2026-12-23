@@ -41,11 +41,41 @@
  */
 
 /**
+ * One past session as a history source lists it.
+ * @typedef {object} SessionRow
+ * @property {string} sessionId
+ * @property {string} harness
+ * @property {string | null} cwd the directory the session ran in, as the agent recorded it
+ * @property {string} title empty when the session has none
+ * @property {number} lastModified
+ * @property {number | null} createdAt
+ * @property {string | null} gitBranch
+ * @property {boolean} archived
+ */
+
+/**
+ * Where the past sessions of a harness are read and changed. A transcript is read once by `read`,
+ * then mapped by `outputs` or searched by `image`, so concurrent readers share one read.
+ * @typedef {object} HistorySource
+ * @property {string} harness
+ * @property {(options: {dir?: string, limit: number}) => Promise<SessionRow[]>} list the newest `limit` sessions, newest first, of one directory when `dir` is given
+ * @property {(sessionId: string, dir?: string) => Promise<SessionRow | undefined>} info
+ * @property {(sessionId: string, dir: string) => Promise<unknown[]>} read the messages of a transcript
+ * @property {(messages: unknown[]) => Output[]} outputs
+ * @property {(messages: unknown[], uuid: string, index: number) => {mediaType: string, data: string} | undefined} image an image of a user message, unchecked
+ * @property {(sessionId: string, dir: string, archived: boolean) => Promise<void>} archive
+ * @property {(sessionId: string, dir: string) => Promise<void>} remove
+ * @property {(sessionId: string, title: string, dir: string) => Promise<void>} rename renames a session whose agent is not running
+ * @property {((sessionId: string, dir: string, upToMessageId: string) => Promise<string>) | null} fork resolves to the id of the copy, null when the harness cannot fork
+ */
+
+/**
  * One kind of agent that live sessions run on.
  * @typedef {object} Harness
  * @property {import('../protocol.js').HarnessInfo} info its label names the agent in messages
  * @property {(params: ConnectParams) => Connection} connect
- * @property {(transcriptId: string, title: string, cwd: string) => Promise<void>} renameTranscript renames a session whose agent is not running
+ * @property {HistorySource} history
+ * @property {boolean} opensUnwritten the agent opens a session by its id before writing a transcript for it, so a restored session it never answered starts again under that id
  */
 
 export {};

@@ -26,6 +26,7 @@
  * @typedef {object} Transcript
  * @property {string} sessionId
  * @property {string|null} cwd  working directory, known for transcripts loaded from history only
+ * @property {string|null} harness  id of the HarnessInfo the session ran on, known for transcripts loaded from history only
  * @property {number} lastSeq
  * @property {boolean} trimmed
  * @property {string[]} order
@@ -43,6 +44,7 @@ export function emptyTranscript(sessionId) {
   return {
     sessionId,
     cwd: null,
+    harness: null,
     lastSeq: 0,
     trimmed: false,
     order: [],
@@ -67,10 +69,11 @@ export function applyReset(transcript, data) {
  * @param {SessionEvent[]} events
  * @param {boolean} trimmed
  * @param {string|null} cwd
+ * @param {string|null} [harness]
  * @returns {Transcript}
  */
-export function transcriptFromEvents(sessionId, events, trimmed, cwd) {
-  return applyEvents({ ...emptyTranscript(sessionId), trimmed, cwd }, events);
+export function transcriptFromEvents(sessionId, events, trimmed, cwd, harness = null) {
+  return applyEvents({ ...emptyTranscript(sessionId), trimmed, cwd, harness }, events);
 }
 
 /**

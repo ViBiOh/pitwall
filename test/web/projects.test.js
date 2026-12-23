@@ -22,6 +22,7 @@ import { summary } from './helpers/wire-events.js';
  */
 const past = (sessionId, cwd, lastModified) => ({
   id: sessionId,
+  harness: 'claude',
   cwd,
   title: sessionId,
   lastModified,

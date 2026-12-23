@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { createCleanup } from '../../src/server/cleanup.js';
 import {
@@ -48,7 +48,7 @@ const row = (index, extra = {}) => ({
  * @param {boolean} [options.liveNew] also open a session that the disk knows nothing about
  * @param {number[]} [options.failDelete]
  * @param {number[]} [options.refuseDelete]
- * @param {string} [options.projectsDir]
+ * @param {string} [options.projectsDir] where Claude Code keeps its transcripts
  */
 async function setup({
   past = [],
@@ -56,13 +56,15 @@ async function setup({
   liveNew = false,
   failDelete = [],
   refuseDelete = [],
-  projectsDir = join(ROOT, 'none'),
+  projectsDir = join(ROOT, 'none', 'projects'),
 } = {}) {
-  const { log, lines } = createRecordingLogger();
+  const logger = createRecordingLogger();
   const { manager, history, ...fake } = setupManager({
+    logger,
     rootDir: ROOT,
     now: () => NOW,
     config: { cwd: ROOT },
+    env: { CLAUDE_CONFIG_DIR: dirname(projectsDir) },
     agentOptions: {
       past,
       failDelete: new Set(failDelete.map(idOf)),
@@ -73,19 +75,19 @@ async function setup({
     await manager.create({ resume: idOf(index) });
   }
   const unknownLiveId = liveNew ? (await manager.create({})).id : null;
+  // The lines of the sessions opened above are not the cleanup's
+  logger.lines.length = 0;
   const changes = { count: 0 };
   const cleanup = createCleanup({
-    agent: fake.agent,
     history,
     liveIds: () => manager.ids(),
     lock: (sessionId) => manager.lock(sessionId),
     onChange: () => {
       changes.count += 1;
     },
-    log,
-    projectsDir,
+    log: logger.log,
   });
-  return { ...fake, past, cleanup, manager, lines, changes, unknownLiveId };
+  return { ...fake, past, cleanup, manager, changes, unknownLiveId };
 }
 
 test('archive and unarchive act in the checked directory and tell the clients', async () => {
@@ -477,6 +479,7 @@ test('a bulk run skips a session that became live after it listed the sessions',
   const running = cleanup.run({ action: 'archive', olderThanDays: 1 });
   await waitFor(() => listed, 'the listing to start');
   await manager.create({ resume: idOf(2) });
+  lines.length = 0;
   listing.open();
   assert.deepEqual(await running, { count: 2, ids: [idOf(1), idOf(3)] });
   assert.deepEqual(

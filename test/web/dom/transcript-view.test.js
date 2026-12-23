@@ -42,6 +42,7 @@ describe('transcript view screens', () => {
           items: [
             {
               id: 'p1',
+              harness: 'claude',
               cwd: '/work',
               title: 'Old chat',
               lastModified: 1,

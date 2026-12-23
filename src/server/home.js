@@ -31,3 +31,12 @@ export function claudeConfigDir(env, home) {
   const dir = env.CLAUDE_CONFIG_DIR;
   return dir && isAbsolute(dir) ? dir : join(home, '.claude');
 }
+
+/**
+ * @param {Record<string, string | undefined>} env
+ * @param {string} home
+ */
+export function piAgentDir(env, home) {
+  const dir = env.PI_CODING_AGENT_DIR;
+  return dir && isAbsolute(dir) ? dir : join(home, '.pi', 'agent');
+}

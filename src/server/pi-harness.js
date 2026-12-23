@@ -4,13 +4,17 @@ import {
   MAX_MODELS,
   MAX_SKILLS,
   MODEL_TEXT_MAX_CHARS,
+  PI_HARNESS,
   SKILL_TEXT_MAX_CHARS,
 } from './constants.js';
-import { DomainError, errorMessage } from './errors.js';
+import { errorMessage } from './errors.js';
 import { createInputQueue } from './input-queue.js';
 import { createMcpPanel } from './mcp.js';
+import { dialogQuestion, dialogResponse } from './pi-dialogs.js';
 import { createPiNormalizer } from './pi-normalize.js';
 import { createPiRpc } from './pi-rpc.js';
+import { createPiSessions } from './pi-sessions.js';
+import { createPiTaskTracker } from './pi-tasks.js';
 import { isRecord } from './record.js';
 import { cleanText, isModelText, shortId } from './text.js';
 
@@ -32,7 +36,7 @@ const NO_MCP = {
   },
 };
 
-// The dialogs an extension opens wait for an answer, which pitwall gives at once
+// The dialogs an extension opens wait for an answer
 const DIALOGS = new Set(['select', 'confirm', 'input', 'editor']);
 const NOTIFY_LEVELS = /** @type {const} */ ({ info: 'info', warning: 'warn', error: 'error' });
 
@@ -150,7 +154,10 @@ function toPrompt(content) {
  * @param {string} deps.piPath
  * @param {Record<string, string | undefined>} deps.env
  * @param {string[]} deps.secrets
+ * @param {string} deps.home
+ * @param {string} deps.stateDir
  * @param {() => number} deps.now
+ * @param {import('./log.js').Logger} deps.log
  * @param {SpawnPi} [deps.spawnPi]
  * @returns {Harness}
  */
@@ -158,20 +165,26 @@ export function createPiHarness({
   piPath,
   env,
   secrets,
+  home,
+  stateDir,
   now,
+  log: serverLog,
   spawnPi = (command, args, options) => spawn(command, args, { ...options, stdio: 'pipe' }),
 }) {
   return {
     info: {
-      id: 'pi',
+      id: PI_HARNESS,
       label: 'pi',
       modes: false,
-      history: false,
+      fork: false,
       compact: false,
       resumeCommand: 'pi --session',
     },
 
-    connect({ sessionId, resume, cwd, trace, scrub, log }) {
+    history: createPiSessions({ env, home, stateDir, piPath, spawnPi, now, log: serverLog }),
+    opensUnwritten: true,
+
+    connect({ sessionId, cwd, broker, trace, scrub, log }) {
       const child = spawnPi(piPath, ['--mode', 'rpc', '--session-id', sessionId], { cwd, env });
       const rpc = createPiRpc({
         child,
@@ -191,6 +204,7 @@ export function createPiHarness({
       let queuedSends = [];
       let running = false;
       const mcp = createMcpPanel({ query: NO_MCP, secrets, now });
+      const tasks = createPiTaskTracker({ now });
 
       /** @param {Output[]} outputs */
       const emit = (outputs) => {
@@ -207,10 +221,47 @@ export function createPiHarness({
        */
       const failed = (title, err) => trace.add('error', title, errorMessage(err));
 
+      /**
+       * The card goes away when pi stops waiting, as pi answers a dialog with its default once
+       * its timeout passes.
+       * @param {PiRecord} request
+       * @param {import('./pi-dialogs.js').DialogQuestion} dialog
+       */
+      function askUser(request, dialog) {
+        const timeout =
+          typeof request.timeout === 'number' && request.timeout > 0 ? request.timeout : 0;
+        const expired = new AbortController();
+        const timer = timeout > 0 ? setTimeout(() => expired.abort(), timeout) : null;
+        timer?.unref();
+        broker
+          .ask({
+            toolName: 'pi extension',
+            title: 'A pi extension has a question',
+            label: dialog.label,
+            questions: dialog.questions,
+            signal: expired.signal,
+          })
+          .then((answers) => {
+            if (timer !== null) {
+              clearTimeout(timer);
+            }
+            rpc.send({
+              type: 'extension_ui_response',
+              id: request.id,
+              ...dialogResponse(request, dialog, answers),
+            });
+          });
+      }
+
       /** @param {PiRecord} request */
       function answerExtension(request) {
         const method = textOf(request.method);
         if (DIALOGS.has(method)) {
+          const dialog = dialogQuestion(request);
+          if (dialog !== null) {
+            askUser(request, dialog);
+            return [];
+          }
           rpc.send({ type: 'extension_ui_response', id: request.id, cancelled: true });
           const title = cleanText(request.title, MODEL_TEXT_MAX_CHARS);
           return [
@@ -219,10 +270,14 @@ export function createPiHarness({
               event: {
                 type: 'notice',
                 level: 'warn',
-                text: `A pi extension asked "${title}", which pitwall cannot answer: cancelled`,
+                text: `A pi extension asked "${title}", which pitwall cannot show: cancelled`,
               },
             },
           ];
+        }
+        if (method === 'setWidget') {
+          const listed = tasks.apply(request);
+          return listed === null ? [] : [{ kind: 'tasks', tasks: listed }];
         }
         if (method === 'notify') {
           const level =
@@ -239,7 +294,11 @@ export function createPiHarness({
 
       /** @param {PiRecord} record */
       function read(record) {
-        if (record.type !== 'message_update') {
+        // Streamed text and widgets come many times a second and would flush the trace
+        const frequent =
+          record.type === 'message_update' ||
+          (record.type === 'extension_ui_request' && record.method === 'setWidget');
+        if (!frequent) {
           trace.add('sdk', textOf(record.type) || 'record', null);
         }
         if (record.type === 'extension_ui_request') {
@@ -267,29 +326,16 @@ export function createPiHarness({
       }
 
       async function start() {
-        // Asked at once, before any prompt is written, so neither the cost nor the transcript
-        // holds a message sent meanwhile
+        // Asked at once, before any prompt is written, so the cost holds no message sent meanwhile
         const asked = Promise.all([
           rpc.request({ type: 'get_state' }),
           rpc.request({ type: 'get_session_stats' }),
-          resume ? rpc.request({ type: 'get_messages' }) : null,
         ]);
         try {
-          const [state, stats, transcript] = /** @type {PiRecord[]} */ (await asked);
+          const [state, stats] = /** @type {PiRecord[]} */ (await asked);
           normalizer.startCost(typeof stats.cost === 'number' ? stats.cost : 0);
-          /** @type {Output[]} */
-          const outputs = [];
-          if (resume) {
-            const messages = Array.isArray(transcript.messages) ? transcript.messages : [];
-            outputs.push(...normalizer.history(messages));
-            outputs.push({
-              kind: 'event',
-              event: { type: 'notice', level: 'info', text: 'Resumed session' },
-            });
-          }
           // The model comes from startModel, which a model restored meanwhile wins over
-          outputs.push({ kind: 'meta', effort: textOf(state.thinkingLevel) });
-          emit(outputs);
+          emit([{ kind: 'meta', effort: textOf(state.thinkingLevel) }]);
         } catch (err) {
           failed('pi start failed', err);
         }
@@ -348,8 +394,12 @@ export function createPiHarness({
           return dropped;
         },
 
-        stopTask: async () => {
-          throw new DomainError('not_found', 'No such background task');
+        // Only a run that pi-subagents listed is stopped, so its command is there to take this
+        async stopTask(taskId) {
+          const data = await rpc.request({ type: 'prompt', message: `/subagents-stop ${taskId}` });
+          if (!isRecord(data) || data.disposition !== 'handled') {
+            throw new Error('pi-subagents did not take the stop command');
+          }
         },
 
         setMode: async () => {
@@ -412,10 +462,6 @@ export function createPiHarness({
           mcp.close();
         },
       };
-    },
-
-    async renameTranscript() {
-      throw new DomainError('not_live', 'A pi session can only be renamed while it runs');
     },
   };
 }

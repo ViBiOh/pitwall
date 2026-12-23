@@ -270,6 +270,55 @@ describe('a question', () => {
     ]);
   });
 
+  /** @param {Record<string, unknown>} question */
+  const askOne = (question) => [
+    {
+      kind: /** @type {const} */ ('question'),
+      toolName: 'pi extension',
+      input: { questions: [{ question: 'Which?', ...question }] },
+      canAlwaysAllow: false,
+    },
+  ];
+
+  it('offers no free text when the question takes only its options', () => {
+    const setupResult = setup(
+      askOne({ options: [{ label: 'Yes' }, { label: 'No' }], freeText: false, detail: 'sure' }),
+    );
+    assert.equal(all(setupResult.pinned.el, 'input[type="text"]').length, 0);
+    assert.equal(one(setupResult.pinned.el, '.question-detail').textContent, 'sure');
+    choose(all(setupResult.pinned.el, 'input[type="radio"]')[1]);
+    submitAnswers(setupResult);
+    assert.deepEqual(setupResult.decisions, [
+      's1/req-1/{"decision":"allow","answers":{"Which?":"No"}}',
+    ]);
+  });
+
+  it('asks for text alone when the question has no options', () => {
+    const setupResult = setup(askOne({ options: [], placeholder: 'a name' }));
+    const field = one(setupResult.pinned.el, 'input[type="text"]');
+    assert.deepEqual(
+      [field.placeholder, field.getAttribute('aria-label')],
+      ['a name', 'Answer for Which?'],
+    );
+    assert.equal(all(setupResult.pinned.el, '.options').length, 0);
+    typeOther(field, 'pitwall');
+    submitAnswers(setupResult);
+    assert.deepEqual(setupResult.decisions, [
+      's1/req-1/{"decision":"allow","answers":{"Which?":"pitwall"}}',
+    ]);
+  });
+
+  it('edits a prefilled text in a text area and sends it as written', () => {
+    const setupResult = setup(askOne({ options: [], multiline: true, prefill: 'line\n' }));
+    const field = one(setupResult.pinned.el, 'textarea');
+    assert.equal(field.value, 'line\n');
+    typeOther(field, '  two\nlines\n');
+    submitAnswers(setupResult);
+    assert.deepEqual(setupResult.decisions, [
+      's1/req-1/{"decision":"allow","answers":{"Which?":"  two\\nlines\\n"}}',
+    ]);
+  });
+
   it('adds the text of Other to the checked boxes of a multiple choice', () => {
     const setupResult = setup(ask([{ label: 'A' }, { label: 'B' }], true));
     choose(all(setupResult.pinned.el, 'input[type="checkbox"]')[0]);

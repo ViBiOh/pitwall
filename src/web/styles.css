@@ -2111,13 +2111,21 @@ textarea:disabled {
 }
 
 .perm-feedback input,
-.question input[type='text'] {
+.question input[type='text'],
+.question textarea {
   width: 100%;
   height: var(--control-md);
   padding: 0 var(--space-3);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--bg);
+}
+
+.question textarea {
+  height: auto;
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-mono);
+  resize: vertical;
 }
 
 .pinned.guarded .perm-actions button {
@@ -2153,6 +2161,11 @@ textarea:disabled {
 
 .question-text {
   font-weight: var(--weight-medium);
+}
+
+.question-detail {
+  color: var(--text-muted);
+  white-space: pre-wrap;
 }
 
 .options {

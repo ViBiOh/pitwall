@@ -41,8 +41,9 @@ const info = serverInfo({
  * @returns {AppState}
  */
 const state = (overrides = {}) => ({ ...initialState, info, ...overrides });
-const past = (/** @type {string} */ sessionId, /** @type {string} */ cwd) => ({
+const past = (/** @type {string} */ sessionId, /** @type {string} */ cwd, harness = 'claude') => ({
   id: sessionId,
+  harness,
   cwd,
   title: sessionId,
   lastModified: 1,
@@ -306,18 +307,44 @@ describe('harnesses', () => {
       ...overrides,
     });
 
-  it('finds the harness of a live session, and the one of the history for a past session', () => {
-    const live = opened([onPi]);
-    assert.equal(harnessOf(live, onPi)?.id, 'pi');
-    assert.equal(harnessOf(live, undefined)?.id, 'claude');
-    assert.equal(harnessOf(state({ info: null }), onPi), null);
+  /**
+   * @param {string} harness
+   * @returns {Partial<AppState>}
+   */
+  const listed = (harness) => ({
+    past: {
+      items: [past(SESSION_ID, '/w/app', harness)],
+      hasMore: false,
+      nextOffset: 1,
+      loading: false,
+    },
   });
+  /**
+   * @param {string} harness
+   * @returns {Partial<AppState>}
+   */
+  const loaded = (harness) => ({
+    history: { [SESSION_ID]: { ...emptyTranscript(SESSION_ID), harness } },
+  });
+
+  /** @type {Record<string, [AppState, import('../../src/protocol.js').SessionSummary|undefined, string|null]>} */
+  const found = {
+    'a live session': [opened([onPi]), onPi, 'pi'],
+    'a past session of the list': [opened([], listed('pi')), undefined, 'pi'],
+    'a loaded past session beyond the list': [opened([], loaded('pi')), undefined, 'pi'],
+    'a past session not loaded yet': [opened([]), undefined, null],
+    'a live session before the server info': [state({ info: null }), onPi, null],
+  };
+  for (const [name, [given, session, want]] of Object.entries(found)) {
+    it(`finds the harness of ${name}`, () =>
+      assert.equal(harnessOf(given, session)?.id ?? null, want));
+  }
 
   /** @type {Record<string, [AppState, import('../../src/protocol.js').SessionSummary|undefined, string]>} */
   const labels = {
     'a pi session': [opened([onPi]), onPi, 'pi'],
     'a Claude Code session': [opened([onClaude]), onClaude, 'Claude Code'],
-    'a past session': [opened([]), undefined, 'Claude Code'],
+    'a past session': [opened([], listed('claude')), undefined, 'Claude Code'],
     'before the server info': [state({ info: null }), onPi, 'the agent'],
   };
   for (const [name, [given, session, want]] of Object.entries(labels)) {
@@ -345,10 +372,16 @@ describe('harnesses', () => {
     assert.equal(offersCompact(opened([{ ...onPi, context }])), false);
   });
 
-  it('forks a past session and a live one only when its harness keeps the history', () => {
-    const given = opened([onPi]);
-    assert.equal(canFork(given, onPi), false);
-    assert.equal(canFork(given, onClaude), true);
-    assert.equal(canFork(given, undefined), true);
-  });
+  /** @type {Record<string, [AppState, import('../../src/protocol.js').SessionSummary|undefined, boolean]>} */
+  const forks = {
+    'a live pi session': [opened([onPi]), onPi, false],
+    'a live Claude Code session': [opened([onClaude]), onClaude, true],
+    'a past pi session': [opened([], listed('pi')), undefined, false],
+    'a past Claude Code session': [opened([], listed('claude')), undefined, true],
+    'a past session not loaded yet': [opened([]), undefined, false],
+  };
+  for (const [name, [given, session, want]] of Object.entries(forks)) {
+    it(`forks ${name} only when its harness can`, () =>
+      assert.equal(canFork(given, session), want));
+  }
 });

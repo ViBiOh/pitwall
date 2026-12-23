@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { RANDOM_ID_BYTES } from './constants.js';
 import { createClaudeHarness } from './claude-harness.js';
+import { createClaudeHistory } from './claude-history.js';
 import { createCleanup } from './cleanup.js';
 import { claudeConfigDir } from './home.js';
 import { createHistory } from './history.js';
@@ -44,12 +45,33 @@ export function createServices({
   unstartedIdleMs,
 }) {
   const root = createProjectRoot(config.root);
-  const history = createHistory({ agent, root, now });
   const live = createLiveList({ stateDir: config.stateDir, log });
+  const claudeHistory = createClaudeHistory({
+    agent,
+    projectsDir: join(claudeConfigDir(env, config.home), 'projects'),
+    log,
+  });
   const harnesses = [
-    createClaudeHarness({ agent, config, env, secrets, now, openUrl }),
-    ...(config.piPath ? [createPiHarness({ piPath: config.piPath, env, secrets, now })] : []),
+    createClaudeHarness({ agent, config, env, secrets, now, openUrl, history: claudeHistory }),
+    ...(config.piPath
+      ? [
+          createPiHarness({
+            piPath: config.piPath,
+            env,
+            secrets,
+            home: config.home,
+            stateDir: config.stateDir,
+            now,
+            log,
+          }),
+        ]
+      : []),
   ];
+  const history = createHistory({
+    sources: harnesses.map((harness) => harness.history),
+    root,
+    now,
+  });
   const manager = createSessionManager({
     harnesses,
     config,
@@ -65,13 +87,11 @@ export function createServices({
     unstartedIdleMs,
   });
   const cleanup = createCleanup({
-    agent,
     history,
     liveIds: () => manager.ids(),
     lock: (sessionId) => manager.lock(sessionId),
     onChange: () => manager.bumpHistoryRevision(),
     log,
-    projectsDir: join(claudeConfigDir(env, config.home), 'projects'),
   });
   const stream = createStreamHandler({
     manager,

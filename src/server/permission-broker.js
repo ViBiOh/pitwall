@@ -10,7 +10,8 @@ import { clampStrings } from './event-log.js';
 /** @typedef {DecisionBody & {scope: 'once' | 'session'}} Decision */
 /** @typedef {import('@anthropic-ai/claude-agent-sdk').PermissionUpdate} PermissionUpdate */
 /** @typedef {Awaited<ReturnType<import('./sdk.js').OnElicitation>>} ElicitationOutcome */
-/** @typedef {import('./sdk.js').PermissionResult | ElicitationOutcome | import('./sdk.js').HookJSONOutput} Outcome  what the SDK gets back for a question put to the user */
+/** @typedef {Record<string, string> | null} Answers  the answers to a question of `ask`, null when it got none */
+/** @typedef {import('./sdk.js').PermissionResult | ElicitationOutcome | import('./sdk.js').HookJSONOutput | Answers} Outcome  what the asker gets back for a request put to the user */
 /**
  * @template [Result=Outcome]
  * @typedef {object} Entry
@@ -378,6 +379,28 @@ export function createPermissionBroker({ emit, onChange, trace, now }) {
     );
   }
 
+  /**
+   * A question from a harness that has no tool call to carry it, such as a dialog of a pi
+   * extension. The signal takes the card away when the asker stops waiting.
+   * @param {{toolName: string, title: string, label: string, questions: Record<string, unknown>[], signal?: AbortSignal}} question
+   * @returns {Promise<Answers>}
+   */
+  function ask({ toolName, title, label, questions, signal }) {
+    const input = { questions };
+    const request = buildRequest({ kind: 'question', toolName, title, input });
+    return openOrDecline(`${label} question`, /** @type {Answers} */ (null), {
+      request,
+      label,
+      input,
+      signal,
+      outcomes: {
+        allow: (body) => body.answers ?? null,
+        deny: () => null,
+        cancel: () => null,
+      },
+    });
+  }
+
   /** @type {import('./sdk.js').HookCallback} */
   async function onPreToolUse(input) {
     if (input.hook_event_name !== 'PreToolUse') {
@@ -389,6 +412,7 @@ export function createPermissionBroker({ emit, onChange, trace, now }) {
   return {
     canUseTool,
     onElicitation,
+    ask,
     onPermissionDenied,
     onPreToolUse,
 

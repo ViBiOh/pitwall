@@ -21,7 +21,13 @@ export function createHistoryLoader({ historyOf, getState, dispatch }) {
       dispatch({
         type: 'history/loaded',
         sessionId,
-        value: transcriptFromEvents(sessionId, data.events, data.trimmed, data.session.cwd),
+        value: transcriptFromEvents(
+          sessionId,
+          data.events,
+          data.trimmed,
+          data.session.cwd,
+          data.session.harness,
+        ),
       });
     } catch (err) {
       const message = isApiError(err, { status: HTTP_NOT_FOUND })

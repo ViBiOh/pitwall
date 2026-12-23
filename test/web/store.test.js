@@ -165,6 +165,7 @@ describe('store reducer', () => {
   it('pages the past list', () => {
     const one = {
       id: 'a',
+      harness: 'claude',
       cwd: '/work',
       title: 'A',
       lastModified: 1,
