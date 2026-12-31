@@ -23,6 +23,7 @@ import {
   openPast,
   openSessionId,
   openSummary,
+  sendableNow,
   serverProjects,
   shownHarness,
   shownTranscript,
@@ -35,6 +36,7 @@ import { LIMITS } from './helpers/limits.js';
 import { serverInfo, twoHarnesses } from './helpers/server-info.js';
 
 /** @typedef {import('../../src/web/js/lib/state.js').AppState} AppState */
+/** @typedef {import('../../src/protocol.js').SessionSummary} SessionSummary */
 
 const info = serverInfo({
   root: '/w',
@@ -195,6 +197,24 @@ describe('openSummary', () => {
   };
   for (const [name, [overrides, want]] of Object.entries(cases)) {
     it(name, () => assert.equal(openSummary(state(overrides))?.id, want));
+  }
+});
+
+describe('sendableNow', () => {
+  const sendable = (/** @type {string} */ uuid) => ({ uuid, canSendNow: true });
+  const held = { uuid: 'held', canSendNow: false };
+  /** @type {Record<string, [SessionSummary|undefined, string|null]>} */
+  const cases = {
+    'no session': [undefined, null],
+    'nothing waits': [summary(), null],
+    'only a held message waits': [summary({ waiting: [held] }), null],
+    'the newest that can go': [
+      summary({ waiting: [sendable('one'), sendable('two'), held] }),
+      'two',
+    ],
+  };
+  for (const [name, [input, want]] of Object.entries(cases)) {
+    it(name, () => assert.equal(sendableNow(input), want));
   }
 });
 

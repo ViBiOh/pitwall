@@ -33,28 +33,37 @@ test(
     const usage = { five_hour: null };
     /** @type {unknown[]} */
     const asked = [];
+    /** @type {string[]} */
+    const sentNow = [];
     const experimental = async (/** @type {unknown} */ options) => {
       asked.push(options);
       return usage;
     };
-    /** @type {Record<string, {raw: object, canRename: boolean, usage: unknown}>} */
+    /** @type {Record<string, {raw: object, canRename: boolean, canSendNow: boolean, usage: unknown}>} */
     const cases = {
       'every control request': {
         raw: {
           renameSession: async () => {},
+          sendQueuedNow: async (/** @type {string} */ uuid) => {
+            sentNow.push(uuid);
+          },
           usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: experimental,
         },
         canRename: true,
+        canSendNow: true,
         usage,
       },
-      'none of them': { raw: {}, canRename: false, usage: null },
+      'none of them': { raw: {}, canRename: false, canSendNow: false, usage: null },
     };
-    for (const [name, { raw, canRename, usage: want }] of Object.entries(cases)) {
+    for (const [name, { raw, canRename, canSendNow, usage: want }] of Object.entries(cases)) {
       const wrapped = withCapabilities(/** @type {any} */ (raw));
       assert.equal(wrapped.canRename, canRename, name);
+      assert.equal(wrapped.canSendNow, canSendNow, name);
+      await wrapped.sendNow('message');
       assert.equal(await wrapped.readUsage({ skipBehaviors: true }), want, name);
     }
     assert.deepEqual(asked, [{ skipBehaviors: true }]);
+    assert.deepEqual(sentNow, ['message']);
   },
 );
 

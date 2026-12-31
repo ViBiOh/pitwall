@@ -42,7 +42,6 @@ test('a message goes straight to Claude Code when nothing is held', () => {
     delivered.map(({ uuid }) => uuid),
     ['one'],
   );
-  assert.equal(outbox.waitingCount, 1);
   assert.equal(outbox.heldCount, 0);
 });
 
@@ -161,21 +160,90 @@ test('closing kills the running command and logs nothing', async () => {
   assert.deepEqual(delivered, []);
 });
 
-test('Claude Code counts say which delivered messages still wait', () => {
+test('without a report on each message, the turn counts of the agent say how many wait', () => {
+  const { outbox } = setup();
+  for (const name of ['a', 'b', 'c', 'd']) {
+    outbox.sendMessage(name, name, []);
+  }
+  assert.equal(outbox.queuedCount(true), 3);
+  assert.equal(outbox.queuedCount(false), 0);
+  assert.deepEqual(outbox.waitingMessages(), []);
+
+  outbox.dropAnswered(3);
+  assert.equal(outbox.queuedCount(true), 2);
+
+  outbox.dropAnswered(null);
+  assert.equal(outbox.queuedCount(true), 1);
+
+  outbox.forgetQueued();
+  assert.equal(outbox.queuedCount(true), 0);
+});
+
+test('the reports of the agent say which messages wait, and turn counts no longer matter', () => {
   const { outbox } = setup();
   for (const name of ['a', 'b', 'c']) {
     outbox.sendMessage(name, name, []);
+    outbox.reported(name, true);
   }
+  outbox.reported('a', false);
+  outbox.dropAnswered(0);
 
-  outbox.dropAnswered(1);
-  assert.equal(outbox.waitingCount, 1);
+  assert.equal(outbox.queuedCount(true), 2);
+  assert.deepEqual(outbox.waitingMessages(), [
+    { uuid: 'b', held: false },
+    { uuid: 'c', held: false },
+  ]);
 
-  outbox.dropAnswered(null);
-  assert.equal(outbox.waitingCount, 0);
-
+  outbox.holdShell('cmd', 'ls');
   outbox.sendMessage('d', 'd', []);
-  outbox.forgetQueued();
-  assert.equal(outbox.waitingCount, 0);
+  assert.equal(outbox.queuedCount(true), 4);
+  assert.deepEqual(outbox.waitingMessages().at(-1), { uuid: 'd', held: true });
+
+  outbox.fail();
+  assert.deepEqual(outbox.waitingMessages(), []);
+});
+
+test('a message is asked to go now once the agent has it queued', () => {
+  /** @type {Record<string, {arrange: (outbox: ReturnType<typeof setup>['outbox']) => void, now: boolean, onReport: boolean}>} */
+  const cases = {
+    'queued at the agent': {
+      arrange: (outbox) => {
+        outbox.sendMessage('one', 'hello', []);
+        outbox.reported('one', true);
+      },
+      now: true,
+      onReport: false,
+    },
+    'still on its way to the agent': {
+      arrange: (outbox) => outbox.sendMessage('one', 'hello', []),
+      now: false,
+      onReport: true,
+    },
+    'already read': {
+      arrange: (outbox) => {
+        outbox.sendMessage('one', 'hello', []);
+        outbox.reported('one', false);
+      },
+      now: false,
+      onReport: false,
+    },
+    'held behind a command': {
+      arrange: (outbox) => {
+        outbox.holdShell('cmd', 'ls');
+        outbox.sendMessage('one', 'hello', []);
+      },
+      now: false,
+      onReport: false,
+    },
+    'never sent': { arrange: () => {}, now: false, onReport: false },
+  };
+  for (const [name, { arrange, now, onReport }] of Object.entries(cases)) {
+    const { outbox } = setup();
+    arrange(outbox);
+    assert.equal(outbox.wantNow('one'), now, name);
+    assert.equal(outbox.reported('one', true), onReport, name);
+    assert.equal(outbox.reported('one', true), false, `${name}, reported again`);
+  }
 });
 
 test('the queue is limited by count and by bytes, counted as UTF-8', () => {

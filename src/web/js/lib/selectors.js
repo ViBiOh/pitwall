@@ -275,6 +275,14 @@ export function isBusy(summary) {
 }
 
 /**
+ * @param {import('../../../protocol.js').SessionSummary|undefined} summary
+ * @returns {string|null} the newest message the running turn can give way to: what waits with it goes along
+ */
+export function sendableNow(summary) {
+  return summary?.waiting.findLast((message) => message.canSendNow)?.uuid ?? null;
+}
+
+/**
  * @param {AppState} state
  * @param {string} sessionId
  * @returns {{source: 'live'|'history', transcript: import('./transcript.js').Transcript}|null}

@@ -9,6 +9,7 @@ import {
   openSessionId,
   openSubject,
   openSummary,
+  sendableNow,
   sidebarOrder,
 } from '../lib/selectors.js';
 import { POPOVERS } from '../lib/state.js';
@@ -66,7 +67,8 @@ import { createTranscriptView } from './transcript-view.js';
  * @property {() => void} loadMore
  * @property {(sessionId: string) => void} retryHistory
  * @property {() => void} retryStream    reconnect after the server refused another stream
- * @property {(text: string, attachments: Attachment[], options: {shell: boolean, target?: string}) => Promise<boolean>} send shell: text is a `!` command, without the `!`; target: the session id it was written for
+ * @property {(text: string, attachments: Attachment[], options: {shell: boolean, now: boolean, target?: string}) => Promise<boolean>} send shell: text is a `!` command, without the `!`; now: the running turn gives way to the message; target: the session id it was written for
+ * @property {(sessionId: string, uuid: string) => Promise<boolean>} sendNow  makes the running turn give way to a queued message; false when it failed, already told
  * @property {(message: string) => void} notify
  * @property {() => void} interrupt
  * @property {(sessionId: string, taskId: string) => Promise<boolean>} stopTask  false when it failed, already told
@@ -421,6 +423,18 @@ export function createApp({ store, actions, root }) {
         case 'send':
           composer.submit();
           break;
+        case 'sendNow': {
+          if (!composer.isBlank()) {
+            composer.submit({ now: true });
+            break;
+          }
+          const summary = openSummary(state);
+          const uuid = sendableNow(summary);
+          if (summary && uuid !== null) {
+            actions.sendNow(summary.id, uuid);
+          }
+          break;
+        }
         case 'close':
           closers[openOverlays(state, activity.hasFocus())[0] ?? 'drawer']();
           break;

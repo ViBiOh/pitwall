@@ -1430,7 +1430,9 @@ textarea:disabled {
 
 .msg-user {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
 }
 
 .bubble {
@@ -1517,12 +1519,18 @@ textarea:disabled {
   overflow-wrap: anywhere;
 }
 
-.shell-meta {
+.shell-meta,
+.queued-meta {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   font-size: var(--text-xs);
   color: var(--text-muted);
+}
+
+.queued-meta .link-button {
+  padding: 0;
+  font-size: inherit;
 }
 
 .msg-assistant.streaming .md > :last-child::after {

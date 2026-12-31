@@ -7,6 +7,7 @@ import {
   assistantText,
   assistantToolUse,
   backgroundTasks,
+  lifecycle,
   result,
   sessionState,
   system,
@@ -266,4 +267,91 @@ test('room opens as Claude Code takes the messages: a result, its queue count an
     }
     assert.throws(() => session.send('full'), isDomainError('queue_full'), name);
   }
+});
+
+test('waiting lists each queued message until Claude Code reports that it reads it', async () => {
+  const { session, query } = await startSession({ prompt: 'first' }, { init: true });
+  const queued = session.send('second');
+  assert.deepEqual(summaryOf(session).waiting, []);
+
+  query.emit(lifecycle(queued, 'queued'));
+  await settle();
+  assert.deepEqual(summaryOf(session).waiting, [{ uuid: queued, canSendNow: true }]);
+  assert.equal(summaryOf(session).queued, 1);
+
+  query.emit(lifecycle(queued, 'started'));
+  await settle();
+  assert.deepEqual(summaryOf(session).waiting, []);
+  assert.equal(summaryOf(session).queued, 0);
+});
+
+test('a queued message can be sent now only when the SDK and Claude Code both take it', async () => {
+  const cases = {
+    'both do': { canSendNow: true, capabilities: ['interrupt_send_now_v1'], want: true },
+    'an SDK without the request': {
+      canSendNow: false,
+      capabilities: ['interrupt_send_now_v1'],
+      want: false,
+    },
+    'a Claude Code that would interrupt instead': {
+      canSendNow: true,
+      capabilities: [],
+      want: false,
+    },
+  };
+  for (const [name, { canSendNow, capabilities, want }] of Object.entries(cases)) {
+    const { session, query } = await startSession({ prompt: 'first' }, { init: { capabilities } });
+    query.canSendNow = canSendNow;
+    const queued = session.send('second');
+    query.emit(lifecycle(queued, 'queued'));
+    await settle();
+
+    assert.deepEqual(summaryOf(session).waiting, [{ uuid: queued, canSendNow: want }], name);
+    await session.sendNow(queued);
+    assert.deepEqual(query.calls.sendNow, want ? [queued] : [], name);
+  }
+});
+
+test('a message sent now before Claude Code queued it is asked for once it is', async () => {
+  const { session, query } = await startSession({ prompt: 'first' }, { init: true });
+  const queued = session.send('second');
+  await session.sendNow(queued);
+  assert.deepEqual(query.calls.sendNow, []);
+
+  query.sendNowError = new Error('refused');
+  query.emit(lifecycle(queued, 'queued'));
+  await settle();
+  assert.deepEqual(query.calls.sendNow, [queued]);
+  assert.equal(session.trace.all().at(-1)?.title, 'send now failed');
+});
+
+test('a message held behind a command waits for it, and one already read needs nothing', async () => {
+  const { session, query } = await startSession({ prompt: 'first' }, { init: true });
+  const read = session.send('second');
+  query.emit(lifecycle(read, 'queued'), lifecycle(read, 'started'));
+  await settle();
+  session.send('ls', [], { shell: true });
+  const held = session.send('third');
+
+  assert.deepEqual(summaryOf(session).waiting, [{ uuid: held, canSendNow: false }]);
+  for (const uuid of [read, held, 'unknown']) {
+    await session.sendNow(uuid);
+  }
+  assert.deepEqual(query.calls.sendNow, []);
+});
+
+test('a turn that gave way to a queued message ends as interrupted, not failed', async () => {
+  const { session, query } = await startSession({ prompt: 'first' });
+  query.emit(
+    result({
+      subtype: 'error_during_execution',
+      isError: true,
+      queued: 1,
+      terminalReason: 'aborted_streaming',
+    }),
+  );
+  await settle();
+  const [turnEnd] = turnEnds(session);
+  assert.equal(turnEnd.type === 'turn_end' && turnEnd.subtype, 'interrupted');
+  assert.equal(summaryOf(session).status, 'running');
 });

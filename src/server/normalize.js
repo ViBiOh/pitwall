@@ -25,6 +25,13 @@ import { clipTaskText, createTaskTracker } from './tasks.js';
  * @property {unknown} [tool_use_result]
  */
 /**
+ * What becomes of a message Claude Code was sent. The SDK passes it on without declaring it.
+ * @typedef {object} LifecycleMessage
+ * @property {'command_lifecycle'} type
+ * @property {string} command_uuid the uuid the message was sent with
+ * @property {string} state 'queued', then 'started' once Claude reads it, then 'completed' or 'cancelled'
+ */
+/**
  * @typedef {object} ContentBlock
  * @property {string} type
  * @property {string} [text]
@@ -46,6 +53,7 @@ import { clipTaskText, createTaskTracker } from './tasks.js';
  *   | {kind: 'meta', sdkSessionId?: string, model?: string, effort?: string | null, permissionMode?: string}
  *   | {kind: 'turn', ok: boolean, queuedTurnCount: number | null, costUsd: number | null}
  *   | {kind: 'state', state: string}
+ *   | {kind: 'delivery', uuid: string, queued: boolean}
  *   | {kind: 'working'}
  *   | {kind: 'rate_limit'}} Output
  */
@@ -59,6 +67,8 @@ const API_ERRORS = new Map([
   ['overloaded', 'API overloaded.'],
   ['max_output_tokens', 'Response hit the output token limit.'],
 ]);
+
+const ABORTED_REASONS = new Set(['aborted_streaming', 'aborted_tools']);
 
 /**
  * @param {EventInput} partial
@@ -390,7 +400,9 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
       asEvent({
         type: 'turn_end',
         ok: passed,
-        subtype: msg.subtype,
+        // A turn that gives way to a queued message ends as an error, though nothing failed
+        subtype:
+          !passed && ABORTED_REASONS.has(msg.terminal_reason ?? '') ? 'interrupted' : msg.subtype,
         durationMs: msg.duration_ms ?? 0,
         costUsd,
         numTurns: msg.num_turns ?? 0,
@@ -518,7 +530,7 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
 
   return {
     /**
-     * @param {SDKMessage | ApiMessage} msg
+     * @param {SDKMessage | ApiMessage | LifecycleMessage} msg
      * @returns {Output[]}
      */
     push(msg) {
@@ -544,6 +556,8 @@ export function createNormalizer({ mode, now = Date.now, onIgnored = () => {} })
           ];
         case 'rate_limit_event':
           return [{ kind: 'rate_limit' }];
+        case 'command_lifecycle':
+          return [{ kind: 'delivery', uuid: msg.command_uuid, queued: msg.state === 'queued' }];
         default:
           return [];
       }

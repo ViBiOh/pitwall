@@ -2,10 +2,17 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { event, summary, task } from '../helpers/wire-events.js';
-import { all, installDom, one } from './dom.js';
+import { all, installDom, one, pause } from './dom.js';
 import { run, sessionState } from './state.js';
 import { transcriptFromEvents } from '../../../src/web/js/lib/transcript.js';
-import { calls, items, setupTranscriptView, view, withEvents } from './transcript-harness.js';
+import {
+  calls,
+  items,
+  refuseSendNow,
+  setupTranscriptView,
+  view,
+  withEvents,
+} from './transcript-harness.js';
 
 installDom();
 const isColoured = (/** @type {any} */ node) => node.className.startsWith('syn-');
@@ -68,6 +75,48 @@ describe('transcript view items', () => {
       assert.equal(one(items(), '.turn-meta').textContent, want);
     });
   }
+
+  describe('a message that waits behind the running turn', () => {
+    const sent = withEvents([event('user', { uuid: 'u1', text: 'one more thing' })]);
+    /** @param {import('../../../src/protocol.js').WaitingMessage[]} waiting */
+    const show = (waiting) =>
+      view.update(
+        run(
+          [{ type: 'stream/sessions', sessions: [summary({ status: 'running', waiting })] }],
+          sent,
+        ),
+      );
+    const button = () => one(one(items(), '.queued-meta'), 'button');
+
+    it('is marked until the agent reads it', () => {
+      show([{ uuid: 'u1', canSendNow: true }]);
+      assert.equal(one(items(), '.queued-meta').textContent, 'QueuedSend now');
+      show([]);
+      assert.equal(all(items(), '.queued-meta').length, 0);
+    });
+
+    it('offers no button when the turn cannot give way to it', () => {
+      show([{ uuid: 'u1', canSendNow: false }]);
+      assert.equal(one(items(), '.queued-meta').textContent, 'Queued');
+    });
+
+    it('is sent now once, and again only after a refusal', async () => {
+      show([{ uuid: 'u1', canSendNow: true }]);
+      refuseSendNow();
+      button().click();
+      assert.equal(button().disabled, true);
+      await pause();
+      assert.equal(button().disabled, false);
+      assert.deepEqual(calls, ['sendNow s1 u1']);
+    });
+
+    it('is not offered again while the agent puts its work aside', async () => {
+      show([{ uuid: 'u1', canSendNow: true }]);
+      button().click();
+      await pause();
+      assert.equal(button().disabled, true);
+    });
+  });
 
   it('shows the tasks still running after the latest turn only', () => {
     const turn = (/** @type {string} */ tag) =>

@@ -50,13 +50,15 @@
  * @property {number} lastTurnEndAt      when the last turn ended, createdAt before the first one
  * @property {number} turns              completed turns
  * @property {number} pending            pending permission requests
- * @property {number} queued             messages waiting behind the running turn or `!` command, `!` commands included; may count one Claude Code already took mid turn until that turn ends
+ * @property {number} queued             messages waiting behind the running turn or `!` command, `!` commands included
+ * @property {WaitingMessage[]} waiting  the messages known to wait, oldest first, `!` commands left out; from an agent that does not report on each message, as pi, only those held behind a `!` command
  * @property {number} backgroundTasks    live background tasks (subagents, shells, monitors), at most MAX_TASKS
  * @property {string|null} attention     what the oldest pending request is about: the tool name, never text written by the model; "Sign in to <server>" for a link and "Auto mode: <tool>" for a classifier review
  * @property {number|null} costUsd       latest cumulative total_cost_usd, which a resumed session carries on from its transcript; a session restored after a restart shows what it had spent until its first turn ends
  * @property {string|null} error         set when status is 'failed'
  */
 
+/** @typedef {{uuid: string, canSendNow: boolean}} WaitingMessage  uuid is the one of its user event, or of the shell event whose output waits; canSendNow: the running turn can be made to give way to it, never for a message held behind a `!` command */
 /** @typedef {{percentage: number, totalTokens: number, maxTokens: number, autoCompact: boolean}} ContextUsage  percentage is rounded and may pass 100; maxTokens is the window Claude Code compacts at; autoCompact is false only when Claude Code says it does not compact on its own */
 /**
  * A model Claude Code offers for the session, from supportedModels.

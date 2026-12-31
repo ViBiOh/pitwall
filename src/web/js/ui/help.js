@@ -8,6 +8,10 @@ const PASTE = IS_APPLE ? '⌘V' : 'Ctrl+V';
 /** @type {[string, string][]} */
 const SHORTCUTS = [
   [KEYS.send.label, 'Send message (queued while the agent is working)'],
+  [
+    KEYS.sendNow.label,
+    'In the message box: send now, with every queued message, without waiting for the agent to finish',
+  ],
   ['Shift+Enter', 'New line'],
   [KEYS.escape.label, 'Interrupt the agent, or close this panel'],
   [ALLOW_KEYS, 'Allow once, while a request waits'],

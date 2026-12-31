@@ -32,7 +32,7 @@ function promptOf(text, attachments, shell) {
 /**
  * Starting a new session, sending to the screen's session, or resuming a past one.
  * @param {object} deps
- * @param {Pick<ReturnType<typeof import('../net/api.js').createApi>, 'send'|'createSession'>} deps.api
+ * @param {Pick<ReturnType<typeof import('../net/api.js').createApi>, 'send'|'sendNow'|'createSession'>} deps.api
  * @param {() => AppState} deps.getState
  * @param {(session: SessionSummary) => void} deps.adopt a session this client created
  * @param {(hash: string) => void} deps.navigate
@@ -67,10 +67,10 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
     /**
      * @param {string} text
      * @param {Attachment[]} attachments
-     * @param {{shell?: boolean, target?: string}} [options] shell: text is a `!` command, without the `!`; target: the session id the message was written for, the screen's when absent
+     * @param {{shell?: boolean, now?: boolean, target?: string}} [options] shell: text is a `!` command, without the `!`; now: the running turn gives way to the message; target: the session id the message was written for, the screen's when absent
      * @returns {Promise<boolean>} whether the message went out
      */
-    async send(text, attachments, { shell = false, target } = {}) {
+    async send(text, attachments, { shell = false, now = false, target } = {}) {
       const state = getState();
       const sessionId = target ?? openSessionId(state);
       if (sessionId === null) {
@@ -78,7 +78,11 @@ export function createSessionActions({ api, getState, adopt, navigate, fail }) {
       }
       try {
         if (isLiveId(state, sessionId)) {
-          await api.send(sessionId, text, attachments, shell);
+          const { uuid } = await api.send(sessionId, text, attachments, shell);
+          if (now) {
+            // The message is sent by then, so a refusal must not keep it in the box
+            await attempt(() => api.sendNow(sessionId, uuid), fail, null);
+          }
         } else {
           await resumeAndSend(sessionId, text, attachments, shell);
         }

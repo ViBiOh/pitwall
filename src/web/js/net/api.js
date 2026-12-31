@@ -260,6 +260,14 @@ export function createApi({
         limitMs: limitFor(body),
       });
     },
+    /**
+     * @param {string} sessionId
+     * @param {string} uuid a message that waits behind the running turn
+     */
+    sendNow: (sessionId, uuid) =>
+      request('POST', `${session(sessionId)}/messages/${encodeURIComponent(uuid)}/send-now`, {
+        body: {},
+      }),
     /** @param {string} sessionId */
     interrupt: (sessionId) => request('POST', `${session(sessionId)}/interrupt`, { body: {} }),
     /**

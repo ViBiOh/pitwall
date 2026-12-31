@@ -47,7 +47,22 @@ describe('resolveKey', () => {
       null,
     ],
     'Enter outside the composer does nothing': [{ key: 'Enter' }, {}, null],
-    'Ctrl+Enter does nothing': [{ key: 'Enter', ctrlKey: true }, { inComposer: true }, null],
+    'Ctrl+Enter in the composer sends now': [
+      { key: 'Enter', ctrlKey: true },
+      { inComposer: true },
+      { command: 'sendNow', prevent: true },
+    ],
+    'Ctrl+Enter outside the composer does nothing': [{ key: 'Enter', ctrlKey: true }, {}, null],
+    'Ctrl+Enter that ends a composition does nothing': [
+      { key: 'Enter', ctrlKey: true },
+      { inComposer: true, justComposed: true },
+      null,
+    ],
+    'held Ctrl+Enter in the composer does not repeat': [
+      { key: 'Enter', ctrlKey: true, repeat: true },
+      { inComposer: true },
+      null,
+    ],
     'Esc closes an overlay first': [
       { key: 'Escape' },
       { overlayOpen: true, busy: true },
@@ -89,9 +104,14 @@ describe('resolveKey', () => {
       { pending: PENDING, inEditable: true, inComposer: true },
       { command: 'allow', prevent: true },
     ],
-    'Cmd+Enter without a pending request does nothing, even in the composer': [
+    'Cmd+Enter without a pending request sends now from the composer': [
       { key: 'Enter', code: 'Enter', metaKey: true },
       { inEditable: true, inComposer: true },
+      { command: 'sendNow', prevent: true },
+    ],
+    'Cmd+Enter in the composer never sends while a card it cannot approve waits': [
+      { key: 'Enter', code: 'Enter', metaKey: true },
+      { pending: BLOCKED, inEditable: true, inComposer: true },
       null,
     ],
     'Cmd+Enter is blocked when the card is not approvable': [

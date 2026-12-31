@@ -103,6 +103,7 @@ The server runs in a tmux server of its own, `pw-<SESSION>`, so a plain `tmux ls
 - **Cleanup:** archive (hidden, kept on disk) or delete past sessions, one by one or in bulk by age and project. Bulk cleanup shows a count first and skips sessions open here or modified in the last 2 minutes. A delete removes the transcript from the Claude Code projects directory, or the pi session file.
 - **Model, effort and mode:** the header selects switch them for the session. A session starts on `EFFORT` when set, else `effortLevel` from the Claude Code settings, else `medium`; a level set with `/effort` in a message is not shown. The bar next to the cost shows the context in use, and a Compact button appears past 70% when autocompact is off.
 - **Composer:** `/` lists the session's skills and custom commands, Up in an empty box recalls earlier messages, and a message starting with `!` runs as a shell command on the host. The terminal button on a shell code block of an answer puts it in the box as a `!` command, without sending it.
+- **Queued messages:** a message sent while Claude works is marked Queued until Claude reads it. Send now makes the running turn give way to it, along with every other queued message: running commands and subagents move to the background, a reply being written stops, and a pending approval is cancelled. A message behind a `!` command waits for that command, and pi sessions have no Send now.
 - **Images and files:** paste, drop or attach up to 4 images and 4 text files (JSON, YAML, TOML, CSV, Markdown, plain text) per message.
 - **Background work:** a session with subagents, shells or monitors running shows a pill; click it to list and stop them. Subagent progress lines come from extra model calls (`agentProgressSummaries`) that count against your usage.
 - **Approvals and notifications:** requests appear in a card above the composer. The bell enables browser notifications, and the tab title and favicon flag sessions that need you.
@@ -113,6 +114,7 @@ The server runs in a tmux server of its own, `pw-<SESSION>`, so a plain `tmux ls
 | ----------------- | ------------------------------------------------------ |
 | Enter             | Send (queued while Claude is working)                  |
 | Shift+Enter       | New line                                               |
+| Cmd+Enter         | Send now, with every queued message (Ctrl+Enter too)   |
 | Esc               | Interrupt Claude, or close the open panel              |
 | Cmd+Enter         | Allow once, while a request waits (Ctrl+Enter too)     |
 | Alt+S             | Allow for the session, while a request waits           |

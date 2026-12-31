@@ -20,14 +20,18 @@ import { renderItem } from './transcript-items.js';
  * @param {number} background tasks still running after this turn, for the latest turn line only
  * @param {boolean} live
  * @param {ReadonlySet<string>} liveTasks
+ * @param {ReadonlyMap<string, boolean>} waiting
  * @returns {string}
  */
-function signature(item, items, background, live, liveTasks) {
+function signature(item, items, background, live, liveTasks, waiting) {
   if (item.kind === 'turn') {
     return `${item.rev}:${background}`;
   }
   if (item.kind === 'shell') {
     return `${item.rev}:${live}`;
+  }
+  if (item.kind === 'user') {
+    return `${item.rev}:${waiting.get(item.uuid)}`;
   }
   if (item.kind !== 'tool') {
     return String(item.rev);
@@ -52,7 +56,7 @@ function turnEnded({ order, items }, userKey) {
 
 /**
  * @param {object} deps
- * @param {{newSession: () => void, openSession: (sessionId: string) => void, retryHistory: (sessionId: string) => void, openImage: (sessionId: string, uuid: string, index: number, label: string) => void, fork: (sessionId: string, upToMessageId: string) => Promise<void>, writeShellCommand: (command: string) => void}} deps.actions
+ * @param {{newSession: () => void, openSession: (sessionId: string) => void, retryHistory: (sessionId: string) => void, openImage: (sessionId: string, uuid: string, index: number, label: string) => void, fork: (sessionId: string, upToMessageId: string) => Promise<void>, sendNow: (sessionId: string, uuid: string) => Promise<boolean>, writeShellCommand: (command: string) => void}} deps.actions
  */
 export function createTranscriptView({ actions }) {
   const items = make('div', { class: 'items' });
@@ -233,13 +237,14 @@ export function createTranscriptView({ actions }) {
    * @param {number} background
    * @param {boolean} live
    * @param {ReadonlySet<string>} liveTasks
+   * @param {ReadonlyMap<string, boolean>} waiting
    * @returns {string}
    */
-  function signatureOf(transcript, itemKey, background, live, liveTasks) {
+  function signatureOf(transcript, itemKey, background, live, liveTasks, waiting) {
     const item = transcript.items[itemKey];
     if (item.kind !== 'text' || !item.streaming) {
       streamed.delete(itemKey);
-      return signature(item, transcript.items, background, live, liveTasks);
+      return signature(item, transcript.items, background, live, liveTasks, waiting);
     }
     const prior = streamed.get(itemKey);
     const now = Date.now();
@@ -357,11 +362,17 @@ export function createTranscriptView({ actions }) {
     }
     const live = summary !== undefined && summary.status !== 'failed';
     const liveTasks = new Set((tasks ?? []).map((task) => task.taskId));
+    const waiting = new Map(
+      (summary?.waiting ?? []).map((message) => [message.uuid, message.canSendNow]),
+    );
     const ctx = {
       cwd,
       live,
       items: transcript.items,
       liveTasks,
+      waiting,
+      /** @type {(uuid: string) => Promise<boolean>} */
+      sendNow: (uuid) => actions.sendNow(sessionId, uuid),
       /** @type {(uuid: string, index: number, label: string) => void} */
       openImage: (uuid, index, label) => actions.openImage(sessionId, uuid, index, label),
       /** @type {((uuid: string) => Promise<void>) | null} */
@@ -392,7 +403,8 @@ export function createTranscriptView({ actions }) {
     reconcile(
       items,
       visible,
-      (itemKey) => signatureOf(transcript, itemKey, backgroundOf(itemKey), live, liveTasks),
+      (itemKey) =>
+        signatureOf(transcript, itemKey, backgroundOf(itemKey), live, liveTasks, waiting),
       (itemKey, previous) =>
         renderItem(transcript.items[itemKey], ctx, backgroundOf(itemKey), previous),
     );

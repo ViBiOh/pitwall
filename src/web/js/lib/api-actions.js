@@ -10,7 +10,7 @@ import { openSessionId } from './selectors.js';
 /**
  * Actions that are one call on a session and report a failure as a toast.
  * @param {object} deps
- * @param {Pick<ReturnType<typeof import('../net/api.js').createApi>, 'interrupt'|'stopTask'|'setMode'|'setModel'|'setEffort'|'decide'|'send'|'close'|'fork'|'skills'|'image'>} deps.api
+ * @param {Pick<ReturnType<typeof import('../net/api.js').createApi>, 'interrupt'|'sendNow'|'stopTask'|'setMode'|'setModel'|'setEffort'|'decide'|'send'|'close'|'fork'|'skills'|'image'>} deps.api
  * @param {() => AppState} deps.getState
  * @param {(action: Action) => void} deps.dispatch
  * @param {(hash: string) => void} deps.navigate
@@ -35,6 +35,13 @@ export function createApiActions({
         await attempt(() => api.interrupt(sessionId), fail, null);
       }
     },
+    /**
+     * @param {string} sessionId
+     * @param {string} uuid a message that waits behind the running turn
+     * @returns {Promise<boolean>} whether the server took the request
+     */
+    sendNow: (sessionId, uuid) =>
+      attempt(() => api.sendNow(sessionId, uuid).then(() => true), fail, false),
     /**
      * @param {string} sessionId
      * @param {string} taskId

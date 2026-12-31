@@ -15,6 +15,12 @@ const { createTranscriptView } = await import('../../../src/web/js/ui/transcript
 export let calls;
 /** @type {ReturnType<typeof createTranscriptView>} */
 export let view;
+let sendNowTaken = true;
+
+/** Makes the server refuse to send a queued message now */
+export function refuseSendNow() {
+  sendNowTaken = false;
+}
 
 /**
  * @param {SessionEvent[]} events
@@ -58,6 +64,7 @@ export function setupTranscriptView() {
     installDom();
     resetCounter();
     calls = [];
+    sendNowTaken = true;
     view = createTranscriptView({
       actions: {
         newSession: () => calls.push('new'),
@@ -67,6 +74,10 @@ export function setupTranscriptView() {
           calls.push(`image ${sessionId} ${uuid} ${index} ${label}`),
         fork: async (sessionId, upToMessageId) => {
           calls.push(`fork ${sessionId} ${upToMessageId}`);
+        },
+        sendNow: async (sessionId, uuid) => {
+          calls.push(`sendNow ${sessionId} ${uuid}`);
+          return sendNowTaken;
         },
         writeShellCommand: (command) => calls.push(`shell ${command}`),
       },

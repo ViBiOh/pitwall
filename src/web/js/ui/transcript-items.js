@@ -9,13 +9,14 @@ import { copyButton } from './copy-button.js';
 import { make, setChildren } from './dom.js';
 import { icon } from './icons.js';
 import { renderMd } from './md.js';
+import { KEYS, withShortcut } from './platform.js';
 import { renderToolCard, statusClass } from './tool-card.js';
 
 /** @typedef {import('../lib/transcript.js').Item} Item */
 /** @typedef {import('../lib/transcript.js').ShellItem} ShellItem */
 /** @typedef {import('../lib/transcript.js').TextItem} TextItem */
 /** @typedef {import('../lib/transcript.js').ShellResult} ShellResult */
-/** @typedef {{cwd: string, live: boolean, items: Record<string, Item>, liveTasks: ReadonlySet<string>, openImage: (uuid: string, index: number, label: string) => void, fork: ((uuid: string) => Promise<void>) | null, writeShellCommand: (command: string) => void}} RenderContext */
+/** @typedef {{cwd: string, live: boolean, items: Record<string, Item>, liveTasks: ReadonlySet<string>, waiting: ReadonlyMap<string, boolean>, sendNow: (uuid: string) => Promise<boolean>, openImage: (uuid: string, index: number, label: string) => void, fork: ((uuid: string) => Promise<void>) | null, writeShellCommand: (command: string) => void}} RenderContext */
 
 /**
  * @param {string} text
@@ -130,6 +131,39 @@ function renderShell(item, live) {
 }
 
 /**
+ * Shown until the agent reads the message, which the next session summary tells.
+ * @param {string} uuid
+ * @param {boolean} canSendNow
+ * @param {(uuid: string) => Promise<boolean>} sendNow
+ * @returns {HTMLElement}
+ */
+function queuedMeta(uuid, canSendNow, sendNow) {
+  if (!canSendNow) {
+    return make('div', { class: 'queued-meta' }, 'Queued');
+  }
+  const button = /** @type {HTMLButtonElement} */ (
+    make(
+      'button',
+      {
+        type: 'button',
+        class: 'link-button',
+        ...withShortcut(
+          'Send now, with every queued message, without waiting for the agent to finish',
+          KEYS.sendNow,
+        ),
+      },
+      'Send now',
+    )
+  );
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    // The agent can take seconds to put its work aside, so a request it took is not offered again
+    button.disabled = await sendNow(uuid);
+  });
+  return make('div', { class: 'queued-meta' }, 'Queued', button);
+}
+
+/**
  * Copy for every settled answer; fork only for one of the main conversation that the transcript
  * already holds, which is the point the copy is cut at.
  * @param {TextItem} item
@@ -165,7 +199,8 @@ function answerActions(item, fork) {
  */
 export function renderItem(item, ctx, background, previous) {
   switch (item.kind) {
-    case 'user':
+    case 'user': {
+      const canSendNow = ctx.waiting.get(item.uuid);
       return make(
         'div',
         { class: 'msg msg-user' },
@@ -201,7 +236,9 @@ export function renderItem(item, ctx, background, previous) {
             : null,
           item.text === '' ? null : make('div', { class: 'bubble-text' }, asWritten(item.text)),
         ),
+        canSendNow === undefined ? null : queuedMeta(item.uuid, canSendNow, ctx.sendNow),
       );
+    }
     case 'text': {
       const className = `msg msg-assistant${item.streaming ? ' streaming' : ''}`;
       const copy = item.streaming ? null : answerActions(item, ctx.fork);

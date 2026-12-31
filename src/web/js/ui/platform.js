@@ -18,11 +18,12 @@ export function isStandalone() {
 
 /** @typedef {{label: string, aria: string}} Shortcut */
 
-/** @type {Record<'pickProject'|'activity'|'send'|'escape', Shortcut>} */
+/** @type {Record<'pickProject'|'activity'|'send'|'sendNow'|'escape', Shortcut>} */
 export const KEYS = {
   pickProject: { label: `${ALT}N`, aria: 'Alt+N' },
   activity: { label: `${ALT}L`, aria: 'Alt+L' },
   send: { label: 'Enter', aria: 'Enter' },
+  sendNow: { label: ALLOW_KEYS, aria: 'Meta+Enter Control+Enter' },
   escape: { label: 'Esc', aria: 'Escape' },
 };
 

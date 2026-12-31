@@ -1,7 +1,7 @@
 import { IME_KEY_CODE, KEY_CODE_PREFIX } from '../constants.js';
 
 /**
- * @typedef {'send'|'newline'|'close'|'interrupt'|'allow'|'allowSession'|'deny'|'newSession'|'pickProject'|'activity'|'previousSession'|'nextSession'|'quickSwitch'|'closeSession'|'deleteSession'|'focusComposer'|'help'} Command
+ * @typedef {'send'|'sendNow'|'newline'|'close'|'interrupt'|'allow'|'allowSession'|'deny'|'newSession'|'pickProject'|'activity'|'previousSession'|'nextSession'|'quickSwitch'|'closeSession'|'deleteSession'|'focusComposer'|'help'} Command
  */
 /** @typedef {{key: string, code: string, keyCode?: number, altKey: boolean, ctrlKey: boolean, metaKey: boolean, shiftKey: boolean, isComposing: boolean, repeat?: boolean}} KeyInput */
 /**
@@ -147,7 +147,13 @@ function resolveShortcut(input, ctx) {
 
   // Cmd or Ctrl with Enter types nothing on any layout, unlike an Option chord
   if (key === 'Enter' && (ctrlKey || metaKey) && !shiftKey) {
-    return !repeat && ctx.pending?.allow ? { command: 'allow', prevent: true } : null;
+    if (repeat) {
+      return null;
+    }
+    if (ctx.pending) {
+      return ctx.pending.allow ? { command: 'allow', prevent: true } : null;
+    }
+    return ctx.inComposer && !ctx.justComposed ? { command: 'sendNow', prevent: true } : null;
   }
 
   if (ctrlKey || metaKey) {

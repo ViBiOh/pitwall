@@ -35,6 +35,12 @@ import {
  * @property {(options?: {cancelQueued?: boolean}) => Promise<import('@anthropic-ai/claude-agent-sdk').SDKControlInterruptResponse | undefined>} interrupt
  */
 /**
+ * The SDK wrapper exposes this request, but sdk.d.ts does not declare it. A CLI without the
+ * `interrupt_send_now_v1` capability takes it for a plain interrupt.
+ * @typedef {object} SendNowControl
+ * @property {(uuid: string) => Promise<string | undefined>} [sendQueuedNow]
+ */
+/**
  * The SDK may drop or rename this experimental request in any release.
  * @typedef {Partial<Pick<Query, 'usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET'>>} UsageControl
  */
@@ -45,8 +51,10 @@ import {
  * @property {boolean} canRename Claude Code takes the rename control request
  * @property {(title: string, sessionId: string) => Promise<void>} rename
  * @property {(options?: {skipBehaviors?: boolean}) => Promise<Record<string, unknown> | null>} readUsage the plan usage, null when this SDK has no such request
+ * @property {boolean} canSendNow this SDK has the request that makes a running turn give way to a queued message
+ * @property {(uuid: string) => Promise<void>} sendNow
  */
-/** @typedef {AsyncIterable<SDKMessage> & InterruptControl & Pick<Query, 'setPermissionMode' | 'setModel' | 'applyFlagSettings' | 'supportedModels' | 'supportedCommands' | 'getContextUsage' | 'stopTask' | 'close' | 'mcpServerStatus' | 'reconnectMcpServer' | 'toggleMcpServer'> & import('./mcp-auth.js').McpAuthControls & RenameControl & Capabilities} AgentQuery */
+/** @typedef {AsyncIterable<SDKMessage> & InterruptControl & Pick<Query, 'setPermissionMode' | 'setModel' | 'applyFlagSettings' | 'supportedModels' | 'supportedCommands' | 'getContextUsage' | 'stopTask' | 'close' | 'mcpServerStatus' | 'reconnectMcpServer' | 'toggleMcpServer'> & import('./mcp-auth.js').McpAuthControls & RenameControl & SendNowControl & Capabilities} AgentQuery */
 /**
  * @typedef {object} Agent
  * @property {(params: {prompt: AsyncIterable<SDKUserMessage>, options: Options}) => AgentQuery} query
@@ -77,6 +85,10 @@ export function withCapabilities(raw) {
         return null;
       }
       return raw.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET(options);
+    },
+    canSendNow: typeof raw.sendQueuedNow === 'function',
+    async sendNow(/** @type {string} */ uuid) {
+      await raw.sendQueuedNow?.(uuid);
     },
   });
 }

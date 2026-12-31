@@ -47,7 +47,7 @@ function placeholderOf(failed, isHistory, agent) {
 /**
  * @param {object} deps
  * @param {(key: string, text: string) => void} deps.onDraft
- * @param {(text: string, attachments: Attachment[], options: {shell: boolean, target: string}) => Promise<boolean>} deps.onSend shell: text is a command to run on the host, without its `!`; target: the draft key the message was written in
+ * @param {(text: string, attachments: Attachment[], options: {shell: boolean, now: boolean, target: string}) => Promise<boolean>} deps.onSend shell: text is a command to run on the host, without its `!`; now: the running turn gives way to the message; target: the draft key the message was written in
  * @param {() => void} deps.onInterrupt
  * @param {(message: string) => void} deps.onNotice
  * @param {(sessionId: string) => Promise<import('../lib/attempt.js').Answer<Skill[]>>} deps.loadSkills the skills land in the store; a failure says why they could not be read
@@ -294,12 +294,12 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     }
   }
 
+  const isBlank = () => textarea.value.trim() === '' && attachments.list(draftKey).length === 0;
+
   function syncSend() {
     const command = shellCommandOf(textarea.value);
     const shell = command !== null;
-    const empty = shell
-      ? command === ''
-      : textarea.value.trim() === '' && attachments.list(draftKey).length === 0;
+    const empty = shell ? command === '' : isBlank();
     send.disabled = textarea.disabled || sending || empty;
     shellBadge.hidden = !shell;
     box.toggleAttribute('data-shell', shell);
@@ -350,7 +350,8 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     }
   }
 
-  async function submit() {
+  /** @param {{now?: boolean}} [options] now: the running turn gives way to the message */
+  async function submit({ now = false } = {}) {
     const typed = textarea.value.trim();
     const command = shellCommandOf(textarea.value);
     const text = command ?? typed;
@@ -373,7 +374,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     const encoded = await encode(queued);
     const sent =
       encoded !== null &&
-      (await onSend(text, encoded, { shell: command !== null, target: sentKey }));
+      (await onSend(text, encoded, { shell: command !== null, now, target: sentKey }));
     sending = false;
     form.removeAttribute('aria-busy');
     if (sent) {
@@ -450,6 +451,7 @@ export function createComposer({ onDraft, onSend, onInterrupt, onNotice, loadSki
     justComposed: () => composedRecently,
     isFocused: () => document.activeElement === textarea,
     isEmpty: () => textarea.value === '',
+    isBlank,
     /** @param {string} command left to be checked and sent, never sent from here */
     writeShellCommand(command) {
       if (textarea.disabled) {

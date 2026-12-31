@@ -15,6 +15,14 @@ import { shellContent } from './shell-tags.js';
  *   | {kind: 'message', uuid: string, text: string, attachments: Attachment[], bytes: number}} HeldItem
  */
 /** @typedef {{uuid: string, command: string, kill: () => void, cancelled: boolean}} RunningShell */
+/**
+ * A message the agent was given and has not been seen to take.
+ * @typedef {object} SentItem
+ * @property {string} uuid
+ * @property {number} bytes
+ * @property {boolean} queued the agent reported it as queued
+ * @property {boolean} wantedNow it was asked to go now before the agent reported it
+ */
 
 const neverRan = () => blankShellResult({ cancelled: true });
 
@@ -46,8 +54,10 @@ export function createOutbox({
   let held = [];
   /** @type {RunningShell | null} */
   let running = null;
-  /** @type {number[]} bytes of every message that waits for its turn, oldest first */
-  let queuedSizes = [];
+  /** @type {SentItem[]} oldest first */
+  let sent = [];
+  // The agent says what becomes of each message, so its counts are not needed
+  let reports = false;
 
   /**
    * @param {string} uuid
@@ -55,7 +65,7 @@ export function createOutbox({
    * @param {number} bytes
    */
   function release(uuid, content, bytes) {
-    queuedSizes.push(bytes);
+    sent.push({ uuid, bytes, queued: false, wantedNow: false });
     deliver(uuid, content);
   }
 
@@ -139,9 +149,59 @@ export function createOutbox({
       return held.length;
     },
 
-    /** Messages given to the agent that its own count has not dropped yet */
-    get waitingCount() {
-      return queuedSizes.length;
+    /**
+     * An agent that does not report on each message works on the first one still in line.
+     * @param {boolean} turnActive
+     * @returns {number} the messages and commands behind the running turn or command
+     */
+    queuedCount(turnActive) {
+      const unreported = turnActive ? Math.max(0, sent.length - 1) : 0;
+      const atAgent = reports ? sent.filter((item) => item.queued).length : unreported;
+      return atAgent + held.length;
+    },
+
+    /** @returns {{uuid: string, held: boolean}[]} the messages known to wait, oldest first; held: the agent has not been given it */
+    waitingMessages() {
+      return [
+        ...sent.filter((item) => item.queued).map(({ uuid }) => ({ uuid, held: false })),
+        ...held.filter((item) => item.kind === 'message').map(({ uuid }) => ({ uuid, held: true })),
+      ];
+    },
+
+    /**
+     * @param {string} uuid
+     * @param {boolean} queued false once the agent took the message or dropped it
+     * @returns {boolean} the message was asked to go now while its report was on the way
+     */
+    reported(uuid, queued) {
+      reports = true;
+      const item = sent.find((candidate) => candidate.uuid === uuid);
+      if (item === undefined) {
+        return false;
+      }
+      if (!queued) {
+        sent = sent.filter((candidate) => candidate !== item);
+        return false;
+      }
+      item.queued = true;
+      const wanted = item.wantedNow;
+      item.wantedNow = false;
+      return wanted;
+    },
+
+    /**
+     * The agent ignores the request for a message it has not queued yet, so one still on its way
+     * is remembered until its report.
+     * @param {string} uuid
+     * @returns {boolean} the agent has it queued and can be asked now
+     */
+    wantNow(uuid) {
+      const item = sent.find((candidate) => candidate.uuid === uuid);
+      if (item === undefined) {
+        return false;
+      }
+      item.wantedNow = !item.queued;
+      return item.queued;
     },
 
     /**
@@ -150,7 +210,7 @@ export function createOutbox({
      * @param {Attachment[]} attachments
      */
     assertRoom(text, attachments) {
-      const sizes = [...queuedSizes, ...held.map((item) => item.bytes)];
+      const sizes = [...sent, ...held].map((item) => item.bytes);
       const queuedBytes = sizes.reduce((sum, size) => sum + size, 0);
       if (
         sizes.length >= MAX_QUEUED_MESSAGES ||
@@ -207,12 +267,15 @@ export function createOutbox({
      * @param {number | null} waiting
      */
     dropAnswered(waiting) {
-      const keep = waiting ?? Math.max(0, queuedSizes.length - 1);
-      queuedSizes = queuedSizes.slice(Math.max(0, queuedSizes.length - keep));
+      if (reports) {
+        return;
+      }
+      const keep = waiting ?? Math.max(0, sent.length - 1);
+      sent = sent.slice(Math.max(0, sent.length - keep));
     },
 
     forgetQueued() {
-      queuedSizes = [];
+      sent = [];
     },
 
     fail() {
@@ -223,6 +286,7 @@ export function createOutbox({
       }
       cancelHeldShells();
       held = [];
+      sent = [];
     },
 
     close() {

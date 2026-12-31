@@ -271,10 +271,10 @@ export class LiveSession {
       lastTurnEndAt: this.#lastTurnEndAt,
       turns: this.#turnCount,
       pending: this.broker.pendingCount(),
-      // The first message still waiting for an answer is the one the running turn works on
-      queued:
-        (this.#turns.active ? Math.max(0, this.#outbox.waitingCount - 1) : 0) +
-        this.#outbox.heldCount,
+      queued: this.#outbox.queuedCount(this.#turns.active),
+      waiting: this.#outbox
+        .waitingMessages()
+        .map(({ uuid, held }) => ({ uuid, canSendNow: !held && this.#connection.canSendNow })),
       backgroundTasks: this.#tasks.length,
       attention: this.broker.oldestPending(),
       costUsd: this.#costUsd,
@@ -391,6 +391,25 @@ export class LiveSession {
     if (this.#turns.cancelAwaiting(cancelled, this.#failed || this.#closing)) {
       this.#outbox.forgetQueued();
       this.#outbox.drain();
+    }
+  }
+
+  /**
+   * Makes the running turn give way to a queued message. One that the agent has already read, or
+   * that waits behind a `!` command, is left alone: the first needs nothing, the second its turn.
+   * @param {string} uuid
+   */
+  async sendNow(uuid) {
+    this.assertLive();
+    if (this.#outbox.wantNow(uuid)) {
+      await this.#askNow(uuid);
+    }
+  }
+
+  /** @param {string} uuid a message the agent reported as queued */
+  async #askNow(uuid) {
+    if (this.#connection.canSendNow) {
+      await this.#connection.sendNow?.(uuid);
     }
   }
 
@@ -611,6 +630,12 @@ export class LiveSession {
         }
         break;
       }
+      case 'delivery':
+        if (this.#outbox.reported(output.uuid, output.queued)) {
+          this.#askNow(output.uuid).catch((err) => this.#traceFailure('send now failed', err));
+        }
+        this.#onChange();
+        break;
       case 'rate_limit':
         this.#refreshQuota();
         break;

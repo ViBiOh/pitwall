@@ -29,7 +29,7 @@ const png = (/** @type {string} */ name = 'shot.png') => file(name, 'image/png',
 let dom;
 /** @type {ReturnType<typeof trackObjectUrls>} */
 let urls;
-/** @type {{text: string, attachments: import('../../../src/protocol.js').Attachment[], shell?: boolean, target?: string}[]} */
+/** @type {{text: string, attachments: import('../../../src/protocol.js').Attachment[], shell?: boolean, now?: boolean, target?: string}[]} */
 let sent;
 /** @type {string[]} */
 let notices;
@@ -100,8 +100,8 @@ beforeEach(() => {
   skillsAnswer = { ok: true, value: [] };
   composer = createComposer({
     onDraft: (key, text) => drafts.push([key, text]),
-    onSend: async (text, attachments, { shell, target }) => {
-      sent.push({ text, attachments, shell, target });
+    onSend: async (text, attachments, { shell, now, target }) => {
+      sent.push({ text, attachments, shell, now, target });
       return accept;
     },
     onInterrupt: () => {},
@@ -124,6 +124,20 @@ describe('composer send', () => {
     assert.equal(sent[0].text, 'hello');
     await waitFor(() => textarea().value === '', 'a cleared box');
     assert.deepEqual(drafts.at(-1), ['s1', '']);
+  });
+
+  it('sends now only when asked to', async () => {
+    type('wait your turn');
+    await composer.submit();
+    type('drop everything');
+    await composer.submit({ now: true });
+    assert.deepEqual(
+      sent.map(({ text, now }) => [text, now]),
+      [
+        ['wait your turn', false],
+        ['drop everything', true],
+      ],
+    );
   });
 
   it('keeps the text when the send is refused', async () => {
@@ -304,7 +318,13 @@ describe('shell commands', () => {
     type('!  git status  ');
     sendButton().click();
     await waitFor(() => sent.length === 1, 'a send');
-    assert.deepEqual(sent[0], { text: 'git status', attachments: [], shell: true, target: 's1' });
+    assert.deepEqual(sent[0], {
+      text: 'git status',
+      attachments: [],
+      shell: true,
+      now: false,
+      target: 's1',
+    });
     await waitFor(() => textarea().value === '', 'a cleared box');
     assert.equal(badge().hidden, true);
   });
@@ -313,7 +333,13 @@ describe('shell commands', () => {
     type('hello');
     sendButton().click();
     await waitFor(() => sent.length === 1, 'a send');
-    assert.deepEqual(sent[0], { text: 'hello', attachments: [], shell: false, target: 's1' });
+    assert.deepEqual(sent[0], {
+      text: 'hello',
+      attachments: [],
+      shell: false,
+      now: false,
+      target: 's1',
+    });
   });
 
   it('writes a command handed to it, marked and left for the user to send', () => {

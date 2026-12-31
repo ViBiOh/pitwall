@@ -15,7 +15,7 @@ import { planUsage } from './sdk-fixtures.js';
  * @property {() => void} abortAsk
  * @property {(request: object) => Promise<any>} elicit
  * @property {(event: string, input: object, toolUseId?: string) => Promise<any[]>} runHook
- * @property {{interrupt: number, setPermissionMode: string[], setModel: string[], applyFlagSettings: Record<string, unknown>[], supportedModels: number, supportedCommands: number, rename: {title: string, sessionId: string | undefined}[], contextUsage: number, usage: ({skipBehaviors?: boolean} | undefined)[], stopTask: string[], close: number}} calls
+ * @property {{interrupt: number, setPermissionMode: string[], setModel: string[], applyFlagSettings: Record<string, unknown>[], supportedModels: number, supportedCommands: number, rename: {title: string, sessionId: string | undefined}[], contextUsage: number, usage: ({skipBehaviors?: boolean} | undefined)[], stopTask: string[], sendNow: string[], close: number}} calls
  * @property {string | Error | undefined} modeResult
  * @property {any[] | Error} models what supportedModels answers
  * @property {Error | undefined} modelError
@@ -26,6 +26,8 @@ import { planUsage } from './sdk-fixtures.js';
  * @property {boolean} canRename false makes session.js rename the transcript instead, as a Claude Code without the control request
  * @property {Error | undefined} interruptError
  * @property {Error | undefined} stopTaskError
+ * @property {boolean} canSendNow false acts as an SDK without the send now request
+ * @property {Error | undefined} sendNowError
  * @property {{cancelQueued?: boolean}[]} interruptOptions what each interrupt was asked
  * @property {{still_queued: string[], cancelled?: string[]} | undefined} interruptReceipt what interrupt answers
  */
@@ -96,6 +98,7 @@ function createFakeQuery({ prompt, options }, mcp, answers) {
       contextUsage: 0,
       usage: /** @type {({skipBehaviors?: boolean} | undefined)[]} */ ([]),
       stopTask: /** @type {string[]} */ ([]),
+      sendNow: /** @type {string[]} */ ([]),
       close: 0,
     },
     modeResult: /** @type {string | Error | undefined} */ (undefined),
@@ -131,6 +134,8 @@ function createFakeQuery({ prompt, options }, mcp, answers) {
     usage: /** @type {Record<string, any> | Error} */ (answers.usage ?? planUsage(null)),
     interruptError: /** @type {Error | undefined} */ (undefined),
     stopTaskError: /** @type {Error | undefined} */ (undefined),
+    canSendNow: true,
+    sendNowError: /** @type {Error | undefined} */ (undefined),
     interruptOptions: /** @type {{cancelQueued?: boolean}[]} */ ([]),
     interruptReceipt: /** @type {{still_queued: string[], cancelled?: string[]} | undefined} */ (
       undefined
@@ -242,6 +247,12 @@ function createFakeQuery({ prompt, options }, mcp, answers) {
       fake.calls.stopTask.push(taskId);
       if (fake.stopTaskError) {
         throw fake.stopTaskError;
+      }
+    },
+    async sendNow(/** @type {string} */ uuid) {
+      fake.calls.sendNow.push(uuid);
+      if (fake.sendNowError) {
+        throw fake.sendNowError;
       }
     },
     close() {

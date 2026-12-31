@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { createApp } from '../../src/server/app.js';
@@ -188,6 +189,11 @@ test('routes: info and session lifecycle', async (t) => {
       400,
     );
   }
+
+  const sendNow = `/api/sessions/${sessionId}/messages/${randomUUID()}/send-now`;
+  const asked = await call({ method: 'POST', path: sendNow });
+  assert.equal(asked.status, 202, 'a message that no longer waits needs nothing');
+  assert.equal((await call({ method: 'POST', path: sendNow, json: { x: 1 } })).status, 400);
 
   const interrupted = await call({ method: 'POST', path: `/api/sessions/${sessionId}/interrupt` });
   assert.equal(interrupted.status, 202);

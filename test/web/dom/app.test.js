@@ -103,6 +103,39 @@ afterEach(() => {
   mock.timers.reset();
 });
 
+describe('sending now from the keyboard', () => {
+  /** @type {Record<string, {waiting: import('../../../src/protocol.js').WaitingMessage[], text: string, want: string[]}>} */
+  const cases = {
+    'an empty box sends what waits': {
+      waiting: [{ uuid: 'm1', canSendNow: true }],
+      text: '',
+      want: ['sendNow ["s1","m1"]'],
+    },
+    'an empty box with nothing waiting does nothing': { waiting: [], text: '', want: [] },
+    'a draft is sent, and the turn gives way to it': {
+      waiting: [{ uuid: 'm1', canSendNow: true }],
+      text: 'stop that',
+      want: ['send ["stop that",[],{"shell":false,"now":true,"target":"s1"}]'],
+    },
+  };
+  for (const [name, { waiting, text, want }] of Object.entries(cases)) {
+    it(name, async () => {
+      await send(
+        { type: 'stream/sessions', sessions: [summary({ status: 'running', waiting })] },
+        { type: 'route/changed', value: { view: 'session', id: 's1' } },
+      );
+      one(root, 'textarea').value = text;
+      calls.length = 0;
+      app.handle('sendNow');
+      await pause();
+      assert.deepEqual(
+        calls.filter((entry) => entry.startsWith('send')),
+        want,
+      );
+    });
+  }
+});
+
 describe('dialogs in the app', () => {
   it('closes a dialog on Escape before anything else behind it', async () => {
     await send(

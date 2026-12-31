@@ -31,6 +31,7 @@ function setup(overrides = {}, failure = null) {
   const actions = createApiActions({
     api: /** @type {any} */ ({
       interrupt: call('interrupt'),
+      sendNow: call('sendNow'),
       stopTask: call('stopTask'),
       setMode: call('setMode'),
       setModel: call('setModel'),
@@ -62,6 +63,7 @@ describe('createApiActions', () => {
   describe('answers a fallback and reports a failure', () => {
     /** @type {Record<string, [(actions: ReturnType<typeof setup>['actions']) => Promise<unknown>, unknown]>} */
     const cases = {
+      sendNow: [(actions) => actions.sendNow('a', 'm1'), false],
       stopTask: [(actions) => actions.stopTask('a', 't'), false],
       setMode: [(actions) => actions.setMode('a', 'plan'), null],
       setModel: [(actions) => actions.setModel('a', 'opus'), null],
@@ -86,6 +88,12 @@ describe('createApiActions', () => {
     await actions.compact('gone');
     assert.deepEqual(log, ['send gone /compact ']);
     assert.deepEqual(failures, [unknown]);
+  });
+
+  it('answers that a message was asked to go now', async () => {
+    const { actions, log } = setup(onScreen);
+    assert.equal(await actions.sendNow('a', 'm1'), true);
+    assert.deepEqual(log, ['sendNow a m1']);
   });
 
   it('interrupts the session on screen', async () => {

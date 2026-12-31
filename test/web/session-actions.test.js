@@ -20,6 +20,8 @@ let created;
 let createFails;
 /** @type {Error|null} */
 let sendFails;
+/** @type {Error|null} */
+let sendNowFails;
 /** @type {ReturnType<typeof createSessionActions>} */
 let actions;
 
@@ -29,6 +31,7 @@ beforeEach(() => {
   created = [];
   createFails = null;
   sendFails = null;
+  sendNowFails = null;
   actions = createSessionActions({
     api: {
       send: async (sessionId, text, images = [], shell = false) => {
@@ -37,6 +40,12 @@ beforeEach(() => {
           throw sendFails;
         }
         return { uuid: 'message' };
+      },
+      sendNow: async (sessionId, uuid) => {
+        log.push(`sendNow ${sessionId} ${uuid}`);
+        if (sendNowFails) {
+          throw sendNowFails;
+        }
       },
       createSession: async (request) => {
         created.push({ ...request });
@@ -57,6 +66,17 @@ describe('session actions send', () => {
   it('sends to the live session on screen', async () => {
     assert.equal(await actions.send('hi', []), true);
     assert.deepEqual(log, ['send s1 hi 0']);
+  });
+
+  it('makes the running turn give way to a message sent now', async () => {
+    assert.equal(await actions.send('hi', [], { now: true }), true);
+    assert.deepEqual(log, ['send s1 hi 0', 'sendNow s1 message']);
+  });
+
+  it('counts a message as sent when only the request to send it now fails', async () => {
+    sendNowFails = new ApiError(500, 'internal', 'broke');
+    assert.equal(await actions.send('hi', [], { now: true }), true);
+    assert.deepEqual(log, ['send s1 hi 0', 'sendNow s1 message', 'fail broke']);
   });
 
   it('sends to the target it was given, whatever the screen shows now', async () => {

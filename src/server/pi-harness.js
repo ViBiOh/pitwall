@@ -339,6 +339,8 @@ export function createPiHarness({
 
         interrupt: prompts.interrupt,
 
+        canSendNow: false,
+
         // Only a run that pi-subagents listed is stopped, so its command is there to take this
         stopTask: (taskId) => rpc.runCommand(`/subagents-stop ${taskId}`),
 

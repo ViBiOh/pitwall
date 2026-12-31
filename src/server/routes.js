@@ -153,6 +153,16 @@ export function createRoutes({
     },
     {
       method: 'POST',
+      path: '/api/sessions/:id/messages/:uuid/send-now',
+      session: 'live',
+      empty: true,
+      handler: async ({ session, params }) => {
+        await session.sendNow(params.uuid);
+        return accepted({});
+      },
+    },
+    {
+      method: 'POST',
       path: '/api/sessions/:id/tasks/:taskId/stop',
       session: 'live',
       empty: true,

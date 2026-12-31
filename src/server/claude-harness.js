@@ -10,6 +10,8 @@ import { shortId } from './text.js';
 
 /** @typedef {import('./harness.js').Harness} Harness */
 
+const SEND_NOW_CAPABILITY = 'interrupt_send_now_v1';
+
 /**
  * Runs each live session on one Claude Code query, fed by a queue of user messages.
  * @param {object} deps
@@ -73,10 +75,15 @@ export function createClaudeHarness({ agent, config, env, secrets, now, openUrl 
         canToggle: info.mcpToggle,
       });
 
+      let takesSendNow = false;
+
       async function* messages() {
         for await (const message of query) {
           yield () => {
             trace.addMessage(message);
+            if (message.type === 'system' && message.subtype === 'init') {
+              takesSendNow = message.capabilities?.includes(SEND_NOW_CAPABILITY) === true;
+            }
             return normalizer.push(message);
           };
         }
@@ -99,6 +106,12 @@ export function createClaudeHarness({ agent, config, env, secrets, now, openUrl 
           const receipt = await query.interrupt({ cancelQueued: true });
           return receipt?.cancelled ?? [];
         },
+
+        get canSendNow() {
+          return query.canSendNow && takesSendNow;
+        },
+
+        sendNow: (uuid) => query.sendNow(uuid),
 
         stopTask: (taskId) => query.stopTask(taskId),
 

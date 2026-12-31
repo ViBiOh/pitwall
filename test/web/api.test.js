@@ -64,6 +64,12 @@ describe('createApi', () => {
       url: '/api/sessions/abc/messages',
       body: { text: 'hello' },
     },
+    sendNow: {
+      call: (api) => api.sendNow('abc', 'm1'),
+      method: 'POST',
+      url: '/api/sessions/abc/messages/m1/send-now',
+      body: {},
+    },
     interrupt: {
       call: (api) => api.interrupt('abc'),
       method: 'POST',

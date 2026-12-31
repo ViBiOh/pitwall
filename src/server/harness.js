@@ -25,6 +25,8 @@
  * @property {AsyncIterable<() => Output[]>} messages ends when the agent exits; each item reads one message of the agent, so a message that fails to read is the only one lost
  * @property {(uuid: string, content: unknown) => void} deliver content is a list of Messages API content blocks
  * @property {() => Promise<string[]>} interrupt stops the running turn and drops what the agent queued; resolves to the uuids of the dropped messages
+ * @property {boolean} canSendNow the running agent can make its turn give way to a message it has queued
+ * @property {(uuid: string) => Promise<void>} [sendNow] makes the running turn give way to a message the agent reported as queued; what else is queued goes along. Absent when the harness never can
  * @property {(taskId: string) => Promise<void>} stopTask
  * @property {(mode: PermissionMode) => Promise<string | undefined>} [setMode] absent when the harness has no permission modes; resolves to the mode the agent reports in effect, when it reports one
  * @property {(model: string) => Promise<void>} setModel
