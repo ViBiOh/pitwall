@@ -270,7 +270,7 @@ export function createPicker({ onCancel, onStart, onMode }) {
   function open(state) {
     handedOff = false;
     error.hidden = true;
-    harnessSelect.value = '';
+    harnessSelect.value = state.info?.defaultHarness ?? '';
     const cwd = newSessionCwd(state);
     input.value = indexOfTyped([...listed.favorites, ...listed.recent], cwd) === -1 ? cwd : '';
     render(cwd);

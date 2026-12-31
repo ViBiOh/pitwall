@@ -56,6 +56,7 @@ export function createServerInfo({ config, version, themes, history, harnesses }
     defaultCwd: config.cwd,
     favorites: config.favorites,
     harnesses,
+    defaultHarness: config.defaultHarness,
     permissionModes: config.permissionModes,
     defaultPermissionMode: config.permissionMode,
     defaultEffort: config.effort,

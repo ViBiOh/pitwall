@@ -613,6 +613,37 @@ test('the default permission mode comes from the flag, the settings file or auto
   }
 });
 
+test('the default harness reaches the page, and none is set without the flag', async (t) => {
+  /** @type {Record<string, {args: string[], expected: string | null}>} */
+  const cases = {
+    'no flag': { args: [], expected: null },
+    claude: { args: ['--default-harness', 'claude'], expected: 'claude' },
+    'pi with a pi executable': {
+      args: ['--default-harness', 'pi', '--pi-path', process.execPath],
+      expected: 'pi',
+    },
+  };
+  for (const [name, { args, expected }] of Object.entries(cases)) {
+    const ctx = await setup(t);
+    const running = await start(t, ctx, args);
+    assert.equal((await running.info()).defaultHarness, expected, name);
+    await running.stop();
+  }
+});
+
+test('--default-harness pi without a pi refuses to start, and status still answers', async (t) => {
+  const ctx = await setup(t, { PATH: '' });
+  const args = ['--cwd', ctx.cwd, '--default-harness', 'pi'];
+  const proc = await launch(t, ctx, args);
+  assert.equal(await proc.done, 1);
+  assert.equal(
+    ctx.stderr.text(),
+    'pitwall: --default-harness pi needs pi, install it on the PATH or give --pi-path\n',
+  );
+  assert.equal(ctx.stdout.text(), '');
+  assert.match(await runStatus(ctx, args), /^listen /);
+});
+
 test('the server log goes to a private file that logfile prints', async (t) => {
   const ctx = await setup(t, { CLAUDECODE: '1' });
   const running = await start(t, ctx, []);

@@ -49,6 +49,7 @@ export function serverInfo(overrides = {}) {
     favorites: [],
     projects: [],
     harnesses: [CLAUDE_HARNESS],
+    defaultHarness: null,
     permissionModes: ['default'],
     defaultPermissionMode: 'default',
     defaultEffort: 'medium',

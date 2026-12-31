@@ -164,9 +164,17 @@ export const SHELL_TIMEOUT_MS = 120_000;
 export const SHELL_KILL_GRACE_MS = 2_000;
 // Harness ids live in the live session list and the URL of no route, so they stay short words
 export const HARNESS_ID_RE = /^[a-z]{1,16}$/;
-// The default harness, and the one of a live session list entry that names none
+// The harness of a new session when neither the request nor --default-harness names one, and the
+// one of a live session list entry that names none
 export const CLAUDE_HARNESS = 'claude';
 export const PI_HARNESS = 'pi';
+export const HARNESS_IDS = /** @type {const} */ ([CLAUDE_HARNESS, PI_HARNESS]);
+/** @typedef {typeof HARNESS_IDS[number]} HarnessId */
+/**
+ * @param {unknown} value
+ * @returns {HarnessId | undefined}
+ */
+export const asHarnessId = (value) => HARNESS_IDS.find((harnessId) => harnessId === value);
 
 // pi finishes its pending work once its stdin closes, and is killed if it takes longer
 export const PI_EXIT_GRACE_MS = 5_000;

@@ -44,10 +44,12 @@ function chooseHarness(harness) {
   harnessSelect().dispatchEvent(fakeEvent('change'));
 }
 
-function offerTwo() {
+/** @param {string|null} [defaultHarness] */
+function offerTwo(defaultHarness = null) {
+  const info = { ...TWO_HARNESSES, defaultHarness };
   picker.update(
     run([
-      { type: 'info/loaded', info: TWO_HARNESSES, preferredMode: null },
+      { type: 'info/loaded', info, preferredMode: null },
       { type: 'ui/open', name: 'picker', open: true },
     ]),
     true,
@@ -213,6 +215,20 @@ describe('project picker', () => {
     picker.update(state(), false);
     offerTwo();
     assert.equal(harnessSelect().value, '');
+  });
+
+  it('selects the default harness of the server each time it opens', async () => {
+    picker.update(state(), false);
+    offerTwo('pi');
+    assert.equal(harnessSelect().value, 'pi');
+    assert.equal(fieldOf(modeSelect()).hidden, true);
+    chooseHarness('claude');
+    picker.update(state(), false);
+    offerTwo('pi');
+    assert.equal(harnessSelect().value, 'pi');
+    submit();
+    await pause();
+    assert.deepEqual(startedOn, ['pi']);
   });
 
   it('moves between rows with the arrow keys, wrapping at both ends', () => {

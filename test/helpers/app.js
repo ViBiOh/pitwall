@@ -109,6 +109,7 @@ async function startApp(
     permissionMode: /** @type {import('../../src/protocol.js').PermissionMode} */ ('default'),
     permissionModes: PERMISSION_MODES.filter((mode) => mode !== 'bypassPermissions'),
     effort: /** @type {import('../../src/protocol.js').EffortLevel} */ ('medium'),
+    defaultHarness: null,
     allowBypass: false,
     rotateToken: false,
     hostBrowser: false,

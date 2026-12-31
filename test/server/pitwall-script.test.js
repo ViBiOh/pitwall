@@ -311,6 +311,7 @@ const SETTINGS = {
       'PROJECTS=/p/a /p/b',
       'MODE=plan',
       'EFFORT=xhigh',
+      'DEFAULT_HARNESS=pi',
       'NAME=devbox',
       'SESSION=work',
       'ARGS=--url-port 33045 --debug',
@@ -321,6 +322,7 @@ const SETTINGS = {
       '--root=/srv/code',
       '--permission-mode=plan',
       '--effort=xhigh',
+      '--default-harness=pi',
       '--name=devbox',
       '--instance=work',
       '--env-deny=AWS_SECRET_ACCESS_KEY,GITHUB_TOKEN',
@@ -1487,6 +1489,7 @@ const OPTIONS = {
       'plan',
       '--effort',
       'max',
+      '--default-harness=claude',
       '--name=devbox',
       '--session=work',
       '--args',
@@ -1498,6 +1501,7 @@ const OPTIONS = {
       '--root=/srv/code',
       '--permission-mode=plan',
       '--effort=max',
+      '--default-harness=claude',
       '--name=devbox',
       '--instance=work',
       '--env-deny=AWS_SECRET_ACCESS_KEY,GITHUB_TOKEN',
@@ -2077,7 +2081,7 @@ const LOCAL_NEXT = `${SAVED}next: make start, then open the login link it prints
 /** @param {string[]} answers one line each */
 const lines = (...answers) => answers.map((answer) => `${answer}\n`).join('');
 
-/** @type {Record<string, {before: string | null, input: string, after: string, stderr?: string, tail: string}>} */
+/** @type {Record<string, {before: string | null, input: string, after: string, path?: string[], stderr?: string, tail: string}>} */
 const CONFIG_CASES = {
   'a new .env takes each answer under its example': {
     before: null,
@@ -2148,6 +2152,40 @@ const CONFIG_CASES = {
     stderr: `${APP_DIR}/../../home is not inside ROOT ${NARROW_ROOT}\n`,
     tail: REMOTE_NEXT,
   },
+  'the default harness is asked when pi is on the PATH': {
+    before: '',
+    input: lines(NARROW_ROOT, '', 'remote', 'codex', 'pi'),
+    path: [PI_BIN],
+    after: `ROOT=${NARROW_ROOT}\nDEFAULT_HARNESS=pi\n`,
+    stderr: 'answer claude, pi or none\n',
+    tail: REMOTE_NEXT,
+  },
+  'the default harness is asked when ARGS gives --pi-path': {
+    before: `ROOT=${NARROW_ROOT}\nARGS=--pi-path=${join(PI_BIN, 'pi')}\n`,
+    input: lines('', '', 'remote', 'claude'),
+    after: `ROOT=${NARROW_ROOT}\nARGS=--pi-path=${join(PI_BIN, 'pi')}\nDEFAULT_HARNESS=claude\n`,
+    tail: REMOTE_NEXT,
+  },
+  'Enter keeps the default harness': {
+    before: `ROOT=${NARROW_ROOT}\nDEFAULT_HARNESS=pi\n`,
+    input: lines('', '', '', ''),
+    path: [PI_BIN],
+    after: `ROOT=${NARROW_ROOT}\nDEFAULT_HARNESS=pi\n`,
+    tail: REMOTE_NEXT,
+  },
+  'none removes the default harness': {
+    before: `ROOT=${NARROW_ROOT}\nDEFAULT_HARNESS=pi\n`,
+    input: lines('', '', '', 'none'),
+    path: [PI_BIN],
+    after: `ROOT=${NARROW_ROOT}\n`,
+    tail: REMOTE_NEXT,
+  },
+  'without pi the default harness is kept and not asked': {
+    before: `ROOT=${NARROW_ROOT}\nDEFAULT_HARNESS=claude\n`,
+    input: lines('', '', '', 'none'),
+    after: `ROOT=${NARROW_ROOT}\nDEFAULT_HARNESS=claude\n`,
+    tail: REMOTE_NEXT,
+  },
 };
 
 test('config saves the answers in .env and keeps the rest', { skip }, async (t) => {
@@ -2158,7 +2196,10 @@ test('config saves the answers in .env and keeps the rest', { skip }, async (t) 
     for (const [name, want] of Object.entries(CONFIG_CASES)) {
       await t.test(name, async () => {
         await reset(want.before);
-        const { status, stdout, stderr } = await runScript(['config'], { input: want.input });
+        const { status, stdout, stderr } = await runScript(['config'], {
+          input: want.input,
+          path: want.path,
+        });
         assert.equal(status, 0, `${name}: ${stderr}`);
         assert.equal(stderr, want.stderr ?? '', name);
         assert.ok(stdout.endsWith(want.tail), `${name}: ${stdout}`);
@@ -2445,6 +2486,17 @@ const DOCTOR_CASES = {
     },
   },
   'pi on the PATH': { path: [PI_BIN], lines: { pi: `✓ pi 1.11.0 ${join(PI_BIN, 'pi')}` } },
+  'pi as the default harness': {
+    env: { DEFAULT_HARNESS: 'pi' },
+    path: [PI_BIN],
+    lines: { pi: `✓ pi 1.11.0 ${join(PI_BIN, 'pi')}` },
+  },
+  'pi as the default harness without a pi': {
+    env: { DEFAULT_HARNESS: 'pi' },
+    lines: {
+      pi: '✗ pi: none on PATH, but DEFAULT_HARNESS is pi; fix: install pi, give --pi-path in ARGS, or change DEFAULT_HARNESS',
+    },
+  },
   'pi given with --pi-path in ARGS, which wins over the PATH': {
     env: { ARGS: `--url-port 33045 --pi-path ${join(PI_BIN, 'pi')}` },
     path: [BROKEN_PI_BIN],

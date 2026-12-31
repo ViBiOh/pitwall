@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  CLAUDE_HARNESS,
   MAX_SESSIONS,
   RESTORE_SETTLE_MS,
   SUMMARY_COALESCE_MS,
@@ -23,8 +24,8 @@ import { shortId } from './text.js';
 
 /**
  * @param {object} deps
- * @param {Harness[]} deps.harnesses the first one is the default
- * @param {{cwd: string, permissionMode: PermissionMode, effort: EffortLevel}} deps.config
+ * @param {Harness[]} deps.harnesses
+ * @param {{cwd: string, permissionMode: PermissionMode, effort: EffortLevel, defaultHarness: import('./constants.js').HarnessId | null}} deps.config
  * @param {Record<string, string | undefined>} deps.env
  * @param {ReturnType<typeof import('./history.js').createHistory>} deps.history
  * @param {ReturnType<typeof import('./project-root.js').createProjectRoot>} deps.root
@@ -74,11 +75,11 @@ export function createSessionManager({
   const byId = new Map(harnesses.map((harness) => [harness.info.id, harness]));
 
   /**
-   * @param {string | undefined} harnessId
+   * @param {string} [harnessId]
    * @returns {Harness}
    */
-  function harnessOf(harnessId) {
-    const harness = harnessId === undefined ? harnesses[0] : byId.get(harnessId);
+  function harnessOf(harnessId = config.defaultHarness ?? CLAUDE_HARNESS) {
+    const harness = byId.get(harnessId);
     if (!harness) {
       throw new DomainError('bad_request', `No harness "${harnessId}" on this server`);
     }

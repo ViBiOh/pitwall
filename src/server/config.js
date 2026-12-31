@@ -6,6 +6,7 @@ import {
   CLAUDE_EFFORT_LEVELS,
   DEFAULT_URL_PORT,
   ENV_NAME_RE,
+  HARNESS_IDS,
   INSTANCES_DIR_NAME,
   INSTANCE_NAME_RE,
   MAX_ENV_DENY,
@@ -15,6 +16,7 @@ import {
   isPortText,
   UNPRINTABLE_RE,
   asClaudeEffort,
+  asHarnessId,
   asPermissionMode,
 } from './constants.js';
 import { isExecutableFile } from './executable.js';
@@ -38,6 +40,7 @@ export const USAGE = `Usage: pitwall [options]
   --permission-mode <m>    default for new sessions (default: permissions.defaultMode from the Claude Code settings, else auto)
   --allow-bypass           make bypassPermissions available
   --effort <level>         default for new sessions (default: effortLevel from the Claude Code settings, else medium)
+  --default-harness <id>   claude or pi, selected in advance for new sessions (default: none, the New session dialog asks)
   --rotate-token           generate a new access token
   --env-deny <names>       comma separated variables that no agent gets (repeatable)
   --no-host-browser        never open MCP sign in pages with the host's browser opener ($BROWSER, xdg-open, open)
@@ -68,6 +71,7 @@ export const USAGE = `Usage: pitwall [options]
  * @property {import('../protocol.js').PermissionMode[]} permissionModes
  * @property {boolean} allowBypass
  * @property {import('../protocol.js').EffortLevel | null} effort   explicit --effort only
+ * @property {import('./constants.js').HarnessId | null} defaultHarness   --default-harness, which the server refuses at start when it does not offer that harness
  * @property {boolean} rotateToken
  * @property {boolean} hostBrowser       MCP sign in pages open with the host's browser opener
  * @property {boolean | null} remote      --location, else true when started over SSH, else unknown
@@ -98,6 +102,7 @@ const OPTIONS = /** @type {const} */ ({
   'permission-mode': { type: 'string' },
   'allow-bypass': { type: 'boolean' },
   effort: { type: 'string' },
+  'default-harness': { type: 'string' },
   'rotate-token': { type: 'boolean' },
   'no-host-browser': { type: 'boolean' },
   location: { type: 'string' },
@@ -321,6 +326,12 @@ function buildConfig(values, env) {
     throw new Error('--permission-mode bypassPermissions requires --allow-bypass');
   }
   const effort = parseChoice(values.effort, asClaudeEffort, '--effort', CLAUDE_EFFORT_LEVELS);
+  const defaultHarness = parseChoice(
+    values['default-harness'],
+    asHarnessId,
+    '--default-harness',
+    HARNESS_IDS,
+  );
   const root = realDirectory(values.root ?? homeDir(env), '--root');
   const host = printable(hostname());
   return {
@@ -341,6 +352,7 @@ function buildConfig(values, env) {
     permissionModes: PERMISSION_MODES.filter((mode) => allowBypass || mode !== 'bypassPermissions'),
     allowBypass,
     effort,
+    defaultHarness,
     rotateToken: !!values['rotate-token'],
     hostBrowser: !values['no-host-browser'],
     remote: parseRemote(values.location, env),

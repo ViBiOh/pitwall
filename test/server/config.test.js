@@ -57,6 +57,7 @@ test('defaults', async (t) => {
     permissionModes: ['default', 'acceptEdits', 'plan', 'auto', 'dontAsk'],
     allowBypass: false,
     effort: null,
+    defaultHarness: null,
     rotateToken: false,
     hostBrowser: true,
     remote: null,
@@ -258,6 +259,7 @@ test('usage errors', async (t) => {
     'bypass default without flag': ['--permission-mode', 'bypassPermissions'],
     'unknown effort': ['--effort', 'turbo'],
     'a pi only effort': ['--effort', 'minimal'],
+    'unknown default harness': ['--default-harness', 'codex'],
     'flag without value': ['--root'],
     'unknown location': ['--location', 'moon'],
   };
@@ -289,6 +291,8 @@ test('flags map onto the config', async (t) => {
     'plan',
     '--effort',
     'xhigh',
+    '--default-harness',
+    'pi',
     '--no-host-browser',
     '--no-restore',
   ]);
@@ -301,10 +305,11 @@ test('flags map onto the config', async (t) => {
       config.debug,
       config.permissionMode,
       config.effort,
+      config.defaultHarness,
       config.hostBrowser,
       config.restore,
     ],
-    ['/tmp/x.sock', true, '/bin/c', process.execPath, true, 'plan', 'xhigh', false, false],
+    ['/tmp/x.sock', true, '/bin/c', process.execPath, true, 'plan', 'xhigh', 'pi', false, false],
   );
 });
 

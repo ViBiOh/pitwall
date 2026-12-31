@@ -707,6 +707,21 @@ test('a pi that cannot start fails the session with the spawn error', async () =
   assert.equal(session.summary().error, 'spawn /opt/pi/bin/pi ENOENT');
 });
 
+test('a session that names no harness runs on the default one', async () => {
+  /** @type {Record<string, {defaultHarness: import('../../src/server/constants.js').HarnessId | null, harness?: string, expected: string}>} */
+  const cases = {
+    'no default': { defaultHarness: null, expected: 'claude' },
+    'claude by default': { defaultHarness: 'claude', expected: 'claude' },
+    'pi by default': { defaultHarness: 'pi', expected: 'pi' },
+    'the request wins': { defaultHarness: 'pi', harness: 'claude', expected: 'claude' },
+  };
+  for (const [name, { defaultHarness, harness, expected }] of Object.entries(cases)) {
+    const { manager } = setupManager({ config: { defaultHarness } });
+    const session = await manager.create({ harness });
+    assert.equal(session.summary().harness, expected, name);
+  }
+});
+
 test('an unknown harness is a bad request', async () => {
   const { manager, fakePi } = setupManager();
   await assert.rejects(manager.create({ harness: 'codex' }), isDomainError('bad_request'));

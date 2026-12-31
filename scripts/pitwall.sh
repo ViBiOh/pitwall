@@ -2,7 +2,7 @@
 # shellcheck disable=SC2153  # the settings are assigned by name in load_config
 set -euo pipefail
 
-CONFIG_KEYS=(DIR ROOT PROJECTS MODE EFFORT NAME SESSION ARGS ENV_DENY)
+CONFIG_KEYS=(DIR ROOT PROJECTS MODE EFFORT DEFAULT_HARNESS NAME SESSION ARGS ENV_DENY)
 SETTING_NAMES=("${CONFIG_KEYS[@]}" NODE WAIT LAST FOLLOW)
 CHECK=''
 LENIENT=''
@@ -61,8 +61,9 @@ commands:
             settings and pi (optional); one line per check, exit status 1 when one fails
   init      create .env from .env.example, every line commented out; an existing .env is kept
             (with --ask, then ask the questions of config when it created .env in a terminal)
-  config    ask for ROOT, PROJECTS and whether the browser runs on this machine, and save the
-            answers in .env; Enter keeps the value shown, every other line of .env is kept
+  config    ask for ROOT, PROJECTS, whether the browser runs on this machine and, when pi is
+            installed, DEFAULT_HARNESS, and save the answers in .env; Enter keeps the value shown,
+            every other line of .env is kept
   help      print this text
 
 make only:
@@ -71,23 +72,24 @@ make only:
 
 settings, taken from make VAR=value (or the options and PW_<NAME> variables below), then from .env,
 then the defaults. Variables of your shell are never read:
-  DIR       directory offered for new sessions (default: ROOT, else $HOME)
-  ROOT      sessions may only run inside it (default: $HOME, which start warns about)
-  PROJECTS  favorite directories, separated by spaces
-            (DIR, ROOT and PROJECTS take absolute paths or ~/paths, never relative ones)
-  MODE      default permission mode
-  EFFORT    default effort level
-  NAME      server name shown in the UI
-  SESSION   run another server: own tmux server, socket, token and log
-            (1 to 32 letters, digits, dashes or underscores, not "default"; default: pitwall)
-  ARGS      any other pitwall flags, for example --url-port 33045
-  ENV_DENY  variables no agent gets, separated by commas, for example AWS_SECRET_ACCESS_KEY
+  DIR              directory offered for new sessions (default: ROOT, else $HOME)
+  ROOT             sessions may only run inside it (default: $HOME, which start warns about)
+  PROJECTS         favorite directories, separated by spaces
+                   (DIR, ROOT and PROJECTS take absolute paths or ~/paths, never relative ones)
+  MODE             default permission mode
+  EFFORT           default effort level
+  DEFAULT_HARNESS  claude or pi, selected in advance for new sessions (default: none, the page asks)
+  NAME             server name shown in the UI
+  SESSION          run another server: own tmux server, socket, token and log
+                   (1 to 32 letters, digits, dashes or underscores, not "default"; default: pitwall)
+  ARGS             any other pitwall flags, for example --url-port 33045
+  ENV_DENY         variables no agent gets, separated by commas, for example AWS_SECRET_ACCESS_KEY
 
 settings that .env does not take:
-  NODE      node 26 or newer (default: node)
-  WAIT      seconds start and stop wait for the server (default: 30)
-  LAST      lines printed by logs (default: 200)
-  FOLLOW    1 makes logs follow the file
+  NODE             node 26 or newer (default: node)
+  WAIT             seconds start and stop wait for the server (default: 30)
+  LAST             lines printed by logs (default: 200)
+  FOLLOW           1 makes logs follow the file
 
 Run directly, give a setting as an option (--dir /srv --projects "a b" --last 50, or --name=x)
 or as a variable named PW_<NAME> (PW_DIR=/srv). make passes its own VAR=value that way, exactly as
@@ -440,6 +442,9 @@ build_server_args() {
   fi
   if [[ -n "$EFFORT" ]]; then
     SERVER_ARGS+=("--effort=$EFFORT")
+  fi
+  if [[ -n "$DEFAULT_HARNESS" ]]; then
+    SERVER_ARGS+=("--default-harness=$DEFAULT_HARNESS")
   fi
   if [[ -n "$NAME" ]]; then
     SERVER_ARGS+=("--name=$NAME")
@@ -1238,7 +1243,8 @@ doctor_server_config() {
   doctor_ok 'the server accepts these settings'
 }
 
-# pi is optional: without it every session runs on Claude Code, which is no failure. The server
+# pi is optional: without it every session runs on Claude Code, which is no failure unless
+# DEFAULT_HARNESS asks for pi, since the server then refuses to start. The server
 # takes --pi-path from ARGS, else the first pi on its PATH, which is this one. Unlike a sign in
 # helper, which doctor never runs, pi is run once with --version, a call that only prints.
 doctor_pi() {
@@ -1250,6 +1256,10 @@ doctor_pi() {
       return 0
     fi
   elif ! path="$(command -v pi)"; then
+    if [[ "$DEFAULT_HARNESS" == pi ]]; then
+      doctor_bad 'pi: none on PATH, but DEFAULT_HARNESS is pi; fix: install pi, give --pi-path in ARGS, or change DEFAULT_HARNESS'
+      return 0
+    fi
     doctor_ok 'pi: none on PATH, so sessions run on Claude Code only (optional: install pi, or give --pi-path in ARGS)'
     return 0
   fi
@@ -1511,6 +1521,28 @@ ask_place() {
   NEW_ARGS="${kept:+$kept }--port=$ANSWER"
 }
 
+# Asked only when the server would find pi: on Claude Code alone there is nothing to choose.
+ask_harness() {
+  NEW_HARNESS="$DEFAULT_HARNESS"
+  if [[ -z "$(args_value --pi-path)" ]] && ! command -v pi >/dev/null; then
+    return 0
+  fi
+  while true; do
+    ask 'Harness selected in advance for new sessions, claude, pi, or none to be asked each time (DEFAULT_HARNESS)' "${DEFAULT_HARNESS:-none}"
+    case "$ANSWER" in
+      claude | pi)
+        NEW_HARNESS="$ANSWER"
+        break
+        ;;
+      none)
+        NEW_HARNESS=''
+        break
+        ;;
+    esac
+    refuse_answer 'answer claude, pi or none'
+  done
+}
+
 # Puts KEY=VALUE in ENV_LINES where the first line setting KEY was, else under its commented
 # example, else at the end. The other lines setting KEY go, since the last one would win. An empty
 # VALUE leaves KEY unset, so the default applies.
@@ -1572,9 +1604,11 @@ configure() {
   ask_root
   ask_projects
   ask_place
+  ask_harness
   read_env_lines
   set_env_line ROOT "$NEW_ROOT"
   set_env_line PROJECTS "$NEW_PROJECTS"
+  set_env_line DEFAULT_HARNESS "$NEW_HARNESS"
   set_env_line ARGS "$NEW_ARGS"
   write_env_lines
   echo "saved $ENV_FILE"

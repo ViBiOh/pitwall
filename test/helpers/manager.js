@@ -25,7 +25,7 @@ await mkdir(WORK_DIR);
  * @param {object} [options]
  * @param {string} [options.rootDir] the project root, which also holds the state and config directories; a directory shared by the helper by default
  * @param {() => number} [options.now] a clock that ticks by 1 on every call by default
- * @param {Partial<{cwd: string, home: string, stateRoot: string, configDir: string, socketPath: string | null, allowBypass: boolean, claudePath: string | null, permissionMode: import('../../src/protocol.js').PermissionMode, effort: import('../../src/protocol.js').EffortLevel}>} [options.config]
+ * @param {Partial<{cwd: string, home: string, stateRoot: string, configDir: string, socketPath: string | null, allowBypass: boolean, claudePath: string | null, permissionMode: import('../../src/protocol.js').PermissionMode, effort: import('../../src/protocol.js').EffortLevel, defaultHarness: import('../../src/server/constants.js').HarnessId | null}>} [options.config]
  * @param {Record<string, string | undefined>} [options.env]
  * @param {Parameters<typeof createFakeAgent>[0]} [options.agentOptions]
  * @param {(cwd: string) => Promise<string | null>} [options.readBranch]
@@ -65,6 +65,7 @@ export function setupManager({
     claudePath: null,
     permissionMode: /** @type {import('../../src/protocol.js').PermissionMode} */ ('default'),
     effort: /** @type {import('../../src/protocol.js').EffortLevel} */ ('medium'),
+    defaultHarness: null,
     ...config,
   };
   const root = createProjectRoot(rootDir);

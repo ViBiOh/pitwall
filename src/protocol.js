@@ -128,7 +128,8 @@
  * @property {string} defaultCwd          directory offered for new sessions
  * @property {{label: string, path: string}[]} favorites   curated directories (--project flags, then the projects file); label is the basename
  * @property {string[]} projects          recent distinct session directories inside the root, most recent first, favorites excluded
- * @property {HarnessInfo[]} harnesses   the first one is the default; pi only when its executable was found
+ * @property {HarnessInfo[]} harnesses   Claude Code first; pi only when its executable was found
+ * @property {string|null} defaultHarness   from --default-harness, the HarnessInfo id the New session dialog selects in advance; null when it asks
  * @property {PermissionMode[]} permissionModes   bypassPermissions only with --allow-bypass
  * @property {PermissionMode} defaultPermissionMode   from --permission-mode, else the permissions.defaultMode that Claude Code resolves from its user, project and local settings, else auto
  * @property {EffortLevel} defaultEffort   the effortLevel that Claude Code resolves from its user, project and local settings, else medium; a session started without effort gets it
@@ -229,7 +230,7 @@
 /** @typedef {EventFrame|UnnumberedFrame} StreamFrame  every frame of GET /api/stream after the retry line */
 
 /** Request and response bodies */
-/** @typedef {{harness?: string, permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string}} CreateSessionBody  harness is a HarnessInfo id, the default one when absent, and not allowed with resume, which only takes a past session; permissionMode is ignored by a harness without modes; cwd is absolute and not allowed with resume; without prompt the session starts with nothing sent, so its models and skills can be read and its model, effort and mode set first; prompt may be blank only with images or files; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images or files */
+/** @typedef {{harness?: string, permissionMode?: PermissionMode, resume?: string, prompt?: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean, cwd?: string}} CreateSessionBody  harness is a HarnessInfo id, defaultHarness when absent, else claude, and not allowed with resume, which only takes a past session; permissionMode is ignored by a harness without modes; cwd is absolute and not allowed with resume; without prompt the session starts with nothing sent, so its models and skills can be read and its model, effort and mode set first; prompt may be blank only with images or files; shell: true runs prompt as a `!` command and needs a non-blank prompt and no images or files */
 /** @typedef {{text: string, images?: ImageAttachment[], files?: FileAttachment[], shell?: boolean}} SendMessageBody  1 to MAX_IMAGES images and 1 to MAX_FILES files, or omit; text may be blank only with images or files; shell: true runs text (without the `!`) as a `!` command and needs non-blank text and no images or files */
 /** @typedef {{permissionMode: PermissionMode}} SetModeBody */
 /** @typedef {{model: string}} SetModelBody  a ModelOption value of the session; answers 200 the same shape with the model now in effect */

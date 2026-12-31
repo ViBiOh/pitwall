@@ -4,6 +4,7 @@ import {
   FORWARD_LINE_PREFIX,
   LOGIN_LINK_MARKER,
   LOOPBACK_HOST,
+  PI_HARNESS,
   SHUTDOWN_GRACE_MS,
 } from './constants.js';
 import { parseCli, USAGE } from './config.js';
@@ -194,12 +195,28 @@ async function run(flags, version, { env, stdout, stderr, signals, exit, webRoot
 }
 
 /**
+ * Checked only when the server starts: status and url must keep working for a running server from a
+ * shell whose PATH has no pi.
+ * @param {Config} flags
+ * @param {Record<string, string | undefined>} env
+ * @returns {string | null}
+ */
+function resolvePiPath({ piPath, defaultHarness }, env) {
+  const path = piPath ?? findExecutable('pi', env);
+  if (path === null && defaultHarness === PI_HARNESS) {
+    throw new Error('--default-harness pi needs pi, install it on the PATH or give --pi-path');
+  }
+  return path;
+}
+
+/**
  * @param {Config} flags
  * @param {string} version
  * @param {Omit<Deps, 'stderr'> & {log: import('./log.js').Logger}} deps
  */
 async function serve(flags, version, { env, stdout, signals, exit, webRoot, log, agent }) {
-  const { projects, permissionMode, effort, piPath, ...rest } = flags;
+  const { projects, permissionMode, effort, ...rest } = flags;
+  const piPath = resolvePiPath(flags, env);
   const sdk = agent ?? (await import('./sdk.js')).createSdkAgent();
   /** @type {AppConfig} */
   const config = {
@@ -212,7 +229,7 @@ async function serve(flags, version, { env, stdout, signals, exit, webRoot, log,
       log,
     }),
     effort: await resolveDefaultEffort({ flag: effort, cwd: flags.cwd, agent: sdk, log }),
-    piPath: piPath ?? findExecutable('pi', env),
+    piPath,
     favorites: await loadFavorites({
       flags: projects,
       env,

@@ -141,6 +141,7 @@ test('routes: info and session lifecycle', async (t) => {
         resumeCommand: 'claude --resume',
       },
     ],
+    defaultHarness: null,
     permissionModes: config.permissionModes,
     defaultPermissionMode: 'default',
     defaultEffort: 'medium',
